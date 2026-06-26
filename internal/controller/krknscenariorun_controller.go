@@ -701,11 +701,12 @@ func (r *KrknScenarioRunReconciler) prepareJobResources(
 	jobID string,
 ) (*preparedJobResources, error) {
 	logger := log.FromContext(ctx)
-	if cancelled, err := r.cancellationRequested(ctx, scenarioRun, clusterName); err != nil {
+	if err := krknv1alpha1.ValidateNodeType(scenarioRun.Spec.NodeType, scenarioRun.Spec.Scenario, scenarioRun.Name); err != nil {
 		return nil, err
-	} else if cancelled {
-		return nil, errScenarioRunCancelled
 	}
+	// Krkn-AI children must adopt the parent run's registry selection before
+	// any workload resources are prepared; the parent is read through the
+	// uncached API reader so validation never starts a manager cache watch.
 	if err := r.validateAIChildRegistry(ctx, scenarioRun); err != nil {
 		return nil, err
 	}
@@ -936,50 +937,88 @@ func (r *KrknScenarioRunReconciler) prepareJobResources(
 	// Resolve the image exclusively from the scenario reference. Graph runs use
 	// this same path; no caller-provided image is trusted.
 	var privateRegistry *krknctlmodels.RegistryV2
-	if scenarioRun.Spec.Scenario.Private == nil {
-		cleanup()
-		return nil, fmt.Errorf("scenario.private is required")
-	}
-	privateRegistry, err = resolvePrivateRegistry(ctx, r.Client, scenarioRun.Namespace, scenarioRun.Spec.Scenario)
-	if err != nil {
-		cleanup()
-		return nil, err
-	}
-	resolver := r.imageResolver
-	if resolver == nil {
-		resolver = resolveImmutableImage
-	}
-	containerImage, err := resolver(ctx, &krknctlCfg, scenarioRun.Spec.Scenario, privateRegistry)
-	if err != nil {
-		cleanup()
-		return nil, &scenarioImageResolutionError{fmt.Errorf("failed to resolve scenario image: %w", err)}
+	var containerImage string
+	isTrigger := scenarioRun.Spec.NodeType == krknv1alpha1.GraphNodeTypeTrigger
+	if isTrigger {
+		triggerImage, triggerErr := TriggerNodeImage(&krknctlCfg)
+		if triggerErr != nil {
+			cleanup()
+			return nil, triggerErr
+		}
+		containerImage, err = resolveImmutableContainerImage(ctx, triggerImage)
+		if err != nil {
+			cleanup()
+			return nil, fmt.Errorf("failed to resolve trigger image: %w", err)
+		}
+	} else {
+		if scenarioRun.Spec.Scenario.Private == nil {
+			cleanup()
+			return nil, fmt.Errorf("scenario.private is required")
+		}
+		privateRegistry, err = resolvePrivateRegistry(ctx, r.Client, scenarioRun.Namespace, scenarioRun.Spec.Scenario)
+		if err != nil {
+			cleanup()
+			return nil, err
+		}
+		resolver := r.imageResolver
+		if resolver == nil {
+			resolver = resolveImmutableImage
+		}
+		containerImage, err = resolver(ctx, &krknctlCfg, scenarioRun.Spec.Scenario, privateRegistry)
+		if err != nil {
+			cleanup()
+			// Wrap in scenarioImageResolutionError so the outcome loop
+			// classifies this as ImageResolutionFailed with a safe
+			// diagnostic; the raw resolver error may contain registry
+			// credentials and must only reach the logger.
+			return nil, fmt.Errorf("failed to resolve scenario image: %w", &scenarioImageResolutionError{err})
+		}
 	}
 	verifier := r.signatureVerifier
 	if verifier == nil {
 		verifier = resolveImageSignature
 	}
-	signatureStatus, signatureErr := verifier(ctx, &krknctlCfg, scenarioRun.Spec.Scenario, privateRegistry, containerImage)
-	if !verifySignatures {
-		if signatureErr != nil || signatureStatus != verify.SignatureSigned {
-			logger.Info("WARNING: image signature verification result skipped; executing unverified image",
+	if isTrigger {
+		// The trigger image is an operator-controlled utility image (resolved
+		// from the configured scenario repository), not selected by users, so
+		// its signature state is checked and reported but not enforced —
+		// mirroring the graph run controller. The operator runs its own
+		// build-controlled images on the same trust level as its other release
+		// constants, and trigger runs must keep working while public image
+		// signing is being rotated. The digest resolved above still pins the
+		// exact artifact that runs. User-selected scenario images remain
+		// strictly verified below.
+		triggerStatus := verify.StatusFor(ctx, containerImage, verify.Options{})
+		if triggerStatus != verify.SignatureSigned {
+			logger.Info("trigger image signature is not trusted by the embedded verifier; proceeding because the trigger image is operator-pinned",
 				"scenarioRun", scenarioRun.Name,
 				"image", containerImage,
-				"verificationStatus", signatureStatus,
-				"verificationError", signatureErr)
+				"verificationStatus", triggerStatus)
 		}
-	} else if signatureErr != nil {
-		logger.Error(signatureErr, "failed to verify scenario image signature; refusing to create pod",
-			"scenarioRun", scenarioRun.Name,
-			"image", containerImage)
-		cleanup()
-		return nil, signatureErr
-	} else if signatureStatus != verify.SignatureSigned {
-		err := &InvalidImageSignatureError{Image: containerImage, Status: signatureStatus}
-		logger.Error(err, "scenario image signature is invalid; refusing to create pod",
-			"scenarioRun", scenarioRun.Name,
-			"image", containerImage)
-		cleanup()
-		return nil, err
+	} else {
+		signatureStatus, signatureErr := verifier(ctx, &krknctlCfg, scenarioRun.Spec.Scenario, privateRegistry, containerImage)
+		if !verifySignatures {
+			if signatureErr != nil || signatureStatus != verify.SignatureSigned {
+				logger.Info("WARNING: image signature verification result skipped; executing unverified image",
+					"scenarioRun", scenarioRun.Name,
+					"image", containerImage,
+					"verificationStatus", signatureStatus,
+					"verificationError", signatureErr)
+			}
+		} else if signatureErr != nil {
+			logger.Error(signatureErr, "failed to verify scenario image signature; refusing to create pod",
+				"scenarioRun", scenarioRun.Name,
+				"image", containerImage)
+			cleanup()
+			return nil, signatureErr
+		} else if signatureStatus != verify.SignatureSigned {
+			err := &InvalidImageSignatureError{Image: containerImage, Status: signatureStatus}
+			logger.Error(err, "scenario image signature is invalid; refusing to create pod",
+				"scenarioRun", scenarioRun.Name,
+				"image", containerImage)
+			cleanup()
+			return nil, err
+		}
 	}
 	logger.V(1).Info("resolved scenario image through krknctl", "image", containerImage)
 

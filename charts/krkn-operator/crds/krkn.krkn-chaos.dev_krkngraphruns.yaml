@@ -95,6 +95,13 @@ spec:
                         Name is the legacy scenario identity field. When Scenario is absent, the
                         API translates it into a public ScenarioReference.
                       type: string
+                    nodeType:
+                      description: NodeType selects a built-in non-scenario graph
+                        node implementation.
+                      enum:
+                      - scenario
+                      - trigger
+                      type: string
                     registryName:
                       description: |-
                         RegistryName is the legacy private registry identity field. Image remains
@@ -438,7 +445,7 @@ spec:
                       description: |-
                         Status indicates the current state of this cluster's score.
 
-                        Lifecycle: calculating → pass/fail/no-baseline (or error on failure).
+                        Lifecycle: calculating → pass/fail/no-baseline (or error/not-applicable on completion).
 
                         Values:
                           - "calculating": score computation in progress (Calculated == -1, set at GraphRun init)
@@ -446,12 +453,15 @@ spec:
                           - "fail":        calculated score < baseline
                           - "no-baseline": score calculated but no baseline was specified for comparison
                           - "error":       score calculation failed (see Message for details)
+                          - "not-applicable": the graph contains only trigger nodes, which never
+                                              produce resiliency reports, so there is nothing to score
                       enum:
                       - pass
                       - fail
                       - no-baseline
                       - calculating
                       - error
+                      - not-applicable
                       type: string
                   required:
                   - calculated

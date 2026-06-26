@@ -36,6 +36,7 @@ type mockScenarioProvider struct {
 	signatureErr       error
 	registryImagesFn   func(*models.RegistryV2) (*[]models.ScenarioTag, error)
 	detailFn           func(string, *models.RegistryV2) (*models.ScenarioDetail, error)
+	globalFn           func(string, *models.RegistryV2) (*models.ScenarioDetail, error)
 	signatureFn        func(context.Context, *models.RegistryV2, models.ScenarioTag) (verify.SignatureStatus, error)
 	registryImageCalls atomic.Int32
 	detailCalls        atomic.Int32
@@ -50,7 +51,10 @@ func (m *mockScenarioProvider) GetRegistryImages(registry *models.RegistryV2) (*
 	return &m.tags, nil
 }
 
-func (m *mockScenarioProvider) GetGlobalEnvironment(_ *models.RegistryV2, _ string) (*models.ScenarioDetail, error) {
+func (m *mockScenarioProvider) GetGlobalEnvironment(_ *models.RegistryV2, scenario string) (*models.ScenarioDetail, error) {
+	if m.globalFn != nil {
+		return m.globalFn(scenario, nil)
+	}
 	return nil, nil
 }
 

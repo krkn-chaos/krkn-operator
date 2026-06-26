@@ -935,11 +935,17 @@ func (h *Handler) TargetsHandler(w http.ResponseWriter, r *http.Request) {
 func convertInputFields(fields []typing.InputField) []InputFieldResponse {
 	result := make([]InputFieldResponse, 0, len(fields))
 	for _, field := range fields {
+		variable := field.Variable
+		if field.Type == typing.Group && variable == nil {
+			variable = field.Name
+		}
 		result = append(result, InputFieldResponse{
 			Name:              field.Name,
 			ShortDescription:  field.ShortDescription,
 			Description:       field.Description,
-			Variable:          field.Variable,
+			Variable:          variable,
+			TriggerType:       triggerTypeForField(variable),
+			Requires:          field.Requires,
 			Type:              field.Type.String(),
 			Default:           field.Default,
 			Validator:         field.Validator,
@@ -948,13 +954,34 @@ func convertInputFields(fields []typing.InputField) []InputFieldResponse {
 			AllowedValues:     field.AllowedValues,
 			Required:          field.Required,
 			MountPath:         field.MountPath,
-			Requires:          field.Requires,
 			MutuallyExcludes:  field.MutuallyExcludes,
 			Secret:            field.Secret,
 			Group:             field.Group,
 		})
 	}
 	return result
+}
+
+// triggerTypeForField supplies trigger field metadata while the operator's
+// pinned krknctl version does not yet expose InputField.TriggerType.
+func triggerTypeForField(variable *string) *string {
+	if variable == nil {
+		return nil
+	}
+	var triggerType string
+	switch {
+	case *variable == "TRIGGER_COMMAND", *variable == "TRIGGER_EXPECTED_RC":
+		triggerType = "command"
+	case strings.HasPrefix(*variable, "TRIGGER_HTTP_"):
+		triggerType = "http"
+	case strings.HasPrefix(*variable, "TRIGGER_K8S_"):
+		triggerType = "k8s"
+	case strings.HasPrefix(*variable, "TRIGGER_PROM_"):
+		triggerType = "prometheus"
+	default:
+		return nil
+	}
+	return &triggerType
 }
 
 // maskToken redacts the middle of a sensitive token string for safe logging.
@@ -1113,6 +1140,16 @@ func createScenarioProvider(mode provider.Mode) (provider.ScenarioDataProvider, 
 	return scenarioProvider, nil
 }
 
+// scenarioProviderOrDefault returns the injectable scenario provider factory,
+// falling back to the production krknctl-backed factory when unset (e.g. in
+// handlers built directly as struct literals in tests).
+func (h *Handler) scenarioProviderOrDefault() func(provider.Mode) (provider.ScenarioDataProvider, error) {
+	if h.scenarioProviderFactory == nil {
+		return createScenarioProvider
+	}
+	return h.scenarioProviderFactory
+}
+
 // PostScenarios handles POST /api/v1/scenarios endpoint
 // It returns the list of available krkn scenarios from quay.io or a private registry
 //
@@ -1152,10 +1189,7 @@ func (h *Handler) PostScenarios(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	providerFactory := h.scenarioProviderFactory
-	if providerFactory == nil {
-		providerFactory = createScenarioProvider
-	}
+	providerFactory := h.scenarioProviderOrDefault()
 
 	if mode == provider.Quay {
 		if ctx.Err() != nil {
@@ -1506,6 +1540,59 @@ func extractPathSuffix(path string, prefix string) (string, error) {
 	return suffix, nil
 }
 
+// TriggerScenarioName is the catalog name of the trigger utility image
+// (quay.io/krkn-chaos/krkn-hub-multiarch:trigger). It is not a chaos
+// scenario: on the published image the krknctl.input_fields label is an
+// empty array and its inputs are the TRIGGER_* variables published in the
+// shared global environment label (krknctl.input_fields.global).
+const TriggerScenarioName = "trigger"
+
+// resolveGlobalEnvironmentDetail resolves the global environment metadata for
+// scenarioName. Trigger utility nodes are absent from the scenario catalog;
+// their inputs are part of Krkn's shared global environment metadata. The
+// trigger tag publishes that metadata itself, but resolution also falls back
+// to any other available tag carrying it, so behavior does not depend on how
+// the utility image was published. Both the scenario detail and scenario
+// globals endpoints use this to serve identical trigger metadata.
+func resolveGlobalEnvironmentDetail(scenarioProvider provider.ScenarioDataProvider, apiRegistry *models.RegistryV2, scenarioName string) (*models.ScenarioDetail, error) {
+	if scenarioName != TriggerScenarioName {
+		return scenarioProvider.GetGlobalEnvironment(apiRegistry, scenarioName)
+	}
+
+	// Prefer the trigger tag itself, which publishes its inputs in
+	// krknctl.input_fields.global.
+	detail, err := scenarioProvider.GetGlobalEnvironment(apiRegistry, scenarioName)
+	if err == nil && detail != nil {
+		return detail, nil
+	}
+	if err != nil && !errors.Is(err, provider.ErrLabelNotFound) {
+		return nil, err
+	}
+
+	// The same shared global metadata is published on every regular scenario
+	// tag; resolve it from any available tag when the trigger tag does not
+	// carry the global labels.
+	tags, listErr := scenarioProvider.GetRegistryImages(apiRegistry)
+	if listErr != nil {
+		return nil, listErr
+	}
+	if tags != nil {
+		for _, tag := range *tags {
+			if tag.Name == TriggerScenarioName {
+				continue // already tried above
+			}
+			detail, err = scenarioProvider.GetGlobalEnvironment(apiRegistry, tag.Name)
+			if err == nil && detail != nil {
+				return detail, nil
+			}
+			if err != nil && !errors.Is(err, provider.ErrLabelNotFound) {
+				return nil, err
+			}
+		}
+	}
+	return nil, provider.ErrLabelNotFound
+}
+
 // PostScenarioDetail handles POST /api/v1/scenarios/detail/{scenario_name} endpoint
 // It returns detailed information about a specific scenario including input fields
 //
@@ -1542,7 +1629,7 @@ func (h *Handler) PostScenarioDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	scenarioProvider, err := createScenarioProvider(mode)
+	scenarioProvider, err := h.scenarioProviderOrDefault()(mode)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{
 			Error:   "internal_error",
@@ -1565,8 +1652,23 @@ func (h *Handler) PostScenarioDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Get scenario detail
-	scenarioDetail, err := scenarioProvider.GetScenarioDetail(scenarioName, apiRegistry)
+	// Get scenario detail. Trigger is a utility image rather than a catalog
+	// scenario: on the published trigger image krknctl.input_fields is empty
+	// and the trigger inputs (TRIGGER_* fields) live in the shared global
+	// environment label instead. Resolve trigger detail through the same
+	// global-environment path used by the globals endpoint so both endpoints
+	// serve identical trigger metadata.
+	var scenarioDetail *models.ScenarioDetail
+	if scenarioName == TriggerScenarioName {
+		scenarioDetail, err = resolveGlobalEnvironmentDetail(scenarioProvider, apiRegistry, scenarioName)
+		if errors.Is(err, provider.ErrLabelNotFound) {
+			// No shared metadata published anywhere: report the scenario as
+			// not found, matching a scenario absent from the catalog.
+			scenarioDetail, err = nil, nil
+		}
+	} else {
+		scenarioDetail, err = scenarioProvider.GetScenarioDetail(scenarioName, apiRegistry)
+	}
 	if err != nil {
 		log.FromContext(ctx).Error(err, "Failed to get scenario detail", "scenarioName", scenarioName, "registry", registry)
 		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{
@@ -1635,7 +1737,7 @@ func (h *Handler) PostScenarioGlobals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	scenarioProvider, err := createScenarioProvider(mode)
+	scenarioProvider, err := h.scenarioProviderOrDefault()(mode)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{
 			Error:   "internal_error",
@@ -1658,8 +1760,9 @@ func (h *Handler) PostScenarioGlobals(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Get global environment
-	globalDetail, err := scenarioProvider.GetGlobalEnvironment(apiRegistry, scenarioName)
+	// Resolve the global environment; the trigger utility tag resolves its
+	// inputs from the shared global metadata (see resolveGlobalEnvironmentDetail).
+	globalDetail, err := resolveGlobalEnvironmentDetail(scenarioProvider, apiRegistry, scenarioName)
 	if err != nil {
 		if errors.Is(err, provider.ErrLabelNotFound) {
 			writeJSONError(w, http.StatusNotFound, ErrorResponse{

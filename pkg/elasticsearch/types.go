@@ -416,7 +416,7 @@ type QueryAlertsRequest struct {
 // AlertFieldFilter selects an allowlisted alert source field and search value.
 type AlertFieldFilter struct {
 	// Key is one of run_uuid, severity, phase, or alertname.
-	Key   string `json:"key"`
+	Key string `json:"key"`
 	// Value is a case-insensitive substring; an empty value requires field presence.
 	Value string `json:"value"`
 }
