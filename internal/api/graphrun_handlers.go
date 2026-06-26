@@ -373,6 +373,10 @@ func (h *Handler) CreateGraphRun(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		normalizeLegacyGraphScenarioNode(&node)
+		if err := node.ValidateNodeType(nodeID); err != nil {
+			writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: err.Error()})
+			return
+		}
 		if err := node.Scenario.Validate(); err != nil {
 			writeJSONError(w, http.StatusBadRequest, ErrorResponse{
 				Error:   "bad_request",
@@ -381,6 +385,9 @@ func (h *Handler) CreateGraphRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if *node.Scenario.Private {
+			// Private registries are enforced for scenario and trigger nodes
+			// alike: the registry must exist and the caller must have access
+			// before the trigger workload can be resolved and pulled from it.
 			secret, err := h.loadRegistrySecret(ctx, node.Scenario.RegistryName)
 			if err != nil {
 				writeJSONError(w, http.StatusNotFound, ErrorResponse{

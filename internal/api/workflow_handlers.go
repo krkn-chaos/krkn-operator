@@ -103,6 +103,19 @@ func (h *Handler) CreateWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Public workflows are readable by every user, so they must not persist
+	// secret trigger values such as HTTP and Prometheus bearer tokens: a
+	// reader could recover them from the stored graph and studio layout.
+	if req.AvailableToAll {
+		if envName, found := workflows.FindSecretTriggerValue(req.Graph, req.StudioLayout); found {
+			writeJSONError(w, http.StatusBadRequest, ErrorResponse{
+				Error:   "bad_request",
+				Message: fmt.Sprintf("Workflow cannot be shared publicly: it contains the secret trigger value %s. Clear the token or save the workflow with group access instead.", envName),
+			})
+			return
+		}
+	}
+
 	// Convert graph to JSON string
 	content, err := workflows.ToFileContent(req.Graph)
 	if err != nil {
@@ -451,6 +464,19 @@ func (h *Handler) UpdateWorkflow(w http.ResponseWriter, r *http.Request) {
 			Message: err.Error(),
 		})
 		return
+	}
+
+	// Public workflows are readable by every user, so they must not persist
+	// secret trigger values such as HTTP and Prometheus bearer tokens: a
+	// reader could recover them from the stored graph and studio layout.
+	if req.AvailableToAll {
+		if envName, found := workflows.FindSecretTriggerValue(req.Graph, req.StudioLayout); found {
+			writeJSONError(w, http.StatusBadRequest, ErrorResponse{
+				Error:   "bad_request",
+				Message: fmt.Sprintf("Workflow cannot be shared publicly: it contains the secret trigger value %s. Clear the token or save the workflow with group access instead.", envName),
+			})
+			return
+		}
 	}
 
 	// Convert graph to JSON string

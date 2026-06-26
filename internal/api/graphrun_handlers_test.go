@@ -35,6 +35,7 @@ import (
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
 	"github.com/krkn-chaos/krkn-operator/pkg/files"
+	registryutil "github.com/krkn-chaos/krkn-operator/pkg/registry"
 )
 
 func publicScenarioReference(name string) krknv1alpha1.ScenarioReference {
@@ -345,4 +346,176 @@ func containsMiddle(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+// graphRunRegistrySecret builds a private registry Secret accepted by
+// loadRegistrySecret and ExtractRegistryV2FromSecret.
+func graphRunRegistrySecret(name string, availableToAll bool) *corev1.Secret {
+	auth, err := registryutil.BuildDockerConfigJSON("registry.example:5000", "synthetic-user", "synthetic-password")
+	if err != nil {
+		panic(err)
+	}
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: "default",
+			Labels:      registryutil.BuildRegistryLabels(registryutil.AuthTypePassword, nil, availableToAll),
+			Annotations: registryutil.BuildRegistryAnnotations("registry.example:5000", "team/shared", "", false, false, "test"),
+		},
+		Type: corev1.SecretTypeDockerConfigJson,
+		Data: map[string][]byte{corev1.DockerConfigJsonKey: auth},
+	}
+}
+
+// TestCreateGraphRun_TriggerPrivateRegistry covers the registry contract for
+// trigger nodes: a private trigger reference selects a registry that must
+// exist and be accessible to the caller, exactly like private scenario nodes.
+func TestCreateGraphRun_TriggerPrivateRegistry(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = krknv1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+
+	private := true
+	public := false
+	privateTrigger := krknv1alpha1.GraphScenarioNode{
+		NodeType: krknv1alpha1.GraphNodeTypeTrigger,
+		Scenario: krknv1alpha1.ScenarioReference{Name: krknv1alpha1.GraphNodeTypeTrigger, Private: &private, RegistryName: "corp"},
+	}
+	publicTrigger := krknv1alpha1.GraphScenarioNode{
+		NodeType: krknv1alpha1.GraphNodeTypeTrigger,
+		Scenario: krknv1alpha1.ScenarioReference{Name: krknv1alpha1.GraphNodeTypeTrigger, Private: &public},
+	}
+
+	targetRequest := func() *krknv1alpha1.KrknTargetRequest {
+		return &krknv1alpha1.KrknTargetRequest{
+			ObjectMeta: metav1.ObjectMeta{Name: "test-target", Namespace: "default"},
+			Spec:       krknv1alpha1.KrknTargetRequestSpec{UUID: "test-uuid"},
+			Status: krknv1alpha1.KrknTargetRequestStatus{
+				Status: "Completed",
+				TargetData: map[string][]krknv1alpha1.ClusterTarget{
+					"local-provider": {{ClusterName: "local-cluster", ClusterAPIURL: "https://local-cluster:6443"}},
+				},
+			},
+		}
+	}
+
+	tests := []struct {
+		name          string
+		node          krknv1alpha1.GraphScenarioNode
+		setupRegistry *corev1.Secret
+		userID        string
+		isAdmin       bool
+		expectStatus  int
+		expectError   string
+	}{
+		{
+			name:         "private trigger with accessible registry is accepted",
+			node:         privateTrigger,
+			setupRegistry: graphRunRegistrySecret("corp", false),
+			userID:       "admin",
+			isAdmin:      true,
+			expectStatus: http.StatusCreated,
+		},
+		{
+			name:         "public trigger remains accepted without registry selection",
+			node:         publicTrigger,
+			userID:       "admin",
+			isAdmin:      true,
+			expectStatus: http.StatusCreated,
+		},
+		{
+			name:         "private trigger with unknown registry is rejected",
+			node:         privateTrigger,
+			userID:       "admin",
+			isAdmin:      true,
+			expectStatus: http.StatusNotFound,
+			expectError:  "not found",
+		},
+		{
+			name:         "private trigger without registry access is rejected",
+			node:         privateTrigger,
+			setupRegistry: graphRunRegistrySecret("corp", false),
+			userID:       "user1",
+			isAdmin:      false,
+			expectStatus: http.StatusForbidden,
+			expectError:  "Access denied",
+		},
+		{
+			name: "trigger with wrong scenario name is rejected",
+			node: krknv1alpha1.GraphScenarioNode{
+				NodeType: krknv1alpha1.GraphNodeTypeTrigger,
+				Scenario: krknv1alpha1.ScenarioReference{Name: "pod-scenarios", Private: &public},
+			},
+			userID:       "admin",
+			isAdmin:      true,
+			expectStatus: http.StatusBadRequest,
+			expectError:  "must use scenario name 'trigger'",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			objects := []runtime.Object{targetRequest(),
+				&krknv1alpha1.KrknUser{
+					ObjectMeta: metav1.ObjectMeta{Name: "krknuser-user1", Namespace: "default"},
+					Spec:       krknv1alpha1.KrknUserSpec{UserID: "user1", Role: "user"},
+				},
+				&krknv1alpha1.KrknUser{
+					ObjectMeta: metav1.ObjectMeta{Name: "krknuser-admin", Namespace: "default"},
+					Spec:       krknv1alpha1.KrknUserSpec{UserID: "admin", Role: "admin"},
+				},
+			}
+			if tt.setupRegistry != nil {
+				objects = append(objects, tt.setupRegistry)
+			}
+
+			ctrlClient := fakeclient.NewClientBuilder().
+				WithScheme(scheme).
+				WithRuntimeObjects(objects...).
+				Build()
+			handler := &Handler{
+				client:    ctrlClient,
+				clientset: fake.NewSimpleClientset(),
+				namespace: "default",
+			}
+
+			reqBody, _ := json.Marshal(GraphRunCreateRequest{
+				Graph:           map[string]krknv1alpha1.GraphScenarioNode{"node-1": tt.node},
+				TargetRequestID: "test-target",
+				TargetClusters:  map[string][]string{"local-provider": {"local-cluster"}},
+			})
+			req := httptest.NewRequest(http.MethodPost, GraphRunsPath, bytes.NewReader(reqBody))
+
+			role := "user"
+			if tt.isAdmin {
+				role = "admin"
+			}
+			ctx := context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{UserID: tt.userID, Role: role})
+			req = req.WithContext(ctx)
+
+			rr := httptest.NewRecorder()
+			handler.CreateGraphRun(rr, req)
+
+			if rr.Code != tt.expectStatus {
+				t.Errorf("expected status %d, got %d. Response: %s", tt.expectStatus, rr.Code, rr.Body.String())
+			}
+			if tt.expectError != "" {
+				var errResp ErrorResponse
+				_ = json.NewDecoder(rr.Body).Decode(&errResp)
+				if errResp.Message == "" || !contains(errResp.Message, tt.expectError) {
+					t.Errorf("expected error containing '%s', got '%s'", tt.expectError, errResp.Message)
+				}
+			}
+			if tt.expectStatus == http.StatusCreated {
+				var resp GraphRunDetailResponse
+				if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
+					t.Fatalf("failed to decode response: %v", err)
+				}
+				node := resp.Spec.Graph["node-1"]
+				if node.Scenario.Name != tt.node.Scenario.Name || node.Scenario.Private == nil || *node.Scenario.Private != *tt.node.Scenario.Private {
+					t.Errorf("created graph did not preserve the trigger scenario reference: %+v", node.Scenario)
+				}
+			}
+		})
+	}
 }

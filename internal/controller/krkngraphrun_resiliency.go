@@ -22,6 +22,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -53,6 +54,20 @@ func (r *KrknGraphRunReconciler) calculateResiliencyScore(
 		"graphRun", graphRun.Name,
 		"totalNodes", len(graphRun.Status.NodeStatuses))
 
+	// Trigger nodes execute fixed wait/condition workloads and never produce
+	// resiliency reports. A graph containing only trigger nodes therefore has
+	// nothing to score: mark every target cluster's score as not applicable
+	// instead of failing with a missing-report error, which would otherwise
+	// flip the pending sentinel scores to 0 with status "error" during
+	// terminal reconciliation.
+	if !hasScorableNodes(graphRun) {
+		markScoresNotApplicable(graphRun)
+		logger.Info("graph contains only trigger nodes; resiliency scoring is not applicable",
+			"graphRun", graphRun.Name,
+			"clusterCount", len(graphRun.Status.ResiliencyScores))
+		return nil
+	}
+
 	// Collect resiliency reports from all completed scenario runs.
 	// clusterNodeScores is built in this single pass to avoid re-reading from
 	// ScenarioRun objects after Status().Update() (which overwrites the local
@@ -68,6 +83,9 @@ func (r *KrknGraphRunReconciler) calculateResiliencyScore(
 	clusterAggs := make(map[string]*clusterAggregation)
 
 	for _, nodeStatus := range graphRun.Status.NodeStatuses {
+		if graphRun.Spec.Graph[nodeStatus.NodeID].NodeType == "trigger" {
+			continue
+		}
 		if nodeStatus.Phase != "Completed" {
 			logger.V(1).Info("skipping node - not completed",
 				"nodeID", nodeStatus.NodeID,
@@ -264,6 +282,49 @@ func weightedScoreAverage(scores, weights map[string]float64) (float64, error) {
 		return 0, nil
 	}
 	return weightedSum / weightTotal, nil
+}
+
+// graphNodesNotApplicableMessage is set on every cluster score when the graph
+// contains no scorable nodes. It is a const so tests can pin the exact text
+// the user sees in the console.
+const graphNodesNotApplicableMessage = "Resiliency scoring is not applicable: the graph contains only trigger nodes"
+
+// hasScorableNodes reports whether the graph contains at least one node that
+// can produce a resiliency report. Trigger utility nodes never emit reports,
+// so only scenario nodes count; metadata-only nodes (IDs beginning with "_")
+// are skipped to match the node counting used for the run summary.
+func hasScorableNodes(graphRun *krknv1alpha1.KrknGraphRun) bool {
+	for nodeID, node := range graphRun.Spec.Graph {
+		if strings.HasPrefix(nodeID, "_") {
+			continue
+		}
+		if node.NodeType != krknv1alpha1.GraphNodeTypeTrigger {
+			return true
+		}
+	}
+	return false
+}
+
+// markScoresNotApplicable marks every target cluster's score as not
+// applicable. Entries are populated from TargetClusters when none exist yet
+// (e.g. runs created before sentinel score initialization was introduced).
+func markScoresNotApplicable(graphRun *krknv1alpha1.KrknGraphRun) {
+	if len(graphRun.Status.ResiliencyScores) == 0 {
+		for providerName, clusters := range graphRun.Spec.TargetClusters {
+			for _, clusterName := range clusters {
+				graphRun.Status.ResiliencyScores = append(graphRun.Status.ResiliencyScores, krknv1alpha1.GraphClusterScore{
+					ProviderName: providerName,
+					ClusterName:  clusterName,
+					Baseline:     graphRun.Spec.ResiliencyScoreBaseline,
+				})
+			}
+		}
+	}
+	for i := range graphRun.Status.ResiliencyScores {
+		graphRun.Status.ResiliencyScores[i].Calculated = 0
+		graphRun.Status.ResiliencyScores[i].Status = "not-applicable"
+		graphRun.Status.ResiliencyScores[i].Message = graphNodesNotApplicableMessage
+	}
 }
 
 // fetchPodLogs fetches logs from a specific pod with exponential backoff retry.

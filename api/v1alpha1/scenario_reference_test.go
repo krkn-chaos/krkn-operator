@@ -88,3 +88,71 @@ func TestLegacyScenarioIdentityRemainsDecodable(t *testing.T) {
 		t.Fatalf("legacy executable or credential fields were serialized: %s", encoded)
 	}
 }
+
+func TestValidateNodeType(t *testing.T) {
+	public := false
+	private := true
+
+	tests := []struct {
+		name    string
+		node    GraphScenarioNode
+		wantErr string
+	}{
+		{
+			name: "scenario nodes accept any reference",
+			node: GraphScenarioNode{Scenario: ScenarioReference{Name: "pod-scenarios", Private: &public}},
+		},
+		{
+			name: "unset node type accepts any reference",
+			node: GraphScenarioNode{Scenario: ScenarioReference{Name: "pod-scenarios", Private: &private, RegistryName: "corp"}},
+		},
+		{
+			name: "public trigger is valid",
+			node: GraphScenarioNode{NodeType: GraphNodeTypeTrigger, Scenario: ScenarioReference{Name: GraphNodeTypeTrigger, Private: &public}},
+		},
+		{
+			name: "private trigger with registry name is valid",
+			node: GraphScenarioNode{NodeType: GraphNodeTypeTrigger, Scenario: ScenarioReference{Name: GraphNodeTypeTrigger, Private: &private, RegistryName: "corp"}},
+		},
+		{
+			name:    "trigger must keep the trigger scenario name",
+			node:    GraphScenarioNode{NodeType: GraphNodeTypeTrigger, Scenario: ScenarioReference{Name: "pod-scenarios", Private: &public}},
+			wantErr: "must use scenario name 'trigger'",
+		},
+		{
+			name:    "trigger must set the private flag",
+			node:    GraphScenarioNode{NodeType: GraphNodeTypeTrigger, Scenario: ScenarioReference{Name: GraphNodeTypeTrigger}},
+			wantErr: "must set scenario.private",
+		},
+		{
+			name:    "private trigger requires a registry name",
+			node:    GraphScenarioNode{NodeType: GraphNodeTypeTrigger, Scenario: ScenarioReference{Name: GraphNodeTypeTrigger, Private: &private}},
+			wantErr: "must set scenario.registryName",
+		},
+		{
+			name:    "public trigger must not carry a registry name",
+			node:    GraphScenarioNode{NodeType: GraphNodeTypeTrigger, Scenario: ScenarioReference{Name: GraphNodeTypeTrigger, Private: &public, RegistryName: "corp"}},
+			wantErr: "must omit scenario.registryName",
+		},
+		{
+			name:    "unsupported node types are rejected",
+			node:    GraphScenarioNode{NodeType: "wait", Scenario: ScenarioReference{Name: "pod-scenarios", Private: &public}},
+			wantErr: "unsupported nodeType",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.node.ValidateNodeType("node-1")
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("ValidateNodeType() unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("ValidateNodeType() error = %v, want containing %q", err, tt.wantErr)
+			}
+		})
+	}
+}
