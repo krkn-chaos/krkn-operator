@@ -50,9 +50,12 @@ func TestBuildDeployImageJobSetsGrafanaImage(t *testing.T) {
 	if grafanaImage == "" {
 		t.Fatal("deploy image job does not set GRAFANA_IMAGE env var")
 	}
-	// The upstream deploy script defaults to Grafana 10.4.0, whose TV kiosk
-	// mode hides dashboard variables. The operator must pin 11.x or newer.
-	if !strings.HasPrefix(grafanaImage, "grafana/grafana:11.") {
-		t.Fatalf("GRAFANA_IMAGE must be Grafana 11.x or newer, got %q", grafanaImage)
+	// The upstream deploy script's Grafana 10.4 default hides dashboard
+	// variables in TV kiosk mode, and stock Grafana 11 images no longer bundle
+	// the OpenSearch datasource the visualize dashboards provision. The
+	// operator must pin the krkn-chaos image, which is Grafana 11+ with the
+	// grafana-opensearch-datasource plugin baked in.
+	if !strings.HasPrefix(grafanaImage, "quay.io/krkn-chaos/visualize-grafana:") {
+		t.Fatalf("GRAFANA_IMAGE must be the krkn-chaos Grafana image with the OpenSearch plugin, got %q", grafanaImage)
 	}
 }

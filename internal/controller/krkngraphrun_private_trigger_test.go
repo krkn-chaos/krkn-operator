@@ -72,8 +72,8 @@ func privateTriggerRegistrySecret() *corev1.Secret {
 	}
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "corp",
-			Namespace: "default",
+			Name:        "corp",
+			Namespace:   "default",
 			Labels:      registry.BuildRegistryLabels(registry.AuthTypePassword, nil, false),
 			Annotations: registry.BuildRegistryAnnotations("registry.example:5000", "team/shared", "", false, false, "test"),
 		},

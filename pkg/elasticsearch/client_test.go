@@ -1086,8 +1086,8 @@ func TestBaseURL(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.conn.baseURL(); got != tt.want {
-				t.Errorf("baseURL() = %q, want %q", got, tt.want)
+			if got := tt.conn.BaseURL(); got != tt.want {
+				t.Errorf("BaseURL() = %q, want %q", got, tt.want)
 			}
 		})
 	}

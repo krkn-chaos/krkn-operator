@@ -35,21 +35,21 @@ func triggerWorkflowGraph(env map[string]string) map[string]krknv1alpha1.GraphSc
 
 func TestFindSecretTriggerValue(t *testing.T) {
 	tests := []struct {
-		name        string
-		graph       map[string]krknv1alpha1.GraphScenarioNode
+		name         string
+		graph        map[string]krknv1alpha1.GraphScenarioNode
 		studioLayout map[string]interface{}
-		wantFound   bool
-		wantEnvName string
+		wantFound    bool
+		wantEnvName  string
 	}{
 		{
-			name:        "no env values is clean",
-			graph:       triggerWorkflowGraph(map[string]string{"TRIGGER_COMMAND": "oc get ns"}),
-			wantFound:   false,
+			name:      "no env values is clean",
+			graph:     triggerWorkflowGraph(map[string]string{"TRIGGER_COMMAND": "oc get ns"}),
+			wantFound: false,
 		},
 		{
-			name:        "empty secret values are clean",
-			graph:       triggerWorkflowGraph(map[string]string{"TRIGGER_HTTP_BEARER_TOKEN": "  "}),
-			wantFound:   false,
+			name:      "empty secret values are clean",
+			graph:     triggerWorkflowGraph(map[string]string{"TRIGGER_HTTP_BEARER_TOKEN": "  "}),
+			wantFound: false,
 		},
 		{
 			name:        "http bearer token in graph is detected",
@@ -102,10 +102,10 @@ func TestFindSecretTriggerValue(t *testing.T) {
 			wantFound: false,
 		},
 		{
-			name:        "non-string studio layout values are ignored",
-			graph:       triggerWorkflowGraph(nil),
+			name:         "non-string studio layout values are ignored",
+			graph:        triggerWorkflowGraph(nil),
 			studioLayout: map[string]interface{}{"TRIGGER_PROM_TOKEN": float64(42)},
-			wantFound:   false,
+			wantFound:    false,
 		},
 	}
 

@@ -48,7 +48,7 @@ var (
 	// without mutating a production constant. Zero means use the default.
 	legacyProviderDiscoveryTimeoutOverride time.Duration
 
-	errLegacyProviderDiscoveryTimeout = errors.New("timed out waiting for destination provider configuration")
+	errLegacyProviderDiscoveryTimeout  = errors.New("timed out waiting for destination provider configuration")
 	legacyProviderRegistrationResource = schema.GroupVersionResource{
 		Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krknoperatortargetproviders",
 	}

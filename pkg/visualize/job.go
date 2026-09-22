@@ -27,11 +27,20 @@ import (
 const DeployImage = "quay.io/krkn-chaos/krkn-visualize:latest"
 
 // DeployGrafanaImage overrides the Grafana image the upstream deploy script
-// installs (its default is 10.4.0). Grafana 11+ is required for the console's
-// embedded dashboards: in TV kiosk mode (kiosk=tv), Grafana 10.4 hides the
-// dashboard variables row by design, while 11.x keeps both the variables and
-// the time range picker visible alongside the hidden navigation chrome.
-const DeployGrafanaImage = "grafana/grafana:11.6.0"
+// installs (its default resolves to the krkn-chaos image below). Grafana 11+
+// is required for the console's embedded dashboards: in TV kiosk mode
+// (kiosk=tv), Grafana 10.4 hides the dashboard variables row by design, while
+// 11.x keeps both the variables and the time range picker visible alongside
+// the hidden navigation chrome.
+//
+// It must be the krkn-chaos image rather than a stock grafana/grafana tag:
+// Grafana 11 removed the OpenSearch datasource from core, and the visualize
+// dashboards provision datasources of type grafana-opensearch-datasource.
+// This image bakes the plugin in, so it also works on egress-restricted
+// clusters, where the runtime GF_INSTALL_PLUGINS download from grafana.com
+// fails and every OpenSearch-backed panel shows "An error occurred within the
+// plugin".
+const DeployGrafanaImage = "quay.io/krkn-chaos/visualize-grafana:opensearch-latest"
 
 // BuildDeployImageJob runs the upstream krkn-visualize deploy image. The image
 // executes the deploy script from the visualize repository and uses the

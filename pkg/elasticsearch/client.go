@@ -775,11 +775,15 @@ func findNamespace(v any) string {
 	return ""
 }
 
-// baseURL builds the cluster base URL. If the host already carries a scheme it
+// BaseURL builds the cluster base URL. If the host already carries a scheme it
 // is parsed as a URL and the separately configured port is appended only when
 // the host does not already specify one; otherwise https is assumed and the
 // port is appended.
-func (c ConnectionParams) baseURL() string {
+//
+// Exported so callers outside this package (for example Grafana datasource
+// provisioning for krkn-visualize) resolve exactly the address the telemetry
+// client uses.
+func (c ConnectionParams) BaseURL() string {
 	host := strings.TrimSuffix(c.Host, "/")
 	if strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://") {
 		// If the host already includes a port, or it cannot be parsed, or no
@@ -904,7 +908,7 @@ func (c *Client) QueryTelemetryPageWithSort(ctx context.Context, conn Connection
 		return nil, 0, TelemetryStats{}, nil, nil, fmt.Errorf("telemetry index is not configured for this Elasticsearch config")
 	}
 
-	base := conn.baseURL()
+	base := conn.BaseURL()
 	// Never send credentials over plaintext HTTP where they could be observed on
 	// the wire. Require TLS whenever a username/password is configured.
 	if conn.Username != "" && strings.HasPrefix(base, "http://") {
@@ -1011,7 +1015,7 @@ func (c *Client) QueryAlertsWithFiltersAndSort(ctx context.Context, conn Connect
 // executeQuery contains the shared connection, request, timeout, and response
 // handling used by all Elasticsearch document queries.
 func (c *Client) executeQuery(ctx context.Context, conn ConnectionParams, size int, startDate, endDate string, buildBody func(int, string, string) ([]byte, error)) ([]byte, error) {
-	base := conn.baseURL()
+	base := conn.BaseURL()
 	if conn.Username != "" && strings.HasPrefix(base, "http://") {
 		return nil, fmt.Errorf("refusing to send credentials over plaintext HTTP; use https")
 	}
