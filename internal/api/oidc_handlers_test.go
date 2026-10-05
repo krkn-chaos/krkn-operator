@@ -130,7 +130,7 @@ func TestKeycloakCallbackProvisionsUserAndRejectsBadNonce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewHandler(assigningUIDClient{k8s}, nil, "default", "", manager, KrknAIServiceConfig{})
+	h := NewHandler(assigningUIDClient{k8s}, nil, "default", "", manager, KrknAIServiceConfig{}, nil)
 	defer h.Shutdown()
 	login := func() (*http.Cookie, string) {
 		w := httptest.NewRecorder()
