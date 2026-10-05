@@ -307,6 +307,16 @@ definitions:
       source:
         description: Source contains the redacted, deployment-specific alert payload.
     type: object
+  github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter:
+    properties:
+      key:
+        description: Key is one of run_uuid, severity, phase, or alertname.
+        type: string
+      value:
+        description: Value is a case-insensitive substring; an empty value requires
+          field presence.
+        type: string
+    type: object
   github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.ClusterMetadata:
     properties:
       build_url:
@@ -524,16 +534,6 @@ definitions:
           this group.
         type: string
     type: object
-  github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter:
-    properties:
-      key:
-        description: Key is one of run_uuid, severity, phase, or alertname.
-        type: string
-      value:
-        description: Value is a case-insensitive substring; an empty value requires
-          field presence.
-        type: string
-    type: object
   github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.QueryAlertsRequest:
     properties:
       configName:
@@ -628,10 +628,9 @@ definitions:
       sortBy:
         description: |-
           SortBy selects scenario_type, start_timestamp, end_timestamp, or status.
-          Scenario-backed columns use Elasticsearch multi-value sorting (minimum
-          value ascending, maximum descending); status sorts job_status. It must be
-          provided with SortOrder; omitted values retain the default timestamp-
-          descending sort.
+          These values are derived from the same representative scenario and status
+          surfaced in each row. It must be provided with SortOrder; omitted values
+          retain the default timestamp-descending sort.
         type: string
       sortOrder:
         description: SortOrder is "asc" or "desc" and must be provided together with
@@ -751,13 +750,13 @@ definitions:
           Metadata holds run-level cluster/infrastructure detail; nil when the
           source document carried none of the metadata fields.
       namespace:
-        description: Namespace is the target namespace from the run's first scenario.
+        description: Namespace is the target namespace from the representative scenario.
         type: string
       run_uuid:
         description: RunUUID uniquely identifies the telemetry run this document represents.
         type: string
       scenario_type:
-        description: ScenarioType is the chaos scenario type from the run's first
+        description: ScenarioType is the chaos scenario type from the representative
           scenario.
         type: string
       scenarios:
@@ -2862,15 +2861,29 @@ paths:
       - authentication
   /backup:
     post:
-      description: Create and download a backup archive of all operator configuration
-        (admin-only)
+      description: 'Create and download an encrypted backup archive of all operator
+        configuration (admin-only). Pass the Base64-encoded X-Backup-Passphrase header
+        to encrypt it. Plaintext output requires X-Backup-Allow-Unencrypted: true.'
+      parameters:
+      - description: Passphrase to encrypt the archive
+        in: header
+        name: X-Backup-Passphrase
+        type: string
+      - description: Explicitly allow a plaintext archive
+        in: header
+        name: X-Backup-Allow-Unencrypted
+        type: boolean
       produces:
       - application/gzip
       responses:
         "200":
-          description: Backup archive (tar.gz)
+          description: Backup archive (tar.gz or tar.gz.enc)
           schema:
             type: file
+        "400":
+          description: Passphrase required unless plaintext is explicitly allowed
+          schema:
+            $ref: '#/definitions/internal_api.ErrorResponse'
         "403":
           description: Forbidden - admin access required
           schema:
@@ -2950,11 +2963,11 @@ paths:
       consumes:
       - application/json
       description: Run an alerts search against the alerts index of a saved Elasticsearch
-        config. Optional filters apply AND-ed, case-insensitive substring matches to
-        run_uuid, severity, phase, or alertname before sorting and the result limit;
-        empty values require field presence. Optional sortBy and sortOrder fields sort
-        by allowlisted alert fields. Credentials are resolved server-side and alert
-        sources are redacted before returning.
+        config. Optional filters apply AND-ed, case-insensitive substring matches
+        to run_uuid, severity, phase, or alertname before sorting and the result limit;
+        empty values require field presence. Optional sortBy and sortOrder fields
+        sort by allowlisted alert fields. Credentials are resolved server-side and
+        alert sources are redacted before returning.
       parameters:
       - description: Query parameters
         in: body
@@ -3206,8 +3219,8 @@ paths:
       - application/json
       description: Run a telemetry search against a saved Elasticsearch config or
         an inline connection. Optional sortBy and sortOrder fields sort by allowlisted
-        mapped Elasticsearch fields before pagination. Credentials are resolved
-        server-side and never leave the backend. Available to any authenticated user.
+        mapped Elasticsearch fields before pagination. Credentials are resolved server-side
+        and never leave the backend. Available to any authenticated user.
       parameters:
       - description: Query parameters (exactly one of configName or inline)
         in: body
@@ -4258,15 +4271,24 @@ paths:
     post:
       consumes:
       - multipart/form-data
-      description: Upload a backup archive and restore all operator configuration
+      description: 'Upload a backup archive and restore all operator configuration
         (admin-only). Restore runs asynchronously and rechecks restored target connectivity
-        when complete.
+        when complete. Encrypted archives require the Base64-encoded X-Backup-Passphrase
+        header; plaintext archives require X-Backup-Allow-Unencrypted: true.'
       parameters:
-      - description: Backup archive (tar.gz)
+      - description: Backup archive (tar.gz or tar.gz.enc)
         in: formData
         name: backup
         required: true
         type: file
+      - description: Passphrase to decrypt an encrypted archive
+        in: header
+        name: X-Backup-Passphrase
+        type: string
+      - description: Explicitly allow a plaintext archive
+        in: header
+        name: X-Backup-Allow-Unencrypted
+        type: boolean
       produces:
       - application/json
       responses:
@@ -4800,13 +4822,18 @@ paths:
       - scenarios
   /scenarios/run/{scenarioRunName}/config:
     get:
-      description: Retrieve scenario configuration directly by KrknScenarioRun CR
-        name
+      description: Retrieve full configuration with view on every target, or a redacted
+        shared view with access to one job; intent=replay requires run on every original
+        target
       parameters:
       - description: KrknScenarioRun CR name
         in: path
         name: scenarioRunName
         required: true
+        type: string
+      - description: Set to replay to authorize an atomic replay of all original targets
+        in: query
+        name: intent
         type: string
       produces:
       - application/json
