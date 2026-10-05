@@ -42,6 +42,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -418,6 +419,11 @@ func main() {
 	if err := api.RemoveElasticsearchGrafanaURLAnnotations(context.Background(), clientset, krknNamespace); err != nil {
 		setupLog.Error(err, "unable to remove retired Grafana URL annotations")
 	}
+	dynamicClient, err := dynamic.NewForConfig(config)
+	if err != nil {
+		setupLog.Error(err, "unable to create dynamic Kubernetes client")
+		os.Exit(1)
+	}
 
 	if err = (&controller.KrknScenarioRunReconciler{
 		Client:        mgr.GetClient(),
@@ -542,7 +548,7 @@ func main() {
 	// SecretManager must be added to manager before API server
 	apiServer := api.NewServerWithComponentNamespace(
 		apiPort, mgr.GetClient(), clientset, krknNamespace, operatorNamespace,
-		grpcServerAddr, jwtSecretManager, aiAPIConfig,
+		grpcServerAddr, jwtSecretManager, aiAPIConfig, dynamicClient,
 	)
 	apiServer.SetIdentityAPIReader(mgr.GetAPIReader())
 	apiServer.SetKrknAIRunAPIReader(mgr.GetAPIReader())

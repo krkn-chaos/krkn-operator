@@ -150,7 +150,7 @@ func TestKeycloakOIDCIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler = NewHandler(assigningUIDClient{k8s}, nil, "default", "", manager, KrknAIServiceConfig{})
+	handler = NewHandler(assigningUIDClient{k8s}, nil, "default", "", manager, KrknAIServiceConfig{}, nil)
 	defer handler.Shutdown()
 
 	jar, err := cookiejar.New(nil)
