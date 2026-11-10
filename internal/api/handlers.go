@@ -356,6 +356,8 @@ type Handler struct {
 	restoreSlots chan struct{}
 	baseCtx      context.Context
 	baseCancel   context.CancelFunc
+	// robotTokens issues and verifies robot account bearer tokens.
+	robotTokens *robotTokenService
 }
 
 // KrknAIServiceConfig supplies installation-level feature state and artifact credentials.
@@ -390,6 +392,7 @@ func NewHandler(k8sClient client.Client, clientset kubernetes.Interface, namespa
 		restoreSlots:                 make(chan struct{}, maxActiveRestores),
 		baseCtx:                      bgCtx,
 		baseCancel:                   bgCancel,
+		robotTokens:                  newRobotTokenService(k8sClient, namespace),
 	}
 }
 
