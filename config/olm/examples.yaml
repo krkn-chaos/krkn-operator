@@ -63,14 +63,6 @@
   spec:
     uuid: example-target-request
 - apiVersion: krkn.krkn-chaos.dev/v1alpha1
-  kind: KrknWorkspace
-  metadata:
-    name: shared-rollback-files
-  spec:
-    claimName: krkn-shared-file
-    claimUid: 9e70715d-9154-4b9e-aa76-1ae6c6b2594e
-    availableToAll: true
-- apiVersion: krkn.krkn-chaos.dev/v1alpha1
   kind: KrknUserGroup
   metadata:
     name: platform-engineers
@@ -96,12 +88,10 @@
     role: admin
     passwordSecretRef: example-password
 - apiVersion: krkn.krkn-chaos.dev/v1alpha1
-  kind: KrknAIRun
+  kind: KrknRobot
   metadata:
-    name: example-krkn-ai-run
+    name: example-robot
+    labels:
+      krkn.krkn-chaos.dev/robot-account: 'true'
   spec:
-    configMapName: example-krkn-ai-config
-    targetRequestId: example-target-request
-    targetClusters:
-      krkn-operator:
-      - cluster-1
+    description: Example automation robot
