@@ -106,6 +106,19 @@ Key configuration values (see [values.yaml](charts/krkn-operator/values.yaml) fo
 
 **Note**: Helm charts are automatically published when new tags are pushed via GitHub Actions workflow.
 
+#### Krkn-AI artifact storage
+
+When `krknAI.enabled=true`, the chart creates a dedicated artifact PVC unless
+`aiService.storage.existingClaim` is set. On Kubernetes, the pod requests
+`fsGroup: 1001` for the chart-managed claim; the storage driver must honor it
+or provision writable storage. For an existing claim, grant the service write
+access through file permissions or ACLs before installation. On OpenShift, the
+chart leaves `fsGroup` to SCC admission.
+
+`aiService.podSecurityContext.supplementalGroups` defaults to `[1001]`. Override
+it to match your storage permissions and admission policy, or set it to `[]`
+to omit the extra groups. This setting does not change volume ownership.
+
 ### Option 2: Manual Deployment (Makefile)
 
 For development or custom builds, use the Makefile-based deployment described below.
