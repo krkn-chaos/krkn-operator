@@ -131,6 +131,10 @@ const (
 	AgentScenarioDetailPath = AgentBasePath + "/scenarios/detail"
 	// AgentResourcesAvailablePath serves krkn_list_available_resources.
 	AgentResourcesAvailablePath = AgentBasePath + "/resources/available"
+	// AgentGraphRunsListPath serves krkn_list_graph_runs.
+	AgentGraphRunsListPath = AgentBasePath + "/graph-runs/list"
+	// AgentGraphRunsGetPath serves krkn_get_graph_run.
+	AgentGraphRunsGetPath = AgentBasePath + "/graph-runs/get"
 )
 
 // Registry management endpoints
