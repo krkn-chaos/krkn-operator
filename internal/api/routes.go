@@ -115,6 +115,10 @@ const (
 	AgentGraphRunReplayPath = AgentBasePath + "/graph-runs/replay"
 	// AgentGraphRunDeletePath serves krkn_delete_graph_run.
 	AgentGraphRunDeletePath = AgentBasePath + "/graph-runs/delete"
+	// AgentScenarioRunsListPath serves krkn_list_scenario_runs.
+	AgentScenarioRunsListPath = AgentBasePath + "/scenario-runs/list"
+	// AgentScenarioRunsGetPath serves krkn_get_scenario_run.
+	AgentScenarioRunsGetPath = AgentBasePath + "/scenario-runs/get"
 )
 
 // Registry management endpoints
