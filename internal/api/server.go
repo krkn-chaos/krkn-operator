@@ -302,6 +302,9 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	// Scenario run reads and run detail reads.
 	mux.Handle(AgentScenarioRunsListPath, http.HandlerFunc(handler.AgentListScenarioRuns))
 	mux.Handle(AgentScenarioRunsGetPath, http.HandlerFunc(handler.AgentGetScenarioRun))
+	mux.Handle(AgentScenarioRunJobLogsPath, http.HandlerFunc(handler.AgentGetJobLogs))
+	mux.Handle(AgentScenarioRunConfigPath, http.HandlerFunc(handler.AgentGetScenarioRunConfig))
+	mux.Handle(AgentScenarioRunReportStatusPath, http.HandlerFunc(handler.AgentGetReportStatus))
 
 	// MCP endpoint - opt-in, robot bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {
