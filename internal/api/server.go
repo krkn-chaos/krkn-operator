@@ -286,6 +286,12 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(RobotsPath, authMw.RequireAuth(http.HandlerFunc(handler.RobotsRouter)))
 	mux.Handle(RobotsPath+"/", authMw.RequireAuth(http.HandlerFunc(handler.RobotsRouter)))
 
+	// Typed agent facade endpoints - robot bearer tokens only,
+	// authenticated per-request inside the handlers; independent of the
+	// MCP endpoint toggle above.
+	mux.Handle(AgentWhoAmIPath, http.HandlerFunc(handler.AgentWhoAmI))
+	mux.Handle(AgentClustersDiscoverPath, http.HandlerFunc(handler.AgentListClusters))
+
 	// MCP endpoint - opt-in, robot bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {
 		mux.Handle(MCPPath, handler.newMCPHTTPHandler())

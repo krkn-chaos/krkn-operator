@@ -89,6 +89,19 @@ const (
 	MCPEnabledEnv = "KRKN_MCP_ENABLED"
 )
 
+// Typed agent facade endpoints (robot opaque Bearer tokens only,
+// authenticated per-request via Handler.AuthenticateAgent)
+const (
+	// AgentBasePath is the base path for the typed robot agent facade.
+	AgentBasePath = APIBasePath + "/agent"
+	// AgentWhoAmIPath serves krkn_whoami.
+	AgentWhoAmIPath = AgentBasePath + "/whoami"
+	// AgentClustersDiscoverPath serves krkn_list_clusters. MUTATING
+	// discovery (may create/reuse a robot-owned KrknTargetRequest); never
+	// advertised as read-only.
+	AgentClustersDiscoverPath = AgentBasePath + "/clusters/discover"
+)
+
 // Registry management endpoints
 const (
 	RegistriesPath          = APIBasePath + "/registries"
