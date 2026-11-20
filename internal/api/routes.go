@@ -104,6 +104,11 @@ const (
 	AgentScenarioRunStartPath = AgentBasePath + "/scenario-runs/start"
 	// AgentScenarioRunReplayPath serves krkn_replay_scenario_run.
 	AgentScenarioRunReplayPath = AgentBasePath + "/scenario-runs/replay"
+	// AgentScenarioRunCancelJobPath serves krkn_cancel_job.
+	AgentScenarioRunCancelJobPath = AgentBasePath + "/scenario-runs/cancel-job"
+	// AgentScenarioRunDeletePath serves krkn_delete_scenario_run
+	// (complete deletion including jobs).
+	AgentScenarioRunDeletePath = AgentBasePath + "/scenario-runs/delete"
 )
 
 // Registry management endpoints

@@ -293,6 +293,8 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(AgentClustersDiscoverPath, http.HandlerFunc(handler.AgentListClusters))
 	mux.Handle(AgentScenarioRunStartPath, http.HandlerFunc(handler.AgentRunScenario))
 	mux.Handle(AgentScenarioRunReplayPath, http.HandlerFunc(handler.AgentReplayScenarioRun))
+	mux.Handle(AgentScenarioRunCancelJobPath, http.HandlerFunc(handler.AgentCancelJob))
+	mux.Handle(AgentScenarioRunDeletePath, http.HandlerFunc(handler.AgentDeleteScenarioRun))
 
 	// MCP endpoint - opt-in, robot bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {
