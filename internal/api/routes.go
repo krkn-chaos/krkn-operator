@@ -109,6 +109,12 @@ const (
 	// AgentScenarioRunDeletePath serves krkn_delete_scenario_run
 	// (complete deletion including jobs).
 	AgentScenarioRunDeletePath = AgentBasePath + "/scenario-runs/delete"
+	// AgentGraphRunStartWorkflowPath serves krkn_run_workflow.
+	AgentGraphRunStartWorkflowPath = AgentBasePath + "/graph-runs/start-workflow"
+	// AgentGraphRunReplayPath serves krkn_replay_graph_run.
+	AgentGraphRunReplayPath = AgentBasePath + "/graph-runs/replay"
+	// AgentGraphRunDeletePath serves krkn_delete_graph_run.
+	AgentGraphRunDeletePath = AgentBasePath + "/graph-runs/delete"
 )
 
 // Registry management endpoints
