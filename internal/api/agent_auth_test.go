@@ -159,7 +159,11 @@ func TestAuthenticateAgent(t *testing.T) {
 				}
 				return bearerHeader(issued.Token), issued.Token
 			},
-			wantErr: errAgentTokenRevoked,
+			// Revocation deletes the token Secret, so possession can no
+			// longer be hash-proven afterwards: the hardened classifier
+			// collapses this to generic invalid credentials (no lifecycle oracle
+			// for unauthenticated callers).
+			wantErr: errAgentTokenInvalid,
 		},
 		{
 			name: "disabled robot",
@@ -253,7 +257,10 @@ func TestAuthenticateAgent_RevalidatesEveryRequest(t *testing.T) {
 		t.Fatalf("Revoke failed: %v", err)
 	}
 	// No caching: the very next request must observe the revocation.
-	if _, err := h.AuthenticateAgent(context.Background(), r); !errors.Is(err, errAgentTokenRevoked) {
-		t.Fatalf("second AuthenticateAgent err = %v, want errAgentTokenRevoked", err)
+	// Revocation deletes the Secret, so the hardened classifier reports
+	// generic invalid credentials (possession can no longer be proven);
+	// either way the request must fail closed.
+	if _, err := h.AuthenticateAgent(context.Background(), r); !errors.Is(err, errAgentTokenInvalid) {
+		t.Fatalf("second AuthenticateAgent err = %v, want errAgentTokenInvalid", err)
 	}
 }

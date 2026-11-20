@@ -18,6 +18,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -133,10 +136,16 @@ func agentBearerToken(r *http.Request) (string, error) {
 	return token, nil
 }
 
-// classifyRobotTokenFailure inspects the (already failed) token's state to
-// distinguish expiry and revocation from other invalidity. It only selects
-// which typed error to return; it never authenticates. Infrastructure errors
-// are returned wrapped for a 500 response.
+// classifyRobotTokenFailure distinguishes expiry and revocation from other
+// invalidity, but ONLY for callers who demonstrated possession of the real
+// credential: lifecycle-specific errors (revoked, expired) are returned
+// exclusively when the presented token's hash matches the stored token hash.
+// Any other failure — unknown robot, missing secret, wrong hash, malformed
+// token — collapses to the single generic errAgentTokenInvalid, so an
+// unauthenticated caller cannot probe robot names or lifecycle states and
+// cannot amplify API-server load into distinguishable responses. It never
+// authenticates. Infrastructure errors are returned wrapped for a 500
+// response (without echoing the robot name).
 func (h *Handler) classifyRobotTokenFailure(ctx context.Context, token string) error {
 	robotName, err := parseRobotToken(token)
 	if err != nil {
@@ -146,32 +155,36 @@ func (h *Handler) classifyRobotTokenFailure(ctx context.Context, token string) e
 	robot := &krknv1alpha1.KrknRobot{}
 	if err := h.client.Get(ctx, client.ObjectKey{Name: robotName, Namespace: h.namespace}, robot); err != nil {
 		if apierrors.IsNotFound(err) {
-			// The token names a robot that does not exist: plain invalid
-			// credentials, not a lifecycle transition of a known robot.
 			return errAgentTokenInvalid
 		}
-		return fmt.Errorf("failed to get robot %q: %w", robotName, err)
-	}
-	if robot.Spec.Disabled {
-		return errAgentTokenRevoked
+		return fmt.Errorf("failed to load robot for token verification: %w", err)
 	}
 
 	secret := &corev1.Secret{}
 	if err := h.client.Get(ctx, client.ObjectKey{Name: robotTokenSecretName(robotName), Namespace: h.namespace}, secret); err != nil {
 		if apierrors.IsNotFound(err) {
-			// Revoke deletes the token Secret: the token was revoked.
-			return errAgentTokenRevoked
+			// Revoke deletes the token Secret. Without hash proof of
+			// possession we still report generic invalid credentials.
+			return errAgentTokenInvalid
 		}
-		return fmt.Errorf("failed to get token secret: %w", err)
+		return fmt.Errorf("failed to load token secret for verification: %w", err)
 	}
 
+	sum := sha256.Sum256([]byte(token))
+	if subtle.ConstantTimeCompare([]byte(hex.EncodeToString(sum[:])), secret.Data["tokenHash"]) != 1 {
+		// The presented token is not the active credential: no possession
+		// proof, so no lifecycle information is disclosed.
+		return errAgentTokenInvalid
+	}
+
+	// From here the caller possessed the real credential.
+	if robot.Spec.Disabled {
+		return errAgentTokenRevoked
+	}
 	expiresAt, err := time.Parse(time.RFC3339, string(secret.Data["expiresAt"]))
 	if err != nil || !h.robotTokens.now().Before(expiresAt) {
 		return errAgentTokenExpired
 	}
-
-	// Robot and Secret look alive but the hash or UID binding failed: the
-	// presented token is simply not the active credential.
 	return errAgentTokenInvalid
 }
 

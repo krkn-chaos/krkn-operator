@@ -85,7 +85,7 @@ func TestAgentWhoAmI(t *testing.T) {
 		assert.Equal(t, CodeUnauthenticated, env.Error.Code)
 	})
 
-	t.Run("revoked token is 403 forbidden envelope", func(t *testing.T) {
+	t.Run("revoked token is 401 unauthenticated envelope", func(t *testing.T) {
 		h, _, _ := newMCPRunsTestHandler(t)
 		token := issueCIBotToken(t, h)
 		require.NoError(t, h.robotTokens.Revoke(context.Background(), "ci-bot"))
@@ -93,10 +93,10 @@ func TestAgentWhoAmI(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.AgentWhoAmI(w, agentDiscoveryPost(AgentWhoAmIPath, token, "{}"))
 
-		assert.Equal(t, http.StatusForbidden, w.Code)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
 		env := decodeAgentEnvelope(t, w)
-		assert.Equal(t, CodeForbidden, env.Error.Code)
-		assert.Equal(t, "permission denied", env.Error.Message)
+		assert.Equal(t, CodeUnauthenticated, env.Error.Code)
+		assert.Equal(t, "authentication required", env.Error.Message)
 	})
 
 	t.Run("non-POST method is rejected", func(t *testing.T) {
