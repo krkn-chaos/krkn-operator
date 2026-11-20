@@ -1,0 +1,661 @@
+/*
+Copyright 2025.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package api contains the typed agent facade contracts.
+//
+// This file defines the typed request and response DTOs for the 21
+// POST /api/v1/agent/<operation> routes of the agent facade contract
+// (see docs/agent-facade-routes.md for the route table). Every
+// struct mirrors the MCP DTOs in internal/mcpserver/types.go field for
+// field, including JSON tags; maps and nested objects are never flattened.
+//
+// Design rules applied:
+//   - The robotBinding selector is not exposed: there is no such facade field.
+//   - robot Bearer token auth: no identity, token, robot name, principal
+//     or tenant field appears in any request or response body.
+//   - There is no approvalReference field anywhere.
+//   - All 21 operations are preserved with their native names.
+//
+// Requiredness: every input field marked UNVERIFIED-FROM-DECLARATIONS has
+// requiredness unproven by the source declarations — `omitempty` governs Go
+// JSON serialization only and says nothing about handler validation. No
+// jsonschema validation is enforced here (declaration + JSON round-trip only);
+// the native tool schemas are captured separately for acceptance.
+//
+// Encoding behavior (asserted by agent_contract_test.go): encoding/json
+// tolerates unknown fields on decode (they are silently ignored) and pointer
+// fields accept their scalar value or null; absent and explicit null are
+// indistinguishable after decoding.
+package api
+
+import "time"
+
+// ---------------------------------------------------------------------------
+// Shared nested output types (mirrored from mcpserver/types.go).
+// ---------------------------------------------------------------------------
+
+// AgentClusterPermissionOutput describes the actions a robot may take on a cluster.
+type AgentClusterPermissionOutput struct {
+	ClusterAPIURL string   `json:"clusterApiUrl"`
+	Actions       []string `json:"actions"`
+}
+
+// AgentJobOutput is a single cluster job of a scenario run, as visible to a robot.
+type AgentJobOutput struct {
+	JobID           string     `json:"jobId"`
+	ProviderName    string     `json:"providerName"`
+	ClusterName     string     `json:"clusterName"`
+	Phase           string     `json:"phase"`
+	PodName         string     `json:"podName"`
+	StartTime       *time.Time `json:"startTime,omitempty"`
+	CompletionTime  *time.Time `json:"completionTime,omitempty"`
+	RetryCount      int        `json:"retryCount"`
+	MaxRetries      int        `json:"maxRetries"`
+	CancelRequested bool       `json:"cancelRequested"`
+	FailureReason   string     `json:"failureReason,omitempty"`
+	Message         string     `json:"message,omitempty"`
+}
+
+// AgentClusterScoreOutput is a per-cluster resiliency score.
+type AgentClusterScoreOutput struct {
+	ClusterName string  `json:"clusterName"`
+	Score       float64 `json:"score"`
+	Status      string  `json:"status,omitempty"`
+	Message     string  `json:"message,omitempty"`
+}
+
+// AgentScenarioRunOutput is a scenario run as visible to a robot (scenario-run get full
+// projection; the scenario-run list projection reuses it with jobs omitted).
+type AgentScenarioRunOutput struct {
+	Name             string                    `json:"name"`
+	ScenarioName     string                    `json:"scenarioName"`
+	Phase            string                    `json:"phase"`
+	CustomRunName    string                    `json:"customRunName,omitempty"`
+	OwnerID          string                    `json:"ownerId"`
+	GraphRunName     string                    `json:"graphRunName,omitempty"`
+	GraphNodeID      string                    `json:"graphNodeId,omitempty"`
+	CreatedAt        time.Time                 `json:"createdAt"`
+	PartialView      bool                      `json:"partialView"`
+	VisibleJobs      int                       `json:"visibleJobs"`
+	SucceededJobs    int                       `json:"succeededJobs"`
+	FailedJobs       int                       `json:"failedJobs"`
+	RunningJobs      int                       `json:"runningJobs"`
+	Jobs             []AgentJobOutput          `json:"jobs,omitempty"`
+	ResiliencyScore  *float64                  `json:"resiliencyScore,omitempty"`
+	ResiliencyScores []AgentClusterScoreOutput `json:"resiliencyScores,omitempty"`
+	TargetClusters   map[string][]string       `json:"targetClusters,omitempty"`
+}
+
+// AgentGraphSummaryOutput aggregates node counts of a graph run.
+type AgentGraphSummaryOutput struct {
+	TotalNodes     int `json:"totalNodes"`
+	CompletedNodes int `json:"completedNodes"`
+	RunningNodes   int `json:"runningNodes"`
+	FailedNodes    int `json:"failedNodes"`
+	PendingNodes   int `json:"pendingNodes"`
+}
+
+// AgentGraphNodeStatusOutput is a node's execution status within a graph run.
+type AgentGraphNodeStatusOutput struct {
+	NodeID         string   `json:"nodeId"`
+	NodeName       string   `json:"nodeName"`
+	Phase          string   `json:"phase"`
+	ScenarioRunRef string   `json:"scenarioRunRef,omitempty"`
+	DependsOn      []string `json:"dependsOn,omitempty"`
+	Message        string   `json:"message,omitempty"`
+}
+
+// AgentGraphScoreOutput is a per-cluster graph run resiliency score.
+type AgentGraphScoreOutput struct {
+	ProviderName string   `json:"providerName,omitempty"`
+	ClusterName  string   `json:"clusterName"`
+	Calculated   float64  `json:"calculated"`
+	Baseline     *float64 `json:"baseline,omitempty"`
+	Status       string   `json:"status,omitempty"`
+}
+
+// AgentGraphNodeDefinitionOutput is a redacted graph node definition
+// (environment values and file contents never included; only their keys).
+type AgentGraphNodeDefinitionOutput struct {
+	NodeID             string            `json:"nodeId"`
+	Name               string            `json:"name,omitempty"`
+	ScenarioName       string            `json:"scenarioName,omitempty"`
+	RegistryName       string            `json:"registryName,omitempty"`
+	Private            *bool             `json:"private,omitempty"`
+	EnvKeys            []string          `json:"envKeys,omitempty"`
+	Volumes            map[string]string `json:"volumes,omitempty"`
+	DependsOn          *string           `json:"dependsOn,omitempty"`
+	CloudCredentialRef string            `json:"cloudCredentialRef,omitempty"`
+	ResiliencyWeight   float64           `json:"resiliencyWeight,omitempty"`
+}
+
+// AgentGraphRunOutput is a graph run as visible to a robot (graph-run get full
+// projection; the graph-run list projection clears Nodes/Definition/ResiliencyScores).
+type AgentGraphRunOutput struct {
+	Name             string                           `json:"name"`
+	Phase            string                           `json:"phase"`
+	OwnerID          string                           `json:"ownerId"`
+	TargetRequestID  string                           `json:"targetRequestId"`
+	CreatedAt        time.Time                        `json:"createdAt"`
+	StartTime        *time.Time                       `json:"startTime,omitempty"`
+	CompletionTime   *time.Time                       `json:"completionTime,omitempty"`
+	PartialView      bool                             `json:"partialView"`
+	TargetClusters   map[string][]string              `json:"targetClusters,omitempty"`
+	Summary          AgentGraphSummaryOutput          `json:"summary"`
+	Nodes            []AgentGraphNodeStatusOutput     `json:"nodes,omitempty"`
+	Definition       []AgentGraphNodeDefinitionOutput `json:"definition,omitempty"`
+	ResiliencyScores []AgentGraphScoreOutput          `json:"resiliencyScores,omitempty"`
+}
+
+// AgentFileRefOutput references a mounted file without its content.
+type AgentFileRefOutput struct {
+	Name      string `json:"name"`
+	MountPath string `json:"mountPath"`
+	FileID    string `json:"fileId,omitempty"`
+}
+
+// AgentScenarioRefOutput references the scenario of a run.
+type AgentScenarioRefOutput struct {
+	Name         string `json:"name"`
+	RegistryName string `json:"registryName,omitempty"`
+	Private      *bool  `json:"private,omitempty"`
+}
+
+// AgentScenarioRunConfigOutput is a redacted view of a scenario run
+// configuration (environment values and file contents never included).
+type AgentScenarioRunConfigOutput struct {
+	Name                   string                 `json:"name"`
+	TargetRequestID        string                 `json:"targetRequestId"`
+	TargetClusters         map[string][]string    `json:"targetClusters,omitempty"`
+	Scenario               AgentScenarioRefOutput `json:"scenario"`
+	EnvKeys                []string               `json:"envKeys,omitempty"`
+	Files                  []AgentFileRefOutput   `json:"files,omitempty"`
+	CloudCredentialRef     string                 `json:"cloudCredentialRef,omitempty"`
+	MaxRetries             int                    `json:"maxRetries"`
+	RetryBackoff           string                 `json:"retryBackoff,omitempty"`
+	RetryDelay             string                 `json:"retryDelay,omitempty"`
+	KubeconfigPath         string                 `json:"kubeconfigPath,omitempty"`
+	CustomRunName          string                 `json:"customRunName,omitempty"`
+	ResiliencyScoreEnabled bool                   `json:"resiliencyScoreEnabled,omitempty"`
+	PartialView            bool                   `json:"partialView"`
+}
+
+// AgentClusterOutput describes one target cluster and the robot's actions on it.
+type AgentClusterOutput struct {
+	ProviderName  string   `json:"providerName"`
+	ClusterName   string   `json:"clusterName"`
+	ClusterAPIURL string   `json:"clusterApiUrl"`
+	Online        *bool    `json:"online,omitempty"`
+	Actions       []string `json:"actions"`
+}
+
+// AgentScenarioSummaryOutput is one scenario catalog entry.
+type AgentScenarioSummaryOutput struct {
+	Name            string     `json:"name"`
+	SignatureStatus string     `json:"signatureStatus,omitempty"`
+	LastModified    *time.Time `json:"lastModified,omitempty"`
+}
+
+// AgentScenarioInputFieldOutput describes one scenario input field
+// (metadata copied exactly; this is not secret-value redaction).
+type AgentScenarioInputFieldOutput struct {
+	Name              *string `json:"name,omitempty"`
+	ShortDescription  *string `json:"short_description,omitempty"`
+	Description       *string `json:"description,omitempty"`
+	Variable          *string `json:"variable,omitempty"`
+	Type              string  `json:"type"`
+	Default           *string `json:"default,omitempty"`
+	Validator         *string `json:"validator,omitempty"`
+	ValidationMessage *string `json:"validation_message,omitempty"`
+	Separator         *string `json:"separator,omitempty"`
+	AllowedValues     *string `json:"allowed_values,omitempty"`
+	Required          bool    `json:"required,omitempty"`
+	MountPath         *string `json:"mount_path,omitempty"`
+	Requires          *string `json:"requires,omitempty"`
+	MutuallyExcludes  *string `json:"mutually_excludes,omitempty"`
+	Secret            bool    `json:"secret,omitempty"`
+	Group             *string `json:"group,omitempty"`
+}
+
+// AgentScenarioDetailOutput mirrors the REST scenario detail response.
+type AgentScenarioDetailOutput struct {
+	Name            string                          `json:"name"`
+	Digest          *string                         `json:"digest,omitempty"`
+	Size            *int64                          `json:"size,omitempty"`
+	SignatureStatus string                          `json:"signature_status,omitempty"`
+	LastModified    *time.Time                      `json:"last_modified,omitempty"`
+	Title           string                          `json:"title"`
+	Description     string                          `json:"description"`
+	Fields          []AgentScenarioInputFieldOutput `json:"fields"`
+}
+
+// AgentNamedResourceOutput is a name/description pair.
+type AgentNamedResourceOutput struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+// AgentFileResourceOutput is an available file resource.
+type AgentFileResourceOutput struct {
+	FileID  string `json:"fileId"`
+	Name    string `json:"name"`
+	Purpose string `json:"purpose,omitempty"`
+}
+
+// AgentWorkflowSummaryOutput is one entry of the workflow catalog.
+type AgentWorkflowSummaryOutput struct {
+	WorkflowID   string   `json:"workflowId"`
+	WorkflowName string   `json:"workflowName"`
+	Description  string   `json:"description,omitempty"`
+	NodeCount    int      `json:"nodeCount"`
+	Categories   []string `json:"categories,omitempty"`
+}
+
+// AgentWorkflowOutput is a redacted saved workflow.
+type AgentWorkflowOutput struct {
+	WorkflowID   string                           `json:"workflowId"`
+	WorkflowName string                           `json:"workflowName"`
+	Description  string                           `json:"description,omitempty"`
+	Categories   []string                         `json:"categories,omitempty"`
+	Nodes        []AgentGraphNodeDefinitionOutput `json:"nodes"`
+}
+
+// AgentFileReferenceInput references a centrally-managed file to mount.
+// All field requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentFileReferenceInput struct {
+	FileID    string `json:"fileId"`
+	MountPath string `json:"mountPath"`
+}
+
+// AgentStartedJobOutput is the per-target result of starting a run.
+type AgentStartedJobOutput struct {
+	ClusterName string `json:"clusterName"`
+	JobID       string `json:"jobId"`
+	Status      string `json:"status"`
+	Success     bool   `json:"success"`
+	Error       string `json:"error,omitempty"`
+}
+
+// AgentRunStartedOutput is the result of starting a scenario or graph run.
+// A start response acknowledges acceptance, not terminal completion.
+type AgentRunStartedOutput struct {
+	Kind string                  `json:"kind"`
+	Name string                  `json:"name"`
+	Jobs []AgentStartedJobOutput `json:"jobs,omitempty"`
+}
+
+// AgentActionOutput is the result of a cancel or delete.
+type AgentActionOutput struct {
+	Message string `json:"message"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_whoami — POST /api/v1/agent/whoami
+// ---------------------------------------------------------------------------
+
+// AgentWhoAmIRequest is the empty input of the whoami route (source
+// mcpserver.WhoAmIInput is struct{}; body is {}).
+type AgentWhoAmIRequest struct{}
+
+// AgentWhoAmIResponse is the whoami output: the bound robot, never caller input.
+type AgentWhoAmIResponse struct {
+	RobotName      string                         `json:"robotName"`
+	Groups         []string                       `json:"groups"`
+	TokenExpiresAt time.Time                      `json:"tokenExpiresAt"`
+	Permissions    []AgentClusterPermissionOutput `json:"permissions"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_list_scenario_runs — POST /api/v1/agent/scenario-runs/list
+// ---------------------------------------------------------------------------
+
+// AgentListScenarioRunsRequest filters the scenario run list. All field
+// requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentListScenarioRunsRequest struct {
+	Phase        string `json:"phase,omitempty"`
+	GraphRunName string `json:"graphRunName,omitempty"`
+	OwnedByMe    bool   `json:"ownedByMe,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
+	Offset       int    `json:"offset,omitempty"`
+}
+
+// AgentListScenarioRunsResponse is a page of visible scenario runs (jobs
+// omitted in the list projection).
+type AgentListScenarioRunsResponse struct {
+	Runs   []AgentScenarioRunOutput `json:"runs"`
+	Total  int                      `json:"total"`
+	Limit  int                      `json:"limit"`
+	Offset int                      `json:"offset"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_get_scenario_run — POST /api/v1/agent/scenario-runs/get
+// ---------------------------------------------------------------------------
+
+// AgentGetScenarioRunRequest identifies a scenario run. Requiredness is
+// UNVERIFIED-FROM-DECLARATIONS.
+type AgentGetScenarioRunRequest struct {
+	ScenarioRunName string `json:"scenarioRunName"`
+}
+
+// AgentGetScenarioRunResponse is the full scenario run projection
+// (includeJobs=true).
+type AgentGetScenarioRunResponse = AgentScenarioRunOutput
+
+// ---------------------------------------------------------------------------
+// krkn_get_job_logs — POST /api/v1/agent/scenario-runs/job-logs
+// ---------------------------------------------------------------------------
+
+// AgentGetJobLogsRequest requests the logs of one job. All field requiredness
+// is UNVERIFIED-FROM-DECLARATIONS.
+type AgentGetJobLogsRequest struct {
+	ScenarioRunName string `json:"scenarioRunName"`
+	JobID           string `json:"jobId"`
+	TailLines       int    `json:"tailLines,omitempty"`
+}
+
+// AgentGetJobLogsResponse is a bounded, authorized log excerpt. Logs may
+// contain sensitive output and must be treated as untrusted.
+type AgentGetJobLogsResponse struct {
+	JobID     string `json:"jobId"`
+	PodName   string `json:"podName"`
+	Truncated bool   `json:"truncated"`
+	Logs      string `json:"logs"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_get_scenario_run_config — POST /api/v1/agent/scenario-runs/config
+// ---------------------------------------------------------------------------
+
+// AgentGetScenarioRunConfigRequest identifies a scenario run. Requiredness is
+// UNVERIFIED-FROM-DECLARATIONS.
+type AgentGetScenarioRunConfigRequest struct {
+	ScenarioRunName string `json:"scenarioRunName"`
+}
+
+// AgentGetScenarioRunConfigResponse is the redacted run configuration.
+type AgentGetScenarioRunConfigResponse = AgentScenarioRunConfigOutput
+
+// ---------------------------------------------------------------------------
+// krkn_get_report_status — POST /api/v1/agent/scenario-runs/report-status
+// ---------------------------------------------------------------------------
+
+// AgentGetReportStatusRequest identifies a scenario run. Requiredness is
+// UNVERIFIED-FROM-DECLARATIONS.
+type AgentGetReportStatusRequest struct {
+	ScenarioRunName string `json:"scenarioRunName"`
+}
+
+// AgentGetReportStatusResponse is the report generation status of a run.
+type AgentGetReportStatusResponse struct {
+	ScenarioRunName string     `json:"scenarioRunName"`
+	Generated       bool       `json:"generated"`
+	HTMLAvailable   bool       `json:"htmlAvailable"`
+	PDFAvailable    bool       `json:"pdfAvailable"`
+	GeneratedAt     *time.Time `json:"generatedAt,omitempty"`
+	Message         string     `json:"message,omitempty"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_list_scenarios — POST /api/v1/agent/scenarios/list
+// ---------------------------------------------------------------------------
+
+// AgentListScenariosRequest selects a registry for the scenario catalog.
+// Requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentListScenariosRequest struct {
+	RegistryName string `json:"registryName,omitempty"`
+}
+
+// AgentListScenariosResponse is the scenario catalog.
+type AgentListScenariosResponse struct {
+	Scenarios []AgentScenarioSummaryOutput `json:"scenarios"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_get_scenario_detail — POST /api/v1/agent/scenarios/detail
+// ---------------------------------------------------------------------------
+
+// AgentGetScenarioDetailRequest selects a scenario for detail inspection.
+// All field requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentGetScenarioDetailRequest struct {
+	ScenarioName string `json:"scenarioName"`
+	RegistryName string `json:"registryName,omitempty"`
+}
+
+// AgentGetScenarioDetailResponse is the scenario detail projection.
+type AgentGetScenarioDetailResponse = AgentScenarioDetailOutput
+
+// ---------------------------------------------------------------------------
+// krkn_list_available_resources — POST /api/v1/agent/resources/available
+// ---------------------------------------------------------------------------
+
+// AgentListAvailableResourcesRequest is the empty input of the
+// available-resources route (source backend takes struct{}; body is {}).
+type AgentListAvailableResourcesRequest struct{}
+
+// AgentListAvailableResourcesResponse lists resources usable in runs. Never
+// includes secret values or file bodies.
+type AgentListAvailableResourcesResponse struct {
+	Registries       []AgentNamedResourceOutput `json:"registries"`
+	CloudCredentials []AgentNamedResourceOutput `json:"cloudCredentials"`
+	Files            []AgentFileResourceOutput  `json:"files"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_list_graph_runs — POST /api/v1/agent/graph-runs/list
+// ---------------------------------------------------------------------------
+
+// AgentListGraphRunsRequest filters the graph run list. All field requiredness
+// is UNVERIFIED-FROM-DECLARATIONS.
+type AgentListGraphRunsRequest struct {
+	Phase     string `json:"phase,omitempty"`
+	OwnedByMe bool   `json:"ownedByMe,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
+	Offset    int    `json:"offset,omitempty"`
+}
+
+// AgentListGraphRunsResponse is a page of visible graph runs (lightweight
+// projection: Nodes/Definition/ResiliencyScores cleared).
+type AgentListGraphRunsResponse struct {
+	GraphRuns []AgentGraphRunOutput `json:"graphRuns"`
+	Total     int                   `json:"total"`
+	Limit     int                   `json:"limit"`
+	Offset    int                   `json:"offset"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_get_graph_run — POST /api/v1/agent/graph-runs/get
+// ---------------------------------------------------------------------------
+
+// AgentGetGraphRunRequest identifies a graph run. Requiredness is
+// UNVERIFIED-FROM-DECLARATIONS.
+type AgentGetGraphRunRequest struct {
+	GraphRunName string `json:"graphRunName"`
+}
+
+// AgentGetGraphRunResponse is the full graph run projection.
+type AgentGetGraphRunResponse = AgentGraphRunOutput
+
+// ---------------------------------------------------------------------------
+// krkn_list_workflows — POST /api/v1/agent/workflows/list
+// ---------------------------------------------------------------------------
+
+// AgentListWorkflowsRequest is the empty input of the workflow-list route
+// (source backend takes struct{}; body is {}).
+type AgentListWorkflowsRequest struct{}
+
+// AgentListWorkflowsResponse is the accessible workflow catalog.
+type AgentListWorkflowsResponse struct {
+	Workflows []AgentWorkflowSummaryOutput `json:"workflows"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_get_workflow — POST /api/v1/agent/workflows/get
+// ---------------------------------------------------------------------------
+
+// AgentGetWorkflowRequest identifies a workflow. Requiredness is
+// UNVERIFIED-FROM-DECLARATIONS.
+type AgentGetWorkflowRequest struct {
+	WorkflowID string `json:"workflowId"`
+}
+
+// AgentGetWorkflowResponse is the redacted saved workflow.
+type AgentGetWorkflowResponse = AgentWorkflowOutput
+
+// ---------------------------------------------------------------------------
+// krkn_list_clusters — POST /api/v1/agent/clusters/discover
+// (mutating discovery: may create a KrknTargetRequest CR and poll it)
+// ---------------------------------------------------------------------------
+
+// AgentListClustersRequest selects the target request to list clusters from.
+// Requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentListClustersRequest struct {
+	TargetRequestID string `json:"targetRequestId,omitempty"`
+}
+
+// AgentListClustersResponse is the cluster discovery result (Pending is a
+// valid 200 outcome — acknowledgement, not completion).
+type AgentListClustersResponse struct {
+	TargetRequestID string               `json:"targetRequestId"`
+	Status          string               `json:"status"`
+	Clusters        []AgentClusterOutput `json:"clusters,omitempty"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_run_scenario — POST /api/v1/agent/scenario-runs/start
+// ---------------------------------------------------------------------------
+
+// AgentRunScenarioRequest starts a new scenario run. All 14 source fields are
+// preserved exactly (maps and nested objects never flattened); all field
+// requiredness is UNVERIFIED-FROM-DECLARATIONS. There is no
+// approvalReference field. Only saved files (by UUID) and saved registries
+// (by name) can be referenced.
+type AgentRunScenarioRequest struct {
+	TargetRequestID         string                    `json:"targetRequestId"`
+	TargetClusters          map[string][]string       `json:"targetClusters"`
+	ScenarioName            string                    `json:"scenarioName"`
+	RegistryName            string                    `json:"registryName,omitempty"`
+	PrivateRegistry         bool                      `json:"privateRegistry,omitempty"`
+	Environment             map[string]string         `json:"environment,omitempty"`
+	FileReferences          []AgentFileReferenceInput `json:"fileReferences,omitempty"`
+	CustomRunName           string                    `json:"customRunName,omitempty"`
+	Categories              []string                  `json:"categories,omitempty"`
+	MaxRetries              *int                      `json:"maxRetries,omitempty"`
+	CloudCredentialRef      string                    `json:"cloudCredentialRef,omitempty"`
+	ElasticsearchConfigName string                    `json:"elasticsearchConfigName,omitempty"`
+	ResiliencyScoreEnabled  bool                      `json:"resiliencyScoreEnabled,omitempty"`
+	IdempotencyKey          string                    `json:"idempotencyKey,omitempty"`
+}
+
+// AgentRunScenarioResponse acknowledges acceptance of the run (Pending job
+// placeholders; jobId may be empty on creation).
+type AgentRunScenarioResponse = AgentRunStartedOutput
+
+// ---------------------------------------------------------------------------
+// krkn_replay_scenario_run — POST /api/v1/agent/scenario-runs/replay
+// ---------------------------------------------------------------------------
+
+// AgentReplayScenarioRunRequest re-runs an existing scenario run. All field
+// requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentReplayScenarioRunRequest struct {
+	ScenarioRunName string `json:"scenarioRunName"`
+	TargetRequestID string `json:"targetRequestId,omitempty"`
+	CustomRunName   string `json:"customRunName,omitempty"`
+}
+
+// AgentReplayScenarioRunResponse acknowledges acceptance of the new run.
+type AgentReplayScenarioRunResponse = AgentRunStartedOutput
+
+// ---------------------------------------------------------------------------
+// krkn_cancel_job — POST /api/v1/agent/scenario-runs/cancel-job
+// ---------------------------------------------------------------------------
+
+// AgentCancelJobRequest cancels one job of a run. All field requiredness is
+// UNVERIFIED-FROM-DECLARATIONS.
+type AgentCancelJobRequest struct {
+	ScenarioRunName string `json:"scenarioRunName"`
+	JobID           string `json:"jobId"`
+}
+
+// AgentCancelJobResponse acknowledges the cancellation request (acceptance is
+// not completed cancellation).
+type AgentCancelJobResponse = AgentActionOutput
+
+// ---------------------------------------------------------------------------
+// krkn_delete_scenario_run — POST /api/v1/agent/scenario-runs/delete
+// ---------------------------------------------------------------------------
+
+// AgentDeleteCompleteScenarioRunRequest identifies the scenario run to delete
+// (DeleteScenarioRunComplete, not legacy DeleteScenarioRun). Requiredness is
+// UNVERIFIED-FROM-DECLARATIONS.
+type AgentDeleteCompleteScenarioRunRequest struct {
+	ScenarioRunName string `json:"scenarioRunName"`
+}
+
+// AgentDeleteCompleteScenarioRunResponse reports the delete result.
+type AgentDeleteCompleteScenarioRunResponse = AgentActionOutput
+
+// ---------------------------------------------------------------------------
+// krkn_run_workflow — POST /api/v1/agent/graph-runs/start-workflow
+// ---------------------------------------------------------------------------
+
+// AgentRunWorkflowRequest starts a graph run from a saved workflow. All 10
+// source fields are preserved exactly (including the targetClusters map and
+// pointer fields); all field requiredness is UNVERIFIED-FROM-DECLARATIONS.
+// There is no approvalReference field. Scoring headers are built
+// internally from typed fields — arbitrary headers are never accepted.
+type AgentRunWorkflowRequest struct {
+	WorkflowID             string              `json:"workflowId"`
+	TargetRequestID        string              `json:"targetRequestId"`
+	TargetClusters         map[string][]string `json:"targetClusters"`
+	Categories             []string            `json:"categories,omitempty"`
+	CloudCredentialRef     string              `json:"cloudCredentialRef,omitempty"`
+	MaxRetries             *int                `json:"maxRetries,omitempty"`
+	ResiliencyScoreEnabled bool                `json:"resiliencyScoreEnabled,omitempty"`
+	ResiliencyBaseline     *float64            `json:"resiliencyBaseline,omitempty"`
+	ResiliencyMountPath    string              `json:"resiliencyMountPath,omitempty"`
+	IdempotencyKey         string              `json:"idempotencyKey,omitempty"`
+}
+
+// AgentRunWorkflowResponse acknowledges acceptance of the graph run.
+type AgentRunWorkflowResponse = AgentRunStartedOutput
+
+// ---------------------------------------------------------------------------
+// krkn_replay_graph_run — POST /api/v1/agent/graph-runs/replay
+// ---------------------------------------------------------------------------
+
+// AgentReplayGraphRunRequest re-runs an existing graph run. All field
+// requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentReplayGraphRunRequest struct {
+	GraphRunName    string `json:"graphRunName"`
+	TargetRequestID string `json:"targetRequestId,omitempty"`
+}
+
+// AgentReplayGraphRunResponse acknowledges acceptance of the new graph run.
+type AgentReplayGraphRunResponse = AgentRunStartedOutput
+
+// ---------------------------------------------------------------------------
+// krkn_delete_graph_run — POST /api/v1/agent/graph-runs/delete
+// ---------------------------------------------------------------------------
+
+// AgentDeleteGraphRunRequest identifies the graph run to delete. Requiredness
+// is UNVERIFIED-FROM-DECLARATIONS.
+type AgentDeleteGraphRunRequest struct {
+	GraphRunName string `json:"graphRunName"`
+}
+
+// AgentDeleteGraphRunResponse reports the delete result.
+type AgentDeleteGraphRunResponse = AgentActionOutput
