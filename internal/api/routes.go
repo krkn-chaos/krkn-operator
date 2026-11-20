@@ -125,6 +125,12 @@ const (
 	AgentScenarioRunConfigPath = AgentBasePath + "/scenario-runs/config"
 	// AgentScenarioRunReportStatusPath serves krkn_get_report_status.
 	AgentScenarioRunReportStatusPath = AgentBasePath + "/scenario-runs/report-status"
+	// AgentScenariosListPath serves krkn_list_scenarios.
+	AgentScenariosListPath = AgentBasePath + "/scenarios/list"
+	// AgentScenarioDetailPath serves krkn_get_scenario_detail.
+	AgentScenarioDetailPath = AgentBasePath + "/scenarios/detail"
+	// AgentResourcesAvailablePath serves krkn_list_available_resources.
+	AgentResourcesAvailablePath = AgentBasePath + "/resources/available"
 )
 
 // Registry management endpoints
