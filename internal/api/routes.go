@@ -100,6 +100,10 @@ const (
 	// discovery (may create/reuse a robot-owned KrknTargetRequest); never
 	// advertised as read-only.
 	AgentClustersDiscoverPath = AgentBasePath + "/clusters/discover"
+	// AgentScenarioRunStartPath serves krkn_run_scenario.
+	AgentScenarioRunStartPath = AgentBasePath + "/scenario-runs/start"
+	// AgentScenarioRunReplayPath serves krkn_replay_scenario_run.
+	AgentScenarioRunReplayPath = AgentBasePath + "/scenario-runs/replay"
 )
 
 // Registry management endpoints
