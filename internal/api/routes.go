@@ -135,6 +135,10 @@ const (
 	AgentGraphRunsListPath = AgentBasePath + "/graph-runs/list"
 	// AgentGraphRunsGetPath serves krkn_get_graph_run.
 	AgentGraphRunsGetPath = AgentBasePath + "/graph-runs/get"
+	// AgentWorkflowsListPath serves krkn_list_workflows.
+	AgentWorkflowsListPath = AgentBasePath + "/workflows/list"
+	// AgentWorkflowGetPath serves krkn_get_workflow.
+	AgentWorkflowGetPath = AgentBasePath + "/workflows/get"
 )
 
 // Registry management endpoints

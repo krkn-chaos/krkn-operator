@@ -157,6 +157,16 @@ func TestAgentReadRoutesRegistered(t *testing.T) {
 	paths := []string{
 		AgentScenarioRunsListPath,
 		AgentScenarioRunsGetPath,
+		AgentScenarioRunJobLogsPath,
+		AgentScenarioRunConfigPath,
+		AgentScenarioRunReportStatusPath,
+		AgentScenariosListPath,
+		AgentScenarioDetailPath,
+		AgentResourcesAvailablePath,
+		AgentGraphRunsListPath,
+		AgentGraphRunsGetPath,
+		AgentWorkflowsListPath,
+		AgentWorkflowGetPath,
 	}
 	for _, path := range paths {
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))

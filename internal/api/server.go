@@ -315,6 +315,10 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(AgentGraphRunsListPath, http.HandlerFunc(handler.AgentListGraphRuns))
 	mux.Handle(AgentGraphRunsGetPath, http.HandlerFunc(handler.AgentGetGraphRun))
 
+	// Workflow reads.
+	mux.Handle(AgentWorkflowsListPath, http.HandlerFunc(handler.AgentListWorkflows))
+	mux.Handle(AgentWorkflowGetPath, http.HandlerFunc(handler.AgentGetWorkflow))
+
 	// MCP endpoint - opt-in, robot bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {
 		mux.Handle(MCPPath, handler.newMCPHTTPHandler())
