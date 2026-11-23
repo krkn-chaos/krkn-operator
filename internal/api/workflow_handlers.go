@@ -725,7 +725,7 @@ func (h *Handler) createFileInternal(ctx context.Context, req files.CreateFileRe
 	createdBy := claims.UserID
 
 	// Build labels and annotations
-	labels := files.BuildFileLabels(fileID, req.Groups, req.AvailableToAll, req.FilePurpose, logicalName)
+	labels := files.BuildFileLabels(fileID, "", req.Groups, req.AvailableToAll, req.FilePurpose, logicalName)
 	annotations := files.BuildFileAnnotations(req.Description, createdBy, req.WorkflowName)
 	if len(req.WorkflowCategories) > 0 {
 		categoriesJSON, err := json.Marshal(req.WorkflowCategories)
@@ -943,6 +943,18 @@ func (h *Handler) updateFileInternal(ctx context.Context, fileID string, req fil
 	oldLogicalName := extractLogicalName(configMap)
 	renamed := newLogicalName != oldLogicalName
 
+	// Resolve the file type before rebuilding labels — and before reserving the
+	// new name, so a rejected request cannot leave a reservation behind.
+	// Workflow edits keep the file's user-defined type; workflow requests do not
+	// carry one, and rebuilding labels would otherwise drop it.
+	nextFileType := files.ExtractFileTypeFromLabels(configMap.Labels)
+	if req.FileType != nil {
+		if err := files.ValidateFileType(*req.FileType); err != nil {
+			return err
+		}
+		nextFileType = *req.FileType
+	}
+
 	// On rename, atomically reserve the new name
 	if renamed {
 		if err := h.reserveLogicalName(ctx, newLogicalName, fileID); err != nil {
@@ -957,7 +969,7 @@ func (h *Handler) updateFileInternal(ctx context.Context, fileID string, req fil
 	updatedBy := claims.UserID
 
 	// Update labels and annotations (preserve existing file ID)
-	configMap.Labels = files.BuildFileLabels(fileID, req.Groups, req.AvailableToAll, req.FilePurpose, newLogicalName)
+	configMap.Labels = files.BuildFileLabels(fileID, nextFileType, req.Groups, req.AvailableToAll, req.FilePurpose, newLogicalName)
 	configMap.Annotations = files.UpdateFileAnnotations(
 		configMap.Annotations,
 		req.Description,
