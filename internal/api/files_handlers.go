@@ -90,6 +90,14 @@ func (h *Handler) CreateFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := files.ValidateFileType(req.FileType); err != nil {
+		writeJSONError(w, http.StatusBadRequest, ErrorResponse{
+			Error:   "bad_request",
+			Message: err.Error(),
+		})
+		return
+	}
+
 	// Default filePurpose to "file" if not specified
 	if req.FilePurpose == "" {
 		req.FilePurpose = files.FilePurposeFile
@@ -125,7 +133,7 @@ func (h *Handler) CreateFile(w http.ResponseWriter, r *http.Request) {
 	// Build labels up front so category visibility is validated before the
 	// logical name is reserved; a rejected category must not leave a dangling
 	// reservation behind.
-	labels := files.BuildFileLabels(fileID, req.Groups, req.AvailableToAll, req.FilePurpose, logicalName)
+	labels := files.BuildFileLabels(fileID, req.FileType, req.Groups, req.AvailableToAll, req.FilePurpose, logicalName)
 	if !h.addRequestedCategoryLabels(w, r, req.Categories, labels) {
 		return
 	}
@@ -150,7 +158,7 @@ func (h *Handler) CreateFile(w http.ResponseWriter, r *http.Request) {
 	// Get current user for audit trail
 	createdBy := claims.UserID
 
-	// Build annotations (labels were built before the name reservation above)
+	// Build annotations
 	annotations := files.BuildFileAnnotations(
 		req.Description,
 		createdBy,
@@ -501,6 +509,21 @@ func (h *Handler) UpdateFile(w http.ResponseWriter, r *http.Request) {
 	oldLogicalName := extractLogicalName(configMap)
 	renamed := newLogicalName != oldLogicalName
 
+	// Resolve the file type before rebuilding labels — and before reserving the
+	// new name, so a rejected request cannot leave a reservation behind: nil
+	// preserves the existing type, an empty string clears it.
+	nextFileType := files.ExtractFileTypeFromLabels(configMap.Labels)
+	if req.FileType != nil {
+		if err := files.ValidateFileType(*req.FileType); err != nil {
+			writeJSONError(w, http.StatusBadRequest, ErrorResponse{
+				Error:   "bad_request",
+				Message: err.Error(),
+			})
+			return
+		}
+		nextFileType = *req.FileType
+	}
+
 	// On rename, atomically reserve the new name
 	if renamed {
 		if err := h.reserveLogicalName(ctx, newLogicalName, fileID); err != nil {
@@ -524,7 +547,7 @@ func (h *Handler) UpdateFile(w http.ResponseWriter, r *http.Request) {
 	updatedBy := claims.UserID
 
 	// Update labels and annotations (preserve existing file ID)
-	configMap.Labels = files.BuildFileLabels(fileID, req.Groups, req.AvailableToAll, req.FilePurpose, newLogicalName)
+	configMap.Labels = files.BuildFileLabels(fileID, nextFileType, req.Groups, req.AvailableToAll, req.FilePurpose, newLogicalName)
 	files.ApplyCategories(configMap.Labels, nextCategories)
 	configMap.Annotations = files.UpdateFileAnnotations(
 		configMap.Annotations,
@@ -1090,6 +1113,7 @@ func buildFileResponse(configMap *corev1.ConfigMap) files.FileResponse {
 		Description:            configMap.Annotations[files.DescriptionAnnotation],
 		FilePurpose:            files.ExtractFilePurposeFromLabels(configMap.Labels),
 		Categories:             files.ExtractCategoriesFromLabels(configMap.Labels),
+		FileType:               files.ExtractFileTypeFromLabels(configMap.Labels),
 		Groups:                 files.ExtractGroupsFromLabels(configMap.Labels),
 		AvailableToAll:         configMap.Labels[files.AvailableToAllLabel] == "true",
 		CreatedAt:              configMap.Annotations[files.CreatedAtAnnotation],
@@ -1107,6 +1131,7 @@ func buildFileInfo(configMap *corev1.ConfigMap) files.FileInfo {
 		Description:    configMap.Annotations[files.DescriptionAnnotation],
 		FilePurpose:    files.ExtractFilePurposeFromLabels(configMap.Labels),
 		Categories:     files.ExtractCategoriesFromLabels(configMap.Labels),
+		FileType:       files.ExtractFileTypeFromLabels(configMap.Labels),
 		Groups:         files.ExtractGroupsFromLabels(configMap.Labels),
 		AvailableToAll: configMap.Labels[files.AvailableToAllLabel] == "true",
 		CreatedAt:      configMap.Annotations[files.CreatedAtAnnotation],
