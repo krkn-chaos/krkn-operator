@@ -336,6 +336,11 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(AgentScenarioRunRollbackAvailabilityPath, http.HandlerFunc(handler.AgentGetRollbackAvailability))
 	mux.Handle(AgentScenarioRunRollbackPath, http.HandlerFunc(handler.AgentTriggerRollback))
 
+	// Signature verification and scenario globals reads (reads only;
+	// update directions are not routed).
+	mux.Handle(AgentSignatureVerificationGetPath, http.HandlerFunc(handler.AgentGetSignatureVerification))
+	mux.Handle(AgentScenarioGlobalsGetPath, http.HandlerFunc(handler.AgentGetScenarioGlobals))
+
 	// MCP endpoint - opt-in, mcpClient bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {
 		mux.Handle(MCPPath, handler.newMCPHTTPHandler())

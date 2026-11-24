@@ -164,6 +164,14 @@ const (
 	// AgentScenarioRunRollbackPath serves krkn_trigger_rollback
 	// (job-scoped rollback attempt; never an admin-wide restore).
 	AgentScenarioRunRollbackPath = AgentBasePath + "/scenario-runs/rollback"
+	// AgentSignatureVerificationGetPath serves
+	// krkn_get_signature_verification. READ ONLY: the update direction is
+	// admin-only hard gate and is not exposed.
+	AgentSignatureVerificationGetPath = AgentBasePath + "/signature-verification/get"
+	// AgentScenarioGlobalsGetPath serves krkn_get_scenario_globals.
+	// READ ONLY: the update direction is not exposed (no persistent globals
+	// store) and is not exposed.
+	AgentScenarioGlobalsGetPath = AgentBasePath + "/scenario-globals/get"
 )
 
 // Registry management endpoints

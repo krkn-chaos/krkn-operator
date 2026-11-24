@@ -700,3 +700,35 @@ type AgentTriggerRollbackRequest struct {
 // rollbackRunName of the created (or already active) rollback run, usable by
 // the existing run get/list tools.
 type AgentTriggerRollbackResponse = AgentRollbackAvailabilityResponse
+
+// ---------------------------------------------------------------------------
+// krkn_get_signature_verification — POST /api/v1/agent/signature-verification/get
+// ---------------------------------------------------------------------------
+
+// AgentGetSignatureVerificationRequest is the empty input of the
+// signature-verification read (body is {}).
+type AgentGetSignatureVerificationRequest struct{}
+
+// AgentGetSignatureVerificationResponse is the effective operator-wide image
+// signature verification setting. It is a single boolean with no secrets; the
+// operator cannot distinguish an unset default from an explicit value, so
+// only the effective value is reported.
+type AgentGetSignatureVerificationResponse struct {
+	Enabled bool `json:"enabled"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_get_scenario_globals — POST /api/v1/agent/scenario-globals/get
+// ---------------------------------------------------------------------------
+
+// AgentGetScenarioGlobalsRequest selects a scenario for the read-only globals
+// read. All field requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentGetScenarioGlobalsRequest struct {
+	ScenarioName string `json:"scenarioName"`
+	RegistryName string `json:"registryName,omitempty"`
+}
+
+// AgentGetScenarioGlobalsResponse mirrors the operator's ScenarioDetailResponse
+// for PostScenarioGlobals (read-only despite the POST verb of the backing
+// route): the typed per-run global input fields this scenario accepts.
+type AgentGetScenarioGlobalsResponse = AgentScenarioDetailOutput

@@ -1654,7 +1654,13 @@ func (h *Handler) PostScenarioGlobals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	scenarioProvider, err := createScenarioProvider(mode)
+	// Provider resolution mirrors the scenarios-list path: the injectable
+	// factory (tests) with the production factory as fallback.
+	globalsProviderFactory := h.scenarioProviderFactory
+	if globalsProviderFactory == nil {
+		globalsProviderFactory = createScenarioProvider
+	}
+	scenarioProvider, err := globalsProviderFactory(mode)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{
 			Error:   "internal_error",
