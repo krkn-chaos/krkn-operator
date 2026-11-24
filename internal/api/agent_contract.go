@@ -875,11 +875,22 @@ type AgentGraphConfigWorkspaceRef struct {
 type AgentGraphConfigNodeOutput struct {
 	Comment            string                        `json:"_comment,omitempty"`
 	Scenario           AgentGraphConfigScenarioRef   `json:"scenario"`
+// krkn_create_workflow — POST /api/v1/agent/workflows/create
+// ---------------------------------------------------------------------------
+
+// AgentGraphScenarioNodeInput is one node of a workflow or graph definition
+// (mirror of krknv1alpha1.GraphScenarioNode, identical JSON tags). All field
+// requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentGraphScenarioNodeInput struct {
+	Comment            string                        `json:"_comment,omitempty"`
+	Scenario           AgentScenarioReferenceInput   `json:"scenario"`
+	Image              string                        `json:"image,omitempty"`
 	Name               string                        `json:"name,omitempty"`
 	RegistryName       string                        `json:"registryName,omitempty"`
 	Env                map[string]string             `json:"env,omitempty"`
 	Volumes            map[string]string             `json:"volumes,omitempty"`
 	Workspace          *AgentGraphConfigWorkspaceRef `json:"workspace,omitempty"`
+	Workspace          *AgentWorkspaceReferenceInput `json:"workspace,omitempty"`
 	RollbackEnabled    bool                          `json:"rollbackEnabled,omitempty"`
 	ResiliencyWeight   float64                       `json:"resiliencyWeight,omitempty"`
 	DependsOn          *string                       `json:"depends_on,omitempty"`
@@ -898,4 +909,82 @@ type AgentGraphRunConfigResponse struct {
 	Categories         []string                              `json:"categories,omitempty"`
 	CloudCredentialRef string                                `json:"cloudCredentialRef,omitempty"`
 	MaxRetries         *int                                  `json:"maxRetries,omitempty"`
+// AgentScenarioReferenceInput identifies a scenario for a graph node (mirror
+// of krknv1alpha1.ScenarioReference). All field requiredness is
+// UNVERIFIED-FROM-DECLARATIONS.
+type AgentScenarioReferenceInput struct {
+	Name         string `json:"name"`
+	Private      *bool  `json:"private"`
+	RegistryName string `json:"registryName,omitempty"`
+}
+
+// AgentWorkspaceReferenceInput pins a node to a published PVC workspace
+// (mirror of krknv1alpha1.WorkspaceReference). All field requiredness is
+// UNVERIFIED-FROM-DECLARATIONS.
+type AgentWorkspaceReferenceInput struct {
+	Name         string `json:"name"`
+	WorkspaceUID string `json:"workspaceUid"`
+	ClaimName    string `json:"claimName,omitempty"`
+	ClaimUID     string `json:"claimUid"`
+}
+
+// AgentCreateWorkflowRequest saves a new workflow template. It mirrors
+// workflows.CreateWorkflowRequest field for field; all field requiredness is
+// UNVERIFIED-FROM-DECLARATIONS.
+type AgentCreateWorkflowRequest struct {
+	WorkflowName   string                                 `json:"workflowName"`
+	Description    string                                 `json:"description,omitempty"`
+	Graph          map[string]AgentGraphScenarioNodeInput `json:"graph"`
+	StudioLayout   map[string]interface{}                 `json:"studioLayout,omitempty"`
+	Groups         []string                               `json:"groups,omitempty"`
+	AvailableToAll bool                                   `json:"availableToAll,omitempty"`
+	Categories     []string                               `json:"categories,omitempty"`
+}
+
+// AgentCreateWorkflowResponse reports the created workflow ID (usable by the
+// existing get/run workflow tools).
+type AgentCreateWorkflowResponse struct {
+	Message    string `json:"message"`
+	WorkflowID string `json:"workflowId"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_update_workflow — POST /api/v1/agent/workflows/update
+// ---------------------------------------------------------------------------
+
+// AgentUpdateWorkflowRequest updates an existing workflow template. It
+// mirrors workflows.UpdateWorkflowRequest field for field; Categories is a
+// pointer so nil preserves the existing assignment while an explicit empty
+// list clears it. All field requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentUpdateWorkflowRequest struct {
+	WorkflowID     string                                 `json:"workflowId"`
+	WorkflowName   string                                 `json:"workflowName"`
+	Description    string                                 `json:"description,omitempty"`
+	Graph          map[string]AgentGraphScenarioNodeInput `json:"graph"`
+	StudioLayout   map[string]interface{}                 `json:"studioLayout,omitempty"`
+	Groups         []string                               `json:"groups,omitempty"`
+	AvailableToAll bool                                   `json:"availableToAll,omitempty"`
+	Categories     *[]string                              `json:"categories,omitempty"`
+}
+
+// AgentUpdateWorkflowResponse reports the updated workflow ID.
+type AgentUpdateWorkflowResponse struct {
+	Message    string `json:"message"`
+	WorkflowID string `json:"workflowId"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_delete_workflow — POST /api/v1/agent/workflows/delete
+// ---------------------------------------------------------------------------
+
+// AgentDeleteWorkflowRequest identifies the workflow template to delete.
+// Requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentDeleteWorkflowRequest struct {
+	WorkflowID string `json:"workflowId"`
+}
+
+// AgentDeleteWorkflowResponse reports the delete result. Existing runs are
+// unaffected (runs copy the graph at creation).
+type AgentDeleteWorkflowResponse struct {
+	Message string `json:"message"`
 }

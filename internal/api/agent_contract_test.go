@@ -289,6 +289,7 @@ func TestAgentContractRouteInventory(t *testing.T) {
 		AgentGetWorkflowRequest{}, AgentListClustersRequest{}, AgentRunScenarioRequest{},
 		AgentReplayScenarioRunRequest{}, AgentCancelJobRequest{}, AgentDeleteCompleteScenarioRunRequest{},
 		AgentRunWorkflowRequest{}, AgentReplayGraphRunRequest{}, AgentDeleteGraphRunRequest{},
+		AgentCreateWorkflowRequest{}, AgentUpdateWorkflowRequest{}, AgentDeleteWorkflowRequest{},
 	}
 	responses := []any{
 		AgentWhoAmIResponse{}, AgentListScenarioRunsResponse{}, AgentGetScenarioRunResponse{},
@@ -298,9 +299,10 @@ func TestAgentContractRouteInventory(t *testing.T) {
 		AgentGetWorkflowResponse{}, AgentListClustersResponse{}, AgentRunScenarioResponse{},
 		AgentReplayScenarioRunResponse{}, AgentCancelJobResponse{}, AgentDeleteCompleteScenarioRunResponse{},
 		AgentRunWorkflowResponse{}, AgentReplayGraphRunResponse{}, AgentDeleteGraphRunResponse{},
+		AgentCreateWorkflowResponse{}, AgentUpdateWorkflowResponse{}, AgentDeleteWorkflowResponse{},
 	}
-	assert.Len(t, requests, 21, "exactly 21 request DTOs (one per facade route)")
-	assert.Len(t, responses, 21, "exactly 21 response DTOs (one per facade route)")
+	assert.Len(t, requests, 24, "exactly 24 request DTOs (one per facade route)")
+	assert.Len(t, responses, 24, "exactly 24 response DTOs (one per facade route)")
 }
 
 // TestAgentErrorEnvelopeRendering verifies the envelope wire shape and HTTP

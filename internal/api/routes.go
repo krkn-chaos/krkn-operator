@@ -182,6 +182,12 @@ const (
 	AgentScenarioRunReportPath = AgentBasePath + "/scenario-runs/report"
 	// AgentGraphRunConfigPath serves krkn_get_graph_run_config.
 	AgentGraphRunConfigPath = AgentBasePath + "/graph-runs/config"
+	// AgentWorkflowCreatePath serves krkn_create_workflow.
+	AgentWorkflowCreatePath = AgentBasePath + "/workflows/create"
+	// AgentWorkflowUpdatePath serves krkn_update_workflow.
+	AgentWorkflowUpdatePath = AgentBasePath + "/workflows/update"
+	// AgentWorkflowDeletePath serves krkn_delete_workflow.
+	AgentWorkflowDeletePath = AgentBasePath + "/workflows/delete"
 )
 
 // Registry management endpoints
