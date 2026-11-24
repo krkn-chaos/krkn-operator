@@ -188,6 +188,12 @@ const (
 	AgentWorkflowUpdatePath = AgentBasePath + "/workflows/update"
 	// AgentWorkflowDeletePath serves krkn_delete_workflow.
 	AgentWorkflowDeletePath = AgentBasePath + "/workflows/delete"
+	// AgentGraphRunCreatePath serves krkn_run_graph (direct submission,
+	// no saved template).
+	AgentGraphRunCreatePath = AgentBasePath + "/graph-runs/create"
+	// AgentGraphRunCancelPath serves krkn_cancel_graph_run (facade
+	// composed per-job cancellation fan-out).
+	AgentGraphRunCancelPath = AgentBasePath + "/graph-runs/cancel"
 )
 
 // Registry management endpoints

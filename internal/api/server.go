@@ -349,9 +349,12 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(AgentScenarioRunReportPath, http.HandlerFunc(handler.AgentDownloadReport))
 	mux.Handle(AgentGraphRunConfigPath, http.HandlerFunc(handler.AgentGetGraphRunConfig))
 	// Workflow writes.
+	// Workflow writes and direct graph runs.
 	mux.Handle(AgentWorkflowCreatePath, http.HandlerFunc(handler.AgentCreateWorkflow))
 	mux.Handle(AgentWorkflowUpdatePath, http.HandlerFunc(handler.AgentUpdateWorkflow))
 	mux.Handle(AgentWorkflowDeletePath, http.HandlerFunc(handler.AgentDeleteWorkflow))
+	mux.Handle(AgentGraphRunCreatePath, http.HandlerFunc(handler.AgentCreateGraphRun))
+	mux.Handle(AgentGraphRunCancelPath, http.HandlerFunc(handler.AgentCancelGraphRun))
 
 	// MCP endpoint - opt-in, mcpClient bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {

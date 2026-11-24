@@ -988,3 +988,59 @@ type AgentDeleteWorkflowRequest struct {
 type AgentDeleteWorkflowResponse struct {
 	Message string `json:"message"`
 }
+
+// ---------------------------------------------------------------------------
+// krkn_run_graph (direct) — POST /api/v1/agent/graph-runs/create
+// ---------------------------------------------------------------------------
+
+// AgentCreateGraphRunRequest submits a graph directly, without a saved
+// template. It mirrors GraphRunCreateRequest field for field; all field
+// requiredness is UNVERIFIED-FROM-DECLARATIONS. Every target is authorized
+// before anything is created; the X-Resiliency-* headers are never accepted
+// (resiliency scoring stays console-only).
+type AgentCreateGraphRunRequest struct {
+	Graph              map[string]AgentGraphScenarioNodeInput `json:"graph"`
+	TargetRequestID    string                                 `json:"targetRequestId"`
+	TargetClusters     map[string][]string                    `json:"targetClusters"`
+	Categories         []string                               `json:"categories,omitempty"`
+	CloudCredentialRef string                                 `json:"cloudCredentialRef,omitempty"`
+	MaxRetries         *int                                   `json:"maxRetries,omitempty"`
+}
+
+// AgentCreateGraphRunResponse acknowledges acceptance of the graph run.
+type AgentCreateGraphRunResponse = AgentRunStartedOutput
+
+// ---------------------------------------------------------------------------
+// krkn_cancel_graph_run — POST /api/v1/agent/graph-runs/cancel
+// ---------------------------------------------------------------------------
+
+// AgentCancelGraphRunRequest identifies the graph run to cancel. Requiredness
+// is UNVERIFIED-FROM-DECLARATIONS.
+type AgentCancelGraphRunRequest struct {
+	GraphRunName string `json:"graphRunName"`
+}
+
+// AgentJobCancelResultOutput is the per-job outcome of the cancellation
+// fan-out (acceptance is not completed cancellation).
+type AgentJobCancelResultOutput struct {
+	NodeID          string `json:"nodeId"`
+	ScenarioRunName string `json:"scenarioRunName"`
+	JobID           string `json:"jobId"`
+	ClusterName     string `json:"clusterName,omitempty"`
+	Accepted        bool   `json:"accepted"`
+	ErrorCode       string `json:"errorCode,omitempty"`
+	Message         string `json:"message,omitempty"`
+}
+
+// AgentCancelGraphRunResponse reports the composed per-job cancellation
+// result. The run record remains available after cancellation; cancellation,
+// deletion and rollback stay separate operations.
+type AgentCancelGraphRunResponse struct {
+	GraphRunName string                       `json:"graphRunName"`
+	Phase        string                       `json:"phase,omitempty"`
+	Message      string                       `json:"message"`
+	Jobs         []AgentJobCancelResultOutput `json:"jobs"`
+	Requested    int                          `json:"requested"`
+	Accepted     int                          `json:"accepted"`
+	Failed       int                          `json:"failed"`
+}
