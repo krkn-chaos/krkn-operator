@@ -105,9 +105,9 @@ func (h *Handler) AgentListRegistries(w http.ResponseWriter, r *http.Request) {
 			RegistryURL:         reg.RegistryURL,
 			ScenarioRepository:  reg.ScenarioRepository,
 			Description:         reg.Description,
-			AIOrchestratorTag:   reg.AITagMetadata.AIOrchestratorTag,
-			AIResultUploaderTag: reg.AITagMetadata.AIResultUploaderTag,
-			WorkloadImageTags:   reg.AITagMetadata.WorkloadImageTags,
+			AIOrchestratorTag:   reg.AIOrchestratorTag,
+			AIResultUploaderTag: reg.AIResultUploaderTag,
+			WorkloadImageTags:   reg.WorkloadImageTags,
 		})
 	}
 	writeJSON(w, http.StatusOK, AgentRegistriesListResponse{Registries: registries})
@@ -173,14 +173,7 @@ func (h *Handler) AgentListRegisteredTargets(w http.ResponseWriter, r *http.Requ
 	}
 	targets := make([]AgentRegisteredTargetOutput, 0, len(resp.Targets))
 	for _, t := range resp.Targets {
-		targets = append(targets, AgentRegisteredTargetOutput{
-			UUID:          t.UUID,
-			ClusterName:   t.ClusterName,
-			ClusterAPIURL: t.ClusterAPIURL,
-			SecretType:    t.SecretType,
-			Ready:         t.Ready,
-			CreatedAt:     t.CreatedAt,
-		})
+		targets = append(targets, AgentRegisteredTargetOutput(t))
 	}
 	writeJSON(w, http.StatusOK, AgentTargetsListResponse{Targets: targets})
 }
@@ -240,8 +233,8 @@ func (h *Handler) AgentGetProviderConfig(w http.ResponseWriter, r *http.Request)
 		agentWriteEnvelope(w, r, AgentInternalError())
 		return
 	}
-	switch {
-	case res.Status == http.StatusOK:
+	switch res.Status {
+	case http.StatusOK:
 		var resp struct {
 			UUID       string                                     `json:"uuid"`
 			Status     string                                     `json:"status"`
@@ -264,7 +257,7 @@ func (h *Handler) AgentGetProviderConfig(w http.ResponseWriter, r *http.Request)
 			Status:     resp.Status,
 			ConfigData: configData,
 		})
-	case res.Status == http.StatusAccepted:
+	case http.StatusAccepted:
 		writeJSON(w, http.StatusOK, AgentProviderConfigResponse{Status: "pending"})
 	default:
 		agentWriteBackendError(w, r, backendErrorFromDispatch(res))

@@ -72,7 +72,7 @@ func (h *Handler) AgentGetSignatureVerification(w http.ResponseWriter, r *http.R
 		agentWriteBackendError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, AgentGetSignatureVerificationResponse{Enabled: out.Enabled})
+	writeJSON(w, http.StatusOK, AgentGetSignatureVerificationResponse(out))
 }
 
 // AgentGetScenarioGlobals serves POST /api/v1/agent/scenario-globals/get
@@ -95,7 +95,7 @@ func (h *Handler) AgentGetScenarioGlobals(w http.ResponseWriter, r *http.Request
 	}
 
 	out, err := (&mcpBackend{h: h}).GetScenarioGlobals(r.Context(), mcpClient.Principal(),
-		agentScenarioGlobalsInput{ScenarioName: req.ScenarioName, RegistryName: req.RegistryName})
+		agentScenarioGlobalsInput(req))
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

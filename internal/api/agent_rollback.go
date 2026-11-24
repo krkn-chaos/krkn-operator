@@ -69,7 +69,7 @@ func (h *Handler) AgentGetRollbackAvailability(w http.ResponseWriter, r *http.Re
 	}
 
 	out, err := (&mcpBackend{h: h}).GetRollbackAvailability(r.Context(), mcpClient.Principal(),
-		agentRollbackInput{ScenarioRunName: req.ScenarioRunName, JobID: req.JobID})
+		agentRollbackInput(req))
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -97,7 +97,7 @@ func (h *Handler) AgentTriggerRollback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out, err := (&mcpBackend{h: h}).TriggerRollback(r.Context(), mcpClient.Principal(),
-		agentRollbackInput{ScenarioRunName: req.ScenarioRunName, JobID: req.JobID})
+		agentRollbackInput(req))
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

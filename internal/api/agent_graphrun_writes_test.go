@@ -39,10 +39,10 @@ import (
 const boundedTwoNodeGraphJSON = `{"node-1":{"name":"s1"},` +
 	`"node-2":{"name":"s2","depends_on":"node-1"}}`
 
-// directCreateBody builds a direct graph-run create request body.
-func directCreateBody(graph, targetRequestID string, clusters string) string {
-	return `{"graph":` + graph + `,"targetRequestId":"` + targetRequestID +
-		`","targetClusters":` + clusters + `}`
+// directCreateBody builds a direct graph-run create request body against the tr1 target
+// request.
+func directCreateBody(graph, clusters string) string {
+	return `{"graph":` + graph + `,"targetRequestId":"tr1","targetClusters":` + clusters + `}`
 }
 
 // cancelGraphRunFixture builds a graph run whose target request is tr1 and
@@ -114,7 +114,7 @@ func TestAgentCreateGraphRunDirectHappyPath(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	h.AgentCreateGraphRun(w, agentDiscoveryPost(AgentGraphRunCreatePath, token,
-		directCreateBody(boundedTwoNodeGraphJSON, "tr1", `{"krkn-operator":["cluster-a"]}`)))
+		directCreateBody(boundedTwoNodeGraphJSON, `{"krkn-operator":["cluster-a"]}`)))
 	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
 	var started AgentCreateGraphRunResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &started))
@@ -160,7 +160,7 @@ func TestAgentCreateGraphRunDirectMixedTargetDenied(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	h.AgentCreateGraphRun(w, agentDiscoveryPost(AgentGraphRunCreatePath, token,
-		directCreateBody(boundedTwoNodeGraphJSON, "tr1", `{"krkn-operator":["cluster-a","cluster-b"]}`)))
+		directCreateBody(boundedTwoNodeGraphJSON, `{"krkn-operator":["cluster-a","cluster-b"]}`)))
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	env := decodeAgentEnvelope(t, w)
 	assert.Equal(t, CodeForbidden, env.Error.Code)
@@ -180,7 +180,7 @@ func TestAgentCreateGraphRunDirectPendingTargetRequest(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	h.AgentCreateGraphRun(w, agentDiscoveryPost(AgentGraphRunCreatePath, token,
-		directCreateBody(boundedTwoNodeGraphJSON, "tr1", `{"krkn-operator":["cluster-a"]}`)))
+		directCreateBody(boundedTwoNodeGraphJSON, `{"krkn-operator":["cluster-a"]}`)))
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	env := decodeAgentEnvelope(t, w)
 	assert.Equal(t, CodeInvalidArgument, env.Error.Code)
@@ -198,7 +198,7 @@ func TestAgentCreateGraphRunDirectEmptyGraph(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	h.AgentCreateGraphRun(w, agentDiscoveryPost(AgentGraphRunCreatePath, token,
-		directCreateBody(`{}`, "tr1", `{"krkn-operator":["cluster-a"]}`)))
+		directCreateBody(`{}`, `{"krkn-operator":["cluster-a"]}`)))
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	env := decodeAgentEnvelope(t, w)
 	assert.Equal(t, CodeInvalidArgument, env.Error.Code)

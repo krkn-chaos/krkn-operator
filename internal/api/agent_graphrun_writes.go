@@ -98,15 +98,7 @@ func (h *Handler) AgentCancelGraphRun(w http.ResponseWriter, r *http.Request) {
 	}
 	jobs := make([]AgentJobCancelResultOutput, 0, len(out.Jobs))
 	for _, job := range out.Jobs {
-		jobs = append(jobs, AgentJobCancelResultOutput{
-			NodeID:          job.NodeID,
-			ScenarioRunName: job.ScenarioRunName,
-			JobID:           job.JobID,
-			ClusterName:     job.ClusterName,
-			Accepted:        job.Accepted,
-			ErrorCode:       job.ErrorCode,
-			Message:         job.Message,
-		})
+		jobs = append(jobs, AgentJobCancelResultOutput(job))
 	}
 	writeJSON(w, http.StatusOK, AgentCancelGraphRunResponse{
 		GraphRunName: out.GraphRunName,

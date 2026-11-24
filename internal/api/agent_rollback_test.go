@@ -40,10 +40,10 @@ import (
 	"github.com/krkn-chaos/krknctl/pkg/verify"
 )
 
-// agentRollbackToken issues a mcpClient token for the named fixture bot.
-func agentRollbackToken(t *testing.T, h *Handler, name string) string {
+// agentRollbackToken issues a mcpClient token for the rb-bot fixture bot.
+func agentRollbackToken(t *testing.T, h *Handler) string {
 	t.Helper()
-	issued, err := h.mcpClientTokens.Issue(t.Context(), name)
+	issued, err := h.mcpClientTokens.Issue(t.Context(), "rb-bot")
 	require.NoError(t, err)
 	return issued.Token
 }
@@ -161,8 +161,10 @@ func agentRollbackViewerToken(t *testing.T, h *Handler) string {
 	return token.Token
 }
 
-func agentRollbackPost(path, token, runName, jobID string) *http.Request {
-	body, _ := json.Marshal(map[string]string{"scenarioRunName": runName, "jobId": jobID})
+// agentRollbackPost builds a rollback request for the fixture source run and
+// rollback attempt job.
+func agentRollbackPost(path, token, runName string) *http.Request {
+	body, _ := json.Marshal(map[string]string{"scenarioRunName": runName, "jobId": rollbackAttemptID})
 	return agentDiscoveryPost(path, token, string(body))
 }
 
@@ -181,7 +183,7 @@ func TestAgentRollbackAvailability(t *testing.T) {
 	t.Run("missing token is 401 unauthenticated envelope", func(t *testing.T) {
 		h := agentRollbackFacadeHandler(t)
 		w := httptest.NewRecorder()
-		h.AgentGetRollbackAvailability(w, agentRollbackPost(path, "", "source-run", rollbackAttemptID))
+		h.AgentGetRollbackAvailability(w, agentRollbackPost(path, "", "source-run"))
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
 		env := decodeAgentEnvelope(t, w)
 		assert.Equal(t, CodeUnauthenticated, env.Error.Code)
@@ -189,7 +191,7 @@ func TestAgentRollbackAvailability(t *testing.T) {
 
 	t.Run("hidden run is an indistinguishable 404", func(t *testing.T) {
 		h := agentRollbackFacadeHandler(t)
-		token := agentRollbackToken(t, h, "rb-bot")
+		token := agentRollbackToken(t, h)
 		// A run whose only job is on a cluster the bot cannot view.
 		hidden := &krknv1alpha1.KrknScenarioRun{
 			ObjectMeta: metav1.ObjectMeta{Name: "hidden-run", Namespace: "default"},
@@ -204,10 +206,10 @@ func TestAgentRollbackAvailability(t *testing.T) {
 		require.NoError(t, h.client.Create(t.Context(), hidden))
 
 		w := httptest.NewRecorder()
-		h.AgentGetRollbackAvailability(w, agentRollbackPost(path, token, "hidden-run", rollbackAttemptID))
+		h.AgentGetRollbackAvailability(w, agentRollbackPost(path, token, "hidden-run"))
 		assert.Equal(t, http.StatusNotFound, w.Code)
 		missing := httptest.NewRecorder()
-		h.AgentGetRollbackAvailability(missing, agentRollbackPost(path, token, "no-such-run", rollbackAttemptID))
+		h.AgentGetRollbackAvailability(missing, agentRollbackPost(path, token, "no-such-run"))
 		assert.Equal(t, http.StatusNotFound, missing.Code)
 		assert.Equal(t, missing.Body.String(), w.Body.String())
 		assert.NotContains(t, w.Body.String(), "hidden-run")
@@ -216,10 +218,10 @@ func TestAgentRollbackAvailability(t *testing.T) {
 	t.Run("eligible finished job reports available and canExecute", func(t *testing.T) {
 		h := agentRollbackFacadeHandler(t)
 		rollbackAvailableProbe(t, h)
-		token := agentRollbackToken(t, h, "rb-bot")
+		token := agentRollbackToken(t, h)
 
 		w := httptest.NewRecorder()
-		h.AgentGetRollbackAvailability(w, agentRollbackPost(path, token, "source-run", rollbackAttemptID))
+		h.AgentGetRollbackAvailability(w, agentRollbackPost(path, token, "source-run"))
 		require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
 		var resp AgentRollbackAvailabilityResponse
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
@@ -241,7 +243,7 @@ func TestAgentRollbackAvailability(t *testing.T) {
 		token := agentRollbackViewerToken(t, h)
 
 		w := httptest.NewRecorder()
-		h.AgentGetRollbackAvailability(w, agentRollbackPost(path, token, "source-run", rollbackAttemptID))
+		h.AgentGetRollbackAvailability(w, agentRollbackPost(path, token, "source-run"))
 		require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
 		var resp AgentRollbackAvailabilityResponse
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
@@ -256,10 +258,10 @@ func TestAgentRollbackAvailability(t *testing.T) {
 		h := agentRollbackFacadeHandler(t)
 		// Probe exists but reports the retained files as gone (stale state).
 		setRollbackProbeResult(t, h, "absent")
-		token := agentRollbackToken(t, h, "rb-bot")
+		token := agentRollbackToken(t, h)
 
 		w := httptest.NewRecorder()
-		h.AgentGetRollbackAvailability(w, agentRollbackPost(path, token, "source-run", rollbackAttemptID))
+		h.AgentGetRollbackAvailability(w, agentRollbackPost(path, token, "source-run"))
 		require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
 		var resp AgentRollbackAvailabilityResponse
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
@@ -274,7 +276,7 @@ func TestAgentTriggerRollback(t *testing.T) {
 	t.Run("missing token is 401 unauthenticated envelope", func(t *testing.T) {
 		h := agentRollbackFacadeHandler(t)
 		w := httptest.NewRecorder()
-		h.AgentTriggerRollback(w, agentRollbackPost(path, "", "source-run", rollbackAttemptID))
+		h.AgentTriggerRollback(w, agentRollbackPost(path, "", "source-run"))
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
 		env := decodeAgentEnvelope(t, w)
 		assert.Equal(t, CodeUnauthenticated, env.Error.Code)
@@ -283,10 +285,10 @@ func TestAgentTriggerRollback(t *testing.T) {
 	t.Run("trigger on eligible job returns a trackable rollback run reference", func(t *testing.T) {
 		h := agentRollbackFacadeHandler(t)
 		rollbackAvailableProbe(t, h)
-		token := agentRollbackToken(t, h, "rb-bot")
+		token := agentRollbackToken(t, h)
 
 		w := httptest.NewRecorder()
-		h.AgentTriggerRollback(w, agentRollbackPost(path, token, "source-run", rollbackAttemptID))
+		h.AgentTriggerRollback(w, agentRollbackPost(path, token, "source-run"))
 		require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
 		var resp AgentTriggerRollbackResponse
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
@@ -317,7 +319,7 @@ func TestAgentTriggerRollback(t *testing.T) {
 		token := agentRollbackViewerToken(t, h)
 
 		w := httptest.NewRecorder()
-		h.AgentTriggerRollback(w, agentRollbackPost(path, token, "source-run", rollbackAttemptID))
+		h.AgentTriggerRollback(w, agentRollbackPost(path, token, "source-run"))
 		assert.Equal(t, http.StatusForbidden, w.Code)
 		env := decodeAgentEnvelope(t, w)
 		assert.Equal(t, CodeForbidden, env.Error.Code)
@@ -327,10 +329,10 @@ func TestAgentTriggerRollback(t *testing.T) {
 	t.Run("missing rollback files are a typed conflict and create no run", func(t *testing.T) {
 		h := agentRollbackFacadeHandler(t)
 		setRollbackProbeResult(t, h, "absent")
-		token := agentRollbackToken(t, h, "rb-bot")
+		token := agentRollbackToken(t, h)
 
 		w := httptest.NewRecorder()
-		h.AgentTriggerRollback(w, agentRollbackPost(path, token, "source-run", rollbackAttemptID))
+		h.AgentTriggerRollback(w, agentRollbackPost(path, token, "source-run"))
 		assert.Equal(t, http.StatusConflict, w.Code)
 		env := decodeAgentEnvelope(t, w)
 		assert.Equal(t, CodeConflict, env.Error.Code)
@@ -340,17 +342,17 @@ func TestAgentTriggerRollback(t *testing.T) {
 	t.Run("duplicate trigger while the attempt is active returns the existing run", func(t *testing.T) {
 		h := agentRollbackFacadeHandler(t)
 		rollbackAvailableProbe(t, h)
-		token := agentRollbackToken(t, h, "rb-bot")
+		token := agentRollbackToken(t, h)
 
 		first := httptest.NewRecorder()
-		h.AgentTriggerRollback(first, agentRollbackPost(path, token, "source-run", rollbackAttemptID))
+		h.AgentTriggerRollback(first, agentRollbackPost(path, token, "source-run"))
 		require.Equal(t, http.StatusOK, first.Code, "body: %s", first.Body.String())
 
 		// Actual operator behavior (recorded from the existing handler): a trigger while an
 		// attempt is pending/running does not 409 — it returns the active
 		// attempt's reference and creates no additional run.
 		second := httptest.NewRecorder()
-		h.AgentTriggerRollback(second, agentRollbackPost(path, token, "source-run", rollbackAttemptID))
+		h.AgentTriggerRollback(second, agentRollbackPost(path, token, "source-run"))
 		require.Equal(t, http.StatusOK, second.Code, "body: %s", second.Body.String())
 		var resp AgentTriggerRollbackResponse
 		require.NoError(t, json.Unmarshal(second.Body.Bytes(), &resp))
@@ -362,10 +364,10 @@ func TestAgentTriggerRollback(t *testing.T) {
 	t.Run("repeat after failure increments the iteration", func(t *testing.T) {
 		h := agentRollbackFacadeHandler(t)
 		rollbackAvailableProbe(t, h)
-		token := agentRollbackToken(t, h, "rb-bot")
+		token := agentRollbackToken(t, h)
 
 		first := httptest.NewRecorder()
-		h.AgentTriggerRollback(first, agentRollbackPost(path, token, "source-run", rollbackAttemptID))
+		h.AgentTriggerRollback(first, agentRollbackPost(path, token, "source-run"))
 		require.Equal(t, http.StatusOK, first.Code, "body: %s", first.Body.String())
 
 		// The first attempt fails; files are still available.
@@ -377,7 +379,7 @@ func TestAgentTriggerRollback(t *testing.T) {
 		rollbackAvailableProbe(t, h)
 
 		retry := httptest.NewRecorder()
-		h.AgentTriggerRollback(retry, agentRollbackPost(path, token, "source-run", rollbackAttemptID))
+		h.AgentTriggerRollback(retry, agentRollbackPost(path, token, "source-run"))
 		require.Equal(t, http.StatusOK, retry.Code, "body: %s", retry.Body.String())
 		var resp AgentTriggerRollbackResponse
 		require.NoError(t, json.Unmarshal(retry.Body.Bytes(), &resp))
@@ -388,7 +390,7 @@ func TestAgentTriggerRollback(t *testing.T) {
 	t.Run("concurrent identity conflict is a typed error and creates no new run", func(t *testing.T) {
 		h := agentRollbackFacadeHandler(t)
 		rollbackAvailableProbe(t, h)
-		token := agentRollbackToken(t, h, "rb-bot")
+		token := agentRollbackToken(t, h)
 
 		// A foreign run occupies the deterministic attempt name with a
 		// different rollback identity: the operator's identity recheck
@@ -413,7 +415,7 @@ func TestAgentTriggerRollback(t *testing.T) {
 		require.NoError(t, h.client.Create(t.Context(), foreign))
 
 		w := httptest.NewRecorder()
-		h.AgentTriggerRollback(w, agentRollbackPost(path, token, "source-run", rollbackAttemptID))
+		h.AgentTriggerRollback(w, agentRollbackPost(path, token, "source-run"))
 		assert.Equal(t, http.StatusInternalServerError, w.Code,
 			"actual operator behavior: identity conflict surfaces as internal")
 		env := decodeAgentEnvelope(t, w)

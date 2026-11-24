@@ -38,6 +38,9 @@ const agentRunWorkflowBody = `{
 	"targetClusters": {"krkn-operator": ["cluster-a"]}
 }`
 
+// agentGraphOtherOwner is the non-ci-bot owner used in visibility fixtures.
+const agentGraphOtherOwner = "alice@x.io"
+
 // getGraphRun fetches a graph run by name (fails the test if absent).
 func getGraphRun(t *testing.T, c client.Client, name string) *krknv1alpha1.KrknGraphRun {
 	t.Helper()
@@ -278,7 +281,7 @@ func TestAgentGraphWritesDeleteGraphRun(t *testing.T) {
 	t.Run("visible non-owned graph is 403 with zero mutation", func(t *testing.T) {
 		g1 := graphFixture("g1", map[string][]string{"krkn-operator": {"cluster-a"}})
 		g1.Spec.TargetRequestID = graphTR1ID
-		g1.Spec.OwnerUserID = "alice@x.io"
+		g1.Spec.OwnerUserID = agentGraphOtherOwner
 		h, _, _ := newMCPRunsTestHandler(t, g1, targetRequestTR1())
 		token := issueCIBotToken(t, h)
 
@@ -298,7 +301,7 @@ func TestAgentGraphWritesDeleteGraphRun(t *testing.T) {
 		// someone else: hidden, so 404 — not the non-owner 403.
 		g2 := graphFixture("g2", map[string][]string{"krkn-operator": {"cluster-b"}})
 		g2.Spec.TargetRequestID = graphTR1ID
-		g2.Spec.OwnerUserID = "alice@x.io"
+		g2.Spec.OwnerUserID = agentGraphOtherOwner
 		h, _, _ := newMCPRunsTestHandler(t, g2, targetRequestTR1())
 		token := issueCIBotToken(t, h)
 

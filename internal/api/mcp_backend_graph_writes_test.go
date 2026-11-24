@@ -241,7 +241,7 @@ func TestMCPDeleteGraphRun_OwnerAndCancelAll(t *testing.T) {
 func TestMCPDeleteGraphRun_NotOwner(t *testing.T) {
 	g1 := graphFixture("g1", map[string][]string{"krkn-operator": {"cluster-a"}})
 	g1.Spec.TargetRequestID = graphTR1ID
-	g1.Spec.OwnerUserID = "alice@x.io"
+	g1.Spec.OwnerUserID = agentGraphOtherOwner
 	h, _, _ := newMCPRunsTestHandler(t, g1, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
@@ -305,7 +305,7 @@ func TestMCPDeleteGraphRun_VisibilityBeforeOwnership(t *testing.T) {
 	// can only delete graph runs they created"), revealing that g2 exists.
 	g2 := graphFixture("g2", map[string][]string{"krkn-operator": {"cluster-b"}})
 	g2.Spec.TargetRequestID = graphTR1ID
-	g2.Spec.OwnerUserID = "alice@x.io"
+	g2.Spec.OwnerUserID = agentGraphOtherOwner
 	h, _, _ := newMCPRunsTestHandler(t, g2, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
