@@ -732,3 +732,76 @@ type AgentGetScenarioGlobalsRequest struct {
 // for PostScenarioGlobals (read-only despite the POST verb of the backing
 // route): the typed per-run global input fields this scenario accepts.
 type AgentGetScenarioGlobalsResponse = AgentScenarioDetailOutput
+
+// krkn_list_files — POST /api/v1/agent/files/list
+// ---------------------------------------------------------------------------
+
+// AgentListFilesRequest filters and pages the accessible-file list. The list
+// is METADATA ONLY: file bodies are never part of any list response.
+type AgentListFilesRequest struct {
+	FilePurpose string `json:"filePurpose,omitempty"`
+	Page        int    `json:"page,omitempty"`
+	PageSize    int    `json:"pageSize,omitempty"`
+}
+
+// AgentFileInfoOutput is one metadata-only file entry (no content).
+type AgentFileInfoOutput struct {
+	FileID         string   `json:"fileId"`
+	FileName       string   `json:"fileName"`
+	Description    string   `json:"description,omitempty"`
+	FilePurpose    string   `json:"filePurpose,omitempty"`
+	Groups         []string `json:"groups,omitempty"`
+	AvailableToAll bool     `json:"availableToAll"`
+	CreatedAt      string   `json:"createdAt,omitempty"`
+	UpdatedAt      string   `json:"updatedAt,omitempty"`
+}
+
+// AgentListFilesResponse is the bounded accessible-file list. Total counts
+// all accessible files after the filePurpose filter, before paging.
+type AgentListFilesResponse struct {
+	Files    []AgentFileInfoOutput `json:"files"`
+	Total    int                   `json:"total"`
+	Page     int                   `json:"page"`
+	PageSize int                   `json:"pageSize"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_upload_file — POST /api/v1/agent/files/upload
+// ---------------------------------------------------------------------------
+
+// AgentUploadFileRequest uploads a bounded structured-text file. Content must
+// parse as a JSON or YAML object/list (the operator's ValidateFileContent —
+// plain text, primitives and unstructured credential blobs are rejected
+// 400); filesystem paths and fetch URLs are never interpreted. The facade
+// body budget (1 MiB) is the effective content cap, below the operator's
+// 10 MB body cap. workflow-template purpose is rejected (use workflow
+// create). Non-admin callers may assign only their own group or public.
+type AgentUploadFileRequest struct {
+	FileName       string   `json:"fileName"`
+	Content        string   `json:"content"`
+	Description    string   `json:"description,omitempty"`
+	Groups         []string `json:"groups,omitempty"`
+	AvailableToAll bool     `json:"availableToAll,omitempty"`
+	FilePurpose    string   `json:"filePurpose,omitempty"`
+}
+
+// AgentUploadFileResponse returns the fileId usable as a fileReference by
+// the run tools.
+type AgentUploadFileResponse struct {
+	Message string `json:"message"`
+	FileID  string `json:"fileId"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_delete_file — POST /api/v1/agent/files/delete
+// ---------------------------------------------------------------------------
+
+// AgentDeleteFileRequest identifies the file to delete by UUID.
+type AgentDeleteFileRequest struct {
+	FileID string `json:"fileId"`
+}
+
+// AgentDeleteFileResponse reports the delete result.
+type AgentDeleteFileResponse struct {
+	Message string `json:"message"`
+}

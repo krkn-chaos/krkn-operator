@@ -172,6 +172,12 @@ const (
 	// READ ONLY: the update direction is not exposed (no persistent globals
 	// store) and is not exposed.
 	AgentScenarioGlobalsGetPath = AgentBasePath + "/scenario-globals/get"
+	// AgentFilesListPath serves krkn_list_files (metadata only).
+	AgentFilesListPath = AgentBasePath + "/files/list"
+	// AgentFilesUploadPath serves krkn_upload_file.
+	AgentFilesUploadPath = AgentBasePath + "/files/upload"
+	// AgentFilesDeletePath serves krkn_delete_file.
+	AgentFilesDeletePath = AgentBasePath + "/files/delete"
 )
 
 // Registry management endpoints

@@ -340,6 +340,10 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	// update directions are not routed).
 	mux.Handle(AgentSignatureVerificationGetPath, http.HandlerFunc(handler.AgentGetSignatureVerification))
 	mux.Handle(AgentScenarioGlobalsGetPath, http.HandlerFunc(handler.AgentGetScenarioGlobals))
+	// File list/upload/delete.
+	mux.Handle(AgentFilesListPath, http.HandlerFunc(handler.AgentListFiles))
+	mux.Handle(AgentFilesUploadPath, http.HandlerFunc(handler.AgentUploadFile))
+	mux.Handle(AgentFilesDeletePath, http.HandlerFunc(handler.AgentDeleteFile))
 
 	// MCP endpoint - opt-in, mcpClient bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {
