@@ -21,44 +21,44 @@ import (
 	"regexp"
 )
 
-// RoleRobot represents a robot (machine) account. Robot accounts authenticate
+// RoleMCPClient represents a mcpClient (machine) account. MCPClient accounts authenticate
 // with opaque bearer tokens against the MCP endpoint only; they are never
 // accepted on REST or WebSocket endpoints.
-const RoleRobot Role = "robot"
+const RoleMCPClient Role = "mcpClient"
 
-// RobotPrincipalPrefix is the prefix of robot principal IDs ("robot:<name>").
+// MCPClientPrincipalPrefix is the prefix of mcpClient principal IDs ("mcpclient:<name>").
 // Emails cannot contain ":", so this form never collides with a human user.
-const RobotPrincipalPrefix = "robot:"
+const MCPClientPrincipalPrefix = "mcpclient:"
 
-// robotNameRegex validates robot names: 1-48 lowercase alphanumeric
+// mcpClientNameRegex validates mcpClient names: 1-48 lowercase alphanumeric
 // characters, starting and ending with an alphanumeric, dashes allowed inside.
-var robotNameRegex = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,46}[a-z0-9])?$`)
+var mcpClientNameRegex = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,46}[a-z0-9])?$`)
 
-// IsValidRobotName reports whether name is a valid robot account name.
-func IsValidRobotName(name string) bool {
-	return robotNameRegex.MatchString(name)
+// IsValidMCPClientName reports whether name is a valid mcpClient account name.
+func IsValidMCPClientName(name string) bool {
+	return mcpClientNameRegex.MatchString(name)
 }
 
-// RobotPrincipalID returns the principal ID ("robot:<name>") for a robot
+// MCPClientPrincipalID returns the principal ID ("mcpclient:<name>") for a mcpClient
 // account name, or an error when the name is invalid.
-func RobotPrincipalID(name string) (string, error) {
-	if !IsValidRobotName(name) {
-		return "", fmt.Errorf("invalid robot name %q", name)
+func MCPClientPrincipalID(name string) (string, error) {
+	if !IsValidMCPClientName(name) {
+		return "", fmt.Errorf("invalid mcpClient name %q", name)
 	}
-	return RobotPrincipalPrefix + name, nil
+	return MCPClientPrincipalPrefix + name, nil
 }
 
-// ParseRobotPrincipalID extracts the robot name from a principal ID. ok is
-// true only when the id carries the robot prefix AND the name is valid.
-func ParseRobotPrincipalID(id string) (name string, ok bool) {
-	if len(id) <= len(RobotPrincipalPrefix) {
+// ParseMCPClientPrincipalID extracts the mcpClient name from a principal ID. ok is
+// true only when the id carries the mcpClient prefix AND the name is valid.
+func ParseMCPClientPrincipalID(id string) (name string, ok bool) {
+	if len(id) <= len(MCPClientPrincipalPrefix) {
 		return "", false
 	}
-	if id[:len(RobotPrincipalPrefix)] != RobotPrincipalPrefix {
+	if id[:len(MCPClientPrincipalPrefix)] != MCPClientPrincipalPrefix {
 		return "", false
 	}
-	name = id[len(RobotPrincipalPrefix):]
-	if !IsValidRobotName(name) {
+	name = id[len(MCPClientPrincipalPrefix):]
+	if !IsValidMCPClientName(name) {
 		return "", false
 	}
 	return name, true

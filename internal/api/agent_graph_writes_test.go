@@ -58,7 +58,7 @@ func TestAgentGraphWritesRunWorkflow(t *testing.T) {
 		assert.Equal(t, CodeUnauthenticated, env.Error.Code)
 	})
 
-	t.Run("authorized start creates a robot-owned graph run", func(t *testing.T) {
+	t.Run("authorized start creates a mcpClient-owned graph run", func(t *testing.T) {
 		h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1(), workflowConfigMap("wf-sre", []string{"sre"}, false))
 		token := issueCIBotToken(t, h)
 		before := countGraphRuns(t, c)
@@ -73,7 +73,7 @@ func TestAgentGraphWritesRunWorkflow(t *testing.T) {
 		assert.NotEmpty(t, resp.Name)
 
 		created := getGraphRun(t, c, resp.Name)
-		assert.Equal(t, "robot:ci-bot", created.Spec.OwnerUserID)
+		assert.Equal(t, "mcpclient:ci-bot", created.Spec.OwnerUserID)
 		assert.Equal(t, before+1, countGraphRuns(t, c))
 
 		// Start is acceptance, never completion; no secrets in the body.
@@ -314,7 +314,7 @@ func TestAgentGraphWritesDeleteGraphRun(t *testing.T) {
 		assert.Equal(t, missing.Body.String(), hidden.Body.String(),
 			"hidden and missing graph runs must be byte-identical")
 		assert.NotContains(t, hidden.Body.String(), "g2")
-		assert.NotContains(t, hidden.Body.String(), "robots can only delete")
+		assert.NotContains(t, hidden.Body.String(), "mcpClients can only delete")
 
 		// Zero mutation: the hidden graph run is untouched.
 		assert.NotNil(t, getGraphRun(t, h.client, "g2"))

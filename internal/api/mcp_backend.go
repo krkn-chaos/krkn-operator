@@ -32,18 +32,18 @@ type mcpBackend struct {
 	h *Handler
 }
 
-// WhoAmI returns the robot's identity, groups and per-cluster permissions.
+// WhoAmI returns the MCP client's identity, groups and per-cluster permissions.
 func (b *mcpBackend) WhoAmI(ctx context.Context, p mcpserver.Principal) (mcpserver.WhoAmIOutput, error) {
-	principalID := "robot:" + p.RobotName
+	principalID := "mcpclient:" + p.MCPClientName
 
 	groups, err := groupauth.GetUserGroups(ctx, b.h.client, principalID, b.h.namespace)
 	if err != nil {
-		return mcpserver.WhoAmIOutput{}, &mcpserver.BackendError{Code: mcpserver.CodeInternal, Message: "failed to resolve robot groups"}
+		return mcpserver.WhoAmIOutput{}, &mcpserver.BackendError{Code: mcpserver.CodeInternal, Message: "failed to resolve mcpClient groups"}
 	}
 
-	robot := &krknv1alpha1.KrknRobot{}
-	if err := b.h.client.Get(ctx, client.ObjectKey{Name: p.RobotName, Namespace: b.h.namespace}, robot); err != nil {
-		return mcpserver.WhoAmIOutput{}, &mcpserver.BackendError{Code: mcpserver.CodeInternal, Message: "failed to get robot"}
+	mcpClient := &krknv1alpha1.KrknMCPClient{}
+	if err := b.h.client.Get(ctx, client.ObjectKey{Name: p.MCPClientName, Namespace: b.h.namespace}, mcpClient); err != nil {
+		return mcpserver.WhoAmIOutput{}, &mcpserver.BackendError{Code: mcpserver.CodeInternal, Message: "failed to get mcpClient"}
 	}
 
 	groupNames := make([]string, 0, len(groups))
@@ -64,13 +64,13 @@ func (b *mcpBackend) WhoAmI(ctx context.Context, p mcpserver.Principal) (mcpserv
 	}
 	sort.Strings(groupNames)
 
-	var expiresAt = robot.CreationTimestamp.Time
-	if robot.Status.TokenExpiresAt != nil {
-		expiresAt = robot.Status.TokenExpiresAt.Time
+	var expiresAt = mcpClient.CreationTimestamp.Time
+	if mcpClient.Status.TokenExpiresAt != nil {
+		expiresAt = mcpClient.Status.TokenExpiresAt.Time
 	}
 
 	return mcpserver.WhoAmIOutput{
-		RobotName:      p.RobotName,
+		MCPClientName:  p.MCPClientName,
 		Groups:         groupNames,
 		TokenExpiresAt: expiresAt,
 		Permissions:    permOutputs,

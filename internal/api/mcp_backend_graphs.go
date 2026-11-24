@@ -37,7 +37,7 @@ func (b *mcpBackend) graphRunVisible(ctx context.Context, p mcpserver.Principal,
 		logMCP(ctx, "graph run target request unresolvable, hiding run", "graphRun", gr.Name)
 		return mcpserver.GraphRunOutput{}, false
 	}
-	perms, err := b.h.robotClusterPerms(ctx, p.RobotName)
+	perms, err := b.h.mcpClientClusterPerms(ctx, p.MCPClientName)
 	if err != nil {
 		return mcpserver.GraphRunOutput{}, false
 	}
@@ -58,7 +58,7 @@ func (b *mcpBackend) ListGraphRuns(ctx context.Context, p mcpserver.Principal, i
 		if in.Phase != "" && gr.Status.Phase != in.Phase {
 			continue
 		}
-		if in.OwnedByMe && gr.Spec.OwnerUserID != "robot:"+p.RobotName {
+		if in.OwnedByMe && gr.Spec.OwnerUserID != "mcpclient:"+p.MCPClientName {
 			continue
 		}
 		out, ok := b.graphRunVisible(ctx, p, gr)
@@ -106,9 +106,9 @@ func (b *mcpBackend) GetGraphRun(ctx context.Context, p mcpserver.Principal, in 
 	return out, nil
 }
 
-// ListWorkflows dispatches GET /api/v1/workflows/available as the robot.
+// ListWorkflows dispatches GET /api/v1/workflows/available as the mcpClient.
 func (b *mcpBackend) ListWorkflows(ctx context.Context, p mcpserver.Principal, _ struct{}) (mcpserver.ListWorkflowsOutput, error) {
-	res, err := b.h.dispatchAsRobot(ctx, p.RobotName, "GET", WorkflowsAvailablePath, nil, nil, nil, b.h.ListAvailableWorkflows)
+	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "GET", WorkflowsAvailablePath, nil, nil, nil, b.h.ListAvailableWorkflows)
 	if err != nil {
 		return mcpserver.ListWorkflowsOutput{}, errMCPInternal()
 	}
@@ -132,11 +132,11 @@ func (b *mcpBackend) ListWorkflows(ctx context.Context, p mcpserver.Principal, _
 	return out, nil
 }
 
-// GetWorkflow dispatches GET /api/v1/workflows/{id} as the robot and redacts
+// GetWorkflow dispatches GET /api/v1/workflows/{id} as the mcpClient and redacts
 // the graph. 404 and 403 from dispatch both map to not_found so workflow
 // existence does not leak.
 func (b *mcpBackend) GetWorkflow(ctx context.Context, p mcpserver.Principal, in mcpserver.WorkflowRefInput) (mcpserver.WorkflowOutput, error) {
-	res, err := b.h.dispatchAsRobot(ctx, p.RobotName, "GET", WorkflowsPath+"/"+in.WorkflowID, nil, nil, nil, b.h.GetWorkflow)
+	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "GET", WorkflowsPath+"/"+in.WorkflowID, nil, nil, nil, b.h.GetWorkflow)
 	if err != nil {
 		return mcpserver.WorkflowOutput{}, errMCPInternal()
 	}

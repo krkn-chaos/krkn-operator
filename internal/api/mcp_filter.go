@@ -30,7 +30,7 @@ import (
 // jobPhaseRunning is the job phase counted as running in visible-job counts.
 const jobPhaseRunning = "Running"
 
-// filterScenarioRun builds the robot-visible view of a scenario run. ok is
+// filterScenarioRun builds the mcpClient-visible view of a scenario run. ok is
 // false when no target cluster is visible. For runs that already have jobs,
 // visibility is decided per job cluster; for runs with no jobs yet (for
 // example immediately after creation), urlsByCluster resolves the declared
@@ -91,7 +91,7 @@ func filterScenarioRun(run *krknv1alpha1.KrknScenarioRun, perms clusterPerms, in
 }
 
 // viewableTargetNames returns the declared target clusters whose resolved URL
-// the robot can view.
+// the mcpClient can view.
 func viewableTargetNames(targets map[string][]string, urlsByCluster map[string]string, perms clusterPerms) map[string]bool {
 	visible := make(map[string]bool)
 	for _, clusters := range targets {
@@ -217,7 +217,7 @@ func filterTargetClusters(targets map[string][]string, visible map[string]bool, 
 	return out
 }
 
-// filterGraphRun builds the robot-visible view of a graph run. ok is false
+// filterGraphRun builds the mcpClient-visible view of a graph run. ok is false
 // when no target cluster is visible. The input CR is never mutated.
 func filterGraphRun(gr *krknv1alpha1.KrknGraphRun, urlsByCluster map[string]string, perms clusterPerms) (mcpserver.GraphRunOutput, bool) {
 	visibleClusters := make(map[string]bool)

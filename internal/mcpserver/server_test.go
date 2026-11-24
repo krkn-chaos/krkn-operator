@@ -30,8 +30,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func validIdentity() RobotIdentity {
-	return RobotIdentity{Name: "ci-bot", ExpiresAt: time.Now().Add(time.Hour)}
+func validIdentity() MCPClientIdentity {
+	return MCPClientIdentity{Name: "ci-bot", ExpiresAt: time.Now().Add(time.Hour)}
 }
 
 func TestMCPHTTP_NoTokenUnauthorized(t *testing.T) {
@@ -52,7 +52,7 @@ func TestMCPHTTP_InvalidTokenUnauthorized(t *testing.T) {
 	srv := httptest.NewServer(NewHandler(&stubBackend{}, staticVerifier{err: ErrInvalidCredentials}.verify, "test"))
 	defer srv.Close()
 
-	client := &http.Client{Transport: bearerRoundTripper{token: "krkn_robot_ci-bot.bogus"}}
+	client := &http.Client{Transport: bearerRoundTripper{token: "krkn_mcpclient_ci-bot.bogus"}}
 	resp, err := client.Post(srv.URL, "application/json", bytes.NewReader([]byte(`{"jsonrpc":"2.0","method":"initialize","id":1}`)))
 	if err != nil {
 		t.Fatalf("POST failed: %v", err)
@@ -72,7 +72,7 @@ func TestMCPHTTP_BackendErrorIsGeneric(t *testing.T) {
 	srv := httptest.NewServer(NewHandler(&stubBackend{}, staticVerifier{err: errors.New("etcd 10.0.0.5 timeout")}.verify, "test"))
 	defer srv.Close()
 
-	client := &http.Client{Transport: bearerRoundTripper{token: "krkn_robot_ci-bot.x"}}
+	client := &http.Client{Transport: bearerRoundTripper{token: "krkn_mcpclient_ci-bot.x"}}
 	resp, err := client.Post(srv.URL, "application/json", bytes.NewReader([]byte(`{"jsonrpc":"2.0","method":"initialize","id":1}`)))
 	if err != nil {
 		t.Fatalf("POST failed: %v", err)
@@ -90,8 +90,8 @@ func TestMCPHTTP_BackendErrorIsGeneric(t *testing.T) {
 
 func TestMCPHTTP_ListToolsAndWhoAmI(t *testing.T) {
 	backend := &stubBackend{whoami: WhoAmIOutput{
-		RobotName: "ci-bot",
-		Groups:    []string{"sre"},
+		MCPClientName: "ci-bot",
+		Groups:        []string{"sre"},
 	}}
 	session := newTestSession(t, backend, staticVerifier{identity: validIdentity()}.verify)
 
@@ -127,8 +127,8 @@ func TestMCPHTTP_ListToolsAndWhoAmI(t *testing.T) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatalf("unmarshal structured content: %v", err)
 	}
-	if out.RobotName != "ci-bot" {
-		t.Errorf("RobotName = %q, want ci-bot", out.RobotName)
+	if out.MCPClientName != "ci-bot" {
+		t.Errorf("MCPClientName = %q, want ci-bot", out.MCPClientName)
 	}
 }
 
@@ -136,7 +136,7 @@ func TestMCPHTTP_GETNotAllowed(t *testing.T) {
 	srv := httptest.NewServer(NewHandler(&stubBackend{}, staticVerifier{identity: validIdentity()}.verify, "test"))
 	defer srv.Close()
 
-	client := &http.Client{Transport: bearerRoundTripper{token: "krkn_robot_ci-bot.x"}}
+	client := &http.Client{Transport: bearerRoundTripper{token: "krkn_mcpclient_ci-bot.x"}}
 	resp, err := client.Get(srv.URL)
 	if err != nil {
 		t.Fatalf("GET failed: %v", err)
@@ -149,7 +149,7 @@ func TestMCPHTTP_GETNotAllowed(t *testing.T) {
 
 func TestMCPHTTP_RevokedTokenRejected(t *testing.T) {
 	flip := &flipVerifier{identity: validIdentity()}
-	backend := &stubBackend{whoami: WhoAmIOutput{RobotName: "ci-bot"}}
+	backend := &stubBackend{whoami: WhoAmIOutput{MCPClientName: "ci-bot"}}
 	session := newTestSession(t, backend, flip.verify)
 
 	if _, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "krkn_whoami", Arguments: map[string]any{}}); err != nil {
@@ -165,13 +165,13 @@ func TestMCPHTTP_RevokedTokenRejected(t *testing.T) {
 
 // flipVerifier flips from valid to invalid.
 type flipVerifier struct {
-	identity RobotIdentity
+	identity MCPClientIdentity
 	invalid  bool
 }
 
-func (f *flipVerifier) verify(ctx context.Context, token string) (RobotIdentity, error) {
+func (f *flipVerifier) verify(ctx context.Context, token string) (MCPClientIdentity, error) {
 	if f.invalid {
-		return RobotIdentity{}, ErrInvalidCredentials
+		return MCPClientIdentity{}, ErrInvalidCredentials
 	}
 	return f.identity, nil
 }

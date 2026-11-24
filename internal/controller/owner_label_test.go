@@ -24,13 +24,13 @@ import (
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 )
 
-func TestGetOwnerLabel_Robot(t *testing.T) {
-	robotRun := &krknv1alpha1.KrknScenarioRun{
+func TestGetOwnerLabel_MCPClient(t *testing.T) {
+	mcpClientRun := &krknv1alpha1.KrknScenarioRun{
 		ObjectMeta: metav1.ObjectMeta{Name: "r1"},
-		Spec:       krknv1alpha1.KrknScenarioRunSpec{OwnerUserID: "robot:ci-bot"},
+		Spec:       krknv1alpha1.KrknScenarioRunSpec{OwnerUserID: "mcpclient:ci-bot"},
 	}
-	if got := getOwnerLabel(robotRun); got != "robot.ci-bot" {
-		t.Errorf("getOwnerLabel(robot:ci-bot) = %q, want robot.ci-bot", got)
+	if got := getOwnerLabel(mcpClientRun); got != "mcpclient.ci-bot" {
+		t.Errorf("getOwnerLabel(mcpclient:ci-bot) = %q, want mcpclient.ci-bot", got)
 	}
 
 	humanRun := &krknv1alpha1.KrknScenarioRun{

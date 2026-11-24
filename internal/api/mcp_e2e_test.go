@@ -34,14 +34,14 @@ import (
 )
 
 // TestMCPEndToEnd_RealClient drives the real server wiring end to end: the
-// full HTTP handler stack, a real issued robot token, a real MCP client
+// full HTTP handler stack, a real issued mcpClient token, a real MCP client
 // session, and revocation taking effect on the next call.
 func TestMCPEndToEnd_RealClient(t *testing.T) {
 	t.Setenv(MCPEnabledEnv, "true")
 
 	handler, _, _ := newMCPRunsTestHandler(t, targetRequestTR1())
 
-	issued, err := handler.robotTokens.Issue(context.Background(), "ci-bot")
+	issued, err := handler.mcpClientTokens.Issue(context.Background(), "ci-bot")
 	if err != nil {
 		t.Fatalf("Issue failed: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestMCPEndToEnd_RealClient(t *testing.T) {
 	if err := unmarshalStructured(result, &whoami); err != nil {
 		t.Fatalf("decode whoami: %v", err)
 	}
-	if whoami.RobotName != "ci-bot" || len(whoami.Groups) != 1 || whoami.Groups[0] != "sre" {
+	if whoami.MCPClientName != "ci-bot" || len(whoami.Groups) != 1 || whoami.Groups[0] != "sre" {
 		t.Errorf("whoami = %+v", whoami)
 	}
 
@@ -107,7 +107,7 @@ func TestMCPEndToEnd_RealClient(t *testing.T) {
 	}
 
 	// Revoke; the very next call must fail.
-	if err := handler.robotTokens.Revoke(context.Background(), "ci-bot"); err != nil {
+	if err := handler.mcpClientTokens.Revoke(context.Background(), "ci-bot"); err != nil {
 		t.Fatalf("Revoke failed: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -154,14 +154,14 @@ func callTool[T any](t *testing.T, session *mcp.ClientSession, name string, in T
 // TestMCPEndToEnd_WriteTools_RealClient drives the mutation tools through a
 // real MCP client session: submission with an idempotency key (and a retry
 // returning the same run), job cancellation and run deletion, all through the
-// full HTTP handler stack with a real issued robot token.
+// full HTTP handler stack with a real issued mcpClient token.
 func TestMCPEndToEnd_WriteTools_RealClient(t *testing.T) {
 	t.Setenv(MCPEnabledEnv, "true")
 
 	handler, c, _ := newMCPRunsTestHandler(t, targetRequestTR1())
 	baseline := countScenarioRuns(t, c)
 
-	issued, err := handler.robotTokens.Issue(context.Background(), "ci-bot")
+	issued, err := handler.mcpClientTokens.Issue(context.Background(), "ci-bot")
 	if err != nil {
 		t.Fatalf("Issue failed: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestMCPEndToEnd_WriteTools_RealClient(t *testing.T) {
 		t.Error("e2e-del still exists after krkn_delete_scenario_run")
 	}
 
-	// A write the robot is not permitted to perform must surface as a tool
+	// A write the mcpClient is not permitted to perform must surface as a tool
 	// error result, not a transport failure: r1 spans cluster-b (no cancel).
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      "krkn_delete_scenario_run",

@@ -40,8 +40,8 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
 )
 
-// newRobotsTestHandler builds a Handler with a fake client for robot admin API tests.
-func newRobotsTestHandler(t *testing.T, objs ...runtime.Object) (*Handler, client.Client) {
+// newMCPClientsTestHandler builds a Handler with a fake client for mcpClient admin API tests.
+func newMCPClientsTestHandler(t *testing.T, objs ...runtime.Object) (*Handler, client.Client) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	_ = krknv1alpha1.AddToScheme(scheme)
@@ -50,19 +50,19 @@ func newRobotsTestHandler(t *testing.T, objs ...runtime.Object) (*Handler, clien
 	c := fakeclient.NewClientBuilder().
 		WithScheme(scheme).
 		WithRuntimeObjects(objs...).
-		WithStatusSubresource(&krknv1alpha1.KrknRobot{}).
+		WithStatusSubresource(&krknv1alpha1.KrknMCPClient{}).
 		Build()
 
 	h := NewTestHandler(c, fake.NewSimpleClientset(), "default", "localhost:50051")
 	return h, c
 }
 
-func createRobotUserContext(role string) context.Context {
+func createMCPClientUserContext(role string) context.Context {
 	claims := &auth.Claims{UserID: "user1@test.local", Role: role, Name: "User"}
 	return context.WithValue(context.Background(), auth.UserClaimsKey, claims)
 }
 
-func doRobotsRequest(t *testing.T, h *Handler, method, path string, body any, ctx context.Context) *httptest.ResponseRecorder {
+func doMCPClientsRequest(t *testing.T, h *Handler, method, path string, body any, ctx context.Context) *httptest.ResponseRecorder {
 	t.Helper()
 	var reader *bytes.Reader
 	if body != nil {
@@ -78,7 +78,7 @@ func doRobotsRequest(t *testing.T, h *Handler, method, path string, body any, ct
 	req.Header.Set("Content-Type", "application/json")
 	req = req.WithContext(ctx)
 	w := httptest.NewRecorder()
-	h.RobotsRouter(w, req)
+	h.MCPClientsRouter(w, req)
 	return w
 }
 
@@ -89,9 +89,9 @@ func sreGroupFixture() *krknv1alpha1.KrknUserGroup {
 	}
 }
 
-// TestListRobots_ReportsMCPEnabled verifies the list response tells the
+// TestListMCPClients_ReportsMCPEnabled verifies the list response tells the
 // console whether the MCP endpoint is mounted, for both flag states.
-func TestListRobots_ReportsMCPEnabled(t *testing.T) {
+func TestListMCPClients_ReportsMCPEnabled(t *testing.T) {
 	for _, tc := range []struct {
 		env      string
 		expected bool
@@ -102,12 +102,12 @@ func TestListRobots_ReportsMCPEnabled(t *testing.T) {
 	} {
 		t.Run("env="+tc.env, func(t *testing.T) {
 			t.Setenv(MCPEnabledEnv, tc.env)
-			h, _ := newRobotsTestHandler(t, sreGroupFixture())
-			w := doRobotsRequest(t, h, http.MethodGet, RobotsPath, nil, createAdminContext())
+			h, _ := newMCPClientsTestHandler(t, sreGroupFixture())
+			w := doMCPClientsRequest(t, h, http.MethodGet, MCPClientsPath, nil, createAdminContext())
 			if w.Code != http.StatusOK {
 				t.Fatalf("status %d, want 200", w.Code)
 			}
-			var resp RobotListResponse
+			var resp MCPClientListResponse
 			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 				t.Fatalf("unmarshal: %v", err)
 			}
@@ -118,97 +118,97 @@ func TestListRobots_ReportsMCPEnabled(t *testing.T) {
 	}
 }
 
-func TestRobotsRouter_NonAdminForbidden(t *testing.T) {
-	h, _ := newRobotsTestHandler(t, sreGroupFixture())
+func TestMCPClientsRouter_NonAdminForbidden(t *testing.T) {
+	h, _ := newMCPClientsTestHandler(t, sreGroupFixture())
 	admin := createAdminContext()
-	user := createRobotUserContext("user")
+	user := createMCPClientUserContext("user")
 
 	cases := []struct{ method, path string }{
-		{http.MethodGet, RobotsPath},
-		{http.MethodPost, RobotsPath},
-		{http.MethodGet, RobotsPath + "/ci-bot"},
-		{http.MethodPatch, RobotsPath + "/ci-bot"},
-		{http.MethodDelete, RobotsPath + "/ci-bot"},
-		{http.MethodPost, RobotsPath + "/ci-bot/token"},
-		{http.MethodDelete, RobotsPath + "/ci-bot/token"},
+		{http.MethodGet, MCPClientsPath},
+		{http.MethodPost, MCPClientsPath},
+		{http.MethodGet, MCPClientsPath + "/ci-bot"},
+		{http.MethodPatch, MCPClientsPath + "/ci-bot"},
+		{http.MethodDelete, MCPClientsPath + "/ci-bot"},
+		{http.MethodPost, MCPClientsPath + "/ci-bot/token"},
+		{http.MethodDelete, MCPClientsPath + "/ci-bot/token"},
 	}
 	for _, tc := range cases {
-		w := doRobotsRequest(t, h, tc.method, tc.path, nil, user)
+		w := doMCPClientsRequest(t, h, tc.method, tc.path, nil, user)
 		if w.Code != http.StatusForbidden {
 			t.Errorf("%s %s as user: status %d, want 403", tc.method, tc.path, w.Code)
 		}
 		if !strings.Contains(w.Body.String(), "forbidden") {
 			t.Errorf("%s %s as user: body %s lacks forbidden", tc.method, tc.path, w.Body.String())
 		}
-		// Admin passes the gate (may 404 for missing robot, but never 403).
-		w = doRobotsRequest(t, h, tc.method, tc.path, nil, admin)
+		// Admin passes the gate (may 404 for missing mcpClient, but never 403).
+		w = doMCPClientsRequest(t, h, tc.method, tc.path, nil, admin)
 		if w.Code == http.StatusForbidden {
 			t.Errorf("%s %s as admin: unexpectedly 403", tc.method, tc.path)
 		}
 	}
 }
 
-func TestCreateRobot_Valid(t *testing.T) {
-	h, c := newRobotsTestHandler(t, sreGroupFixture())
-	body := CreateRobotRequest{Name: "ci-bot", Description: "CI", Groups: []string{"sre"}}
-	w := doRobotsRequest(t, h, http.MethodPost, RobotsPath, body, createAdminContext())
+func TestCreateMCPClient_Valid(t *testing.T) {
+	h, c := newMCPClientsTestHandler(t, sreGroupFixture())
+	body := CreateMCPClientRequest{Name: "ci-bot", Description: "CI", Groups: []string{"sre"}}
+	w := doMCPClientsRequest(t, h, http.MethodPost, MCPClientsPath, body, createAdminContext())
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status %d, want 201. Body: %s", w.Code, w.Body.String())
 	}
-	robot := &krknv1alpha1.KrknRobot{}
-	if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, robot); err != nil {
-		t.Fatalf("robot CR not created: %v", err)
+	mcpClient := &krknv1alpha1.KrknMCPClient{}
+	if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, mcpClient); err != nil {
+		t.Fatalf("mcpClient CR not created: %v", err)
 	}
-	if robot.Labels[krknv1alpha1.RobotAccountLabel] != "true" {
-		t.Error("robot-account label missing")
+	if mcpClient.Labels[krknv1alpha1.MCPClientAccountLabel] != "true" {
+		t.Error("mcp-client-account label missing")
 	}
-	if robot.Labels["group.krkn.krkn-chaos.dev/sre"] != "true" {
+	if mcpClient.Labels["group.krkn.krkn-chaos.dev/sre"] != "true" {
 		t.Error("group label missing")
 	}
 }
 
-func TestCreateRobot_InvalidName(t *testing.T) {
-	h, _ := newRobotsTestHandler(t, sreGroupFixture())
+func TestCreateMCPClient_InvalidName(t *testing.T) {
+	h, _ := newMCPClientsTestHandler(t, sreGroupFixture())
 	for _, name := range []string{"", "Bad", "a_b", strings.Repeat("a", 49)} {
-		body := CreateRobotRequest{Name: name, Groups: []string{"sre"}}
-		w := doRobotsRequest(t, h, http.MethodPost, RobotsPath, body, createAdminContext())
+		body := CreateMCPClientRequest{Name: name, Groups: []string{"sre"}}
+		w := doMCPClientsRequest(t, h, http.MethodPost, MCPClientsPath, body, createAdminContext())
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("name %q: status %d, want 400", name, w.Code)
 		}
 	}
 }
 
-func TestCreateRobot_UnknownGroup(t *testing.T) {
-	h, _ := newRobotsTestHandler(t, sreGroupFixture())
-	body := CreateRobotRequest{Name: "ci-bot", Groups: []string{"nope"}}
-	w := doRobotsRequest(t, h, http.MethodPost, RobotsPath, body, createAdminContext())
+func TestCreateMCPClient_UnknownGroup(t *testing.T) {
+	h, _ := newMCPClientsTestHandler(t, sreGroupFixture())
+	body := CreateMCPClientRequest{Name: "ci-bot", Groups: []string{"nope"}}
+	w := doMCPClientsRequest(t, h, http.MethodPost, MCPClientsPath, body, createAdminContext())
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status %d, want 400. Body: %s", w.Code, w.Body.String())
 	}
 }
 
-func TestCreateRobot_Duplicate(t *testing.T) {
-	h, _ := newRobotsTestHandler(t, sreGroupFixture(), robotFixture("ci-bot", false))
-	body := CreateRobotRequest{Name: "ci-bot"}
-	w := doRobotsRequest(t, h, http.MethodPost, RobotsPath, body, createAdminContext())
+func TestCreateMCPClient_Duplicate(t *testing.T) {
+	h, _ := newMCPClientsTestHandler(t, sreGroupFixture(), mcpClientFixture("ci-bot", false))
+	body := CreateMCPClientRequest{Name: "ci-bot"}
+	w := doMCPClientsRequest(t, h, http.MethodPost, MCPClientsPath, body, createAdminContext())
 	if w.Code != http.StatusConflict {
 		t.Errorf("status %d, want 409", w.Code)
 	}
 }
 
-func TestUpdateRobot_ReplacesGroups(t *testing.T) {
+func TestUpdateMCPClient_ReplacesGroups(t *testing.T) {
 	ops := &krknv1alpha1.KrknUserGroup{ObjectMeta: metav1.ObjectMeta{Name: "ops", Namespace: "default"}, Spec: krknv1alpha1.KrknUserGroupSpec{Name: "ops"}}
-	robot := robotFixture("ci-bot", false)
-	robot.Labels = map[string]string{"group.krkn.krkn-chaos.dev/sre": "true"}
-	h, c := newRobotsTestHandler(t, sreGroupFixture(), ops, robot)
+	mcpClient := mcpClientFixture("ci-bot", false)
+	mcpClient.Labels = map[string]string{"group.krkn.krkn-chaos.dev/sre": "true"}
+	h, c := newMCPClientsTestHandler(t, sreGroupFixture(), ops, mcpClient)
 
 	groups := []string{"ops"}
-	body := UpdateRobotRequest{Groups: &groups}
-	w := doRobotsRequest(t, h, http.MethodPatch, RobotsPath+"/ci-bot", body, createAdminContext())
+	body := UpdateMCPClientRequest{Groups: &groups}
+	w := doMCPClientsRequest(t, h, http.MethodPatch, MCPClientsPath+"/ci-bot", body, createAdminContext())
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d, want 200. Body: %s", w.Code, w.Body.String())
 	}
-	updated := &krknv1alpha1.KrknRobot{}
+	updated := &krknv1alpha1.KrknMCPClient{}
 	if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, updated); err != nil {
 		t.Fatal(err)
 	}
@@ -220,16 +220,16 @@ func TestUpdateRobot_ReplacesGroups(t *testing.T) {
 	}
 }
 
-func TestUpdateRobot_Disable(t *testing.T) {
-	h, c := newRobotsTestHandler(t, robotFixture("ci-bot", false))
+func TestUpdateMCPClient_Disable(t *testing.T) {
+	h, c := newMCPClientsTestHandler(t, mcpClientFixture("ci-bot", false))
 	_ = c
 	disabled := true
-	body := UpdateRobotRequest{Disabled: &disabled}
-	w := doRobotsRequest(t, h, http.MethodPatch, RobotsPath+"/ci-bot", body, createAdminContext())
+	body := UpdateMCPClientRequest{Disabled: &disabled}
+	w := doMCPClientsRequest(t, h, http.MethodPatch, MCPClientsPath+"/ci-bot", body, createAdminContext())
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d, want 200. Body: %s", w.Code, w.Body.String())
 	}
-	updated := &krknv1alpha1.KrknRobot{}
+	updated := &krknv1alpha1.KrknMCPClient{}
 	if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, updated); err != nil {
 		t.Fatal(err)
 	}
@@ -238,13 +238,13 @@ func TestUpdateRobot_Disable(t *testing.T) {
 	}
 }
 
-func TestIssueRobotToken_ReturnsTokenOnce(t *testing.T) {
-	h, _ := newRobotsTestHandler(t, robotFixture("ci-bot", false))
-	w := doRobotsRequest(t, h, http.MethodPost, RobotsPath+"/ci-bot/token", nil, createAdminContext())
+func TestIssueMCPClientToken_ReturnsTokenOnce(t *testing.T) {
+	h, _ := newMCPClientsTestHandler(t, mcpClientFixture("ci-bot", false))
+	w := doMCPClientsRequest(t, h, http.MethodPost, MCPClientsPath+"/ci-bot/token", nil, createAdminContext())
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status %d, want 201. Body: %s", w.Code, w.Body.String())
 	}
-	var resp IssueRobotTokenResponse
+	var resp IssueMCPClientTokenResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
@@ -252,38 +252,38 @@ func TestIssueRobotToken_ReturnsTokenOnce(t *testing.T) {
 		t.Fatal("token empty in response")
 	}
 
-	w = doRobotsRequest(t, h, http.MethodGet, RobotsPath+"/ci-bot", nil, createAdminContext())
+	w = doMCPClientsRequest(t, h, http.MethodGet, MCPClientsPath+"/ci-bot", nil, createAdminContext())
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET robot status %d", w.Code)
+		t.Fatalf("GET mcpClient status %d", w.Code)
 	}
 	if strings.Contains(w.Body.String(), resp.Token) {
-		t.Error("GET robot response leaks the token")
+		t.Error("GET mcpClient response leaks the token")
 	}
 }
 
-func TestIssueRobotToken_Disabled(t *testing.T) {
-	h, _ := newRobotsTestHandler(t, robotFixture("ci-bot", true))
-	w := doRobotsRequest(t, h, http.MethodPost, RobotsPath+"/ci-bot/token", nil, createAdminContext())
+func TestIssueMCPClientToken_Disabled(t *testing.T) {
+	h, _ := newMCPClientsTestHandler(t, mcpClientFixture("ci-bot", true))
+	w := doMCPClientsRequest(t, h, http.MethodPost, MCPClientsPath+"/ci-bot/token", nil, createAdminContext())
 	if w.Code != http.StatusConflict {
 		t.Errorf("status %d, want 409", w.Code)
 	}
 }
 
-func TestRevokeRobotToken(t *testing.T) {
-	h, c := newRobotsTestHandler(t, robotFixture("ci-bot", false))
-	if _, err := h.robotTokens.Issue(context.Background(), "ci-bot"); err != nil {
+func TestRevokeMCPClientToken(t *testing.T) {
+	h, c := newMCPClientsTestHandler(t, mcpClientFixture("ci-bot", false))
+	if _, err := h.mcpClientTokens.Issue(context.Background(), "ci-bot"); err != nil {
 		t.Fatalf("Issue failed: %v", err)
 	}
-	w := doRobotsRequest(t, h, http.MethodDelete, RobotsPath+"/ci-bot/token", nil, createAdminContext())
+	w := doMCPClientsRequest(t, h, http.MethodDelete, MCPClientsPath+"/ci-bot/token", nil, createAdminContext())
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("status %d, want 204", w.Code)
 	}
 	secret := &corev1.Secret{}
-	if err := c.Get(context.Background(), client.ObjectKey{Name: "krknrobot-ci-bot-token", Namespace: "default"}, secret); err == nil {
+	if err := c.Get(context.Background(), client.ObjectKey{Name: "krknmcpclient-ci-bot-token", Namespace: "default"}, secret); err == nil {
 		t.Error("token Secret still exists after revoke")
 	}
-	w = doRobotsRequest(t, h, http.MethodGet, RobotsPath+"/ci-bot", nil, createAdminContext())
-	var resp RobotResponse
+	w = doMCPClientsRequest(t, h, http.MethodGet, MCPClientsPath+"/ci-bot", nil, createAdminContext())
+	var resp MCPClientResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
@@ -292,29 +292,29 @@ func TestRevokeRobotToken(t *testing.T) {
 	}
 }
 
-func TestDeleteRobot_RemovesTokenSecret(t *testing.T) {
-	h, c := newRobotsTestHandler(t, robotFixture("ci-bot", false))
-	if _, err := h.robotTokens.Issue(context.Background(), "ci-bot"); err != nil {
+func TestDeleteMCPClient_RemovesTokenSecret(t *testing.T) {
+	h, c := newMCPClientsTestHandler(t, mcpClientFixture("ci-bot", false))
+	if _, err := h.mcpClientTokens.Issue(context.Background(), "ci-bot"); err != nil {
 		t.Fatalf("Issue failed: %v", err)
 	}
-	w := doRobotsRequest(t, h, http.MethodDelete, RobotsPath+"/ci-bot", nil, createAdminContext())
+	w := doMCPClientsRequest(t, h, http.MethodDelete, MCPClientsPath+"/ci-bot", nil, createAdminContext())
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("status %d, want 204", w.Code)
 	}
-	if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, &krknv1alpha1.KrknRobot{}); err == nil {
-		t.Error("robot CR still exists")
+	if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, &krknv1alpha1.KrknMCPClient{}); err == nil {
+		t.Error("mcpClient CR still exists")
 	}
 	secret := &corev1.Secret{}
-	if err := c.Get(context.Background(), client.ObjectKey{Name: "krknrobot-ci-bot-token", Namespace: "default"}, secret); err == nil {
+	if err := c.Get(context.Background(), client.ObjectKey{Name: "krknmcpclient-ci-bot-token", Namespace: "default"}, secret); err == nil {
 		t.Error("token Secret still exists")
 	}
 }
 
-// TestCreateRobot_DescriptionLength covers the description limit: the CRD's
+// TestCreateMCPClient_DescriptionLength covers the description limit: the CRD's
 // MaxLength=256 counts characters, so a 200-character multibyte description
 // must be accepted even though it exceeds 256 bytes, while 257 ASCII
 // characters must be rejected.
-func TestCreateRobot_DescriptionLength(t *testing.T) {
+func TestCreateMCPClient_DescriptionLength(t *testing.T) {
 	cases := []struct {
 		name string
 		desc string
@@ -328,18 +328,18 @@ func TestCreateRobot_DescriptionLength(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h, c := newRobotsTestHandler(t, sreGroupFixture())
-			body := CreateRobotRequest{Name: "ci-bot", Description: tc.desc}
-			w := doRobotsRequest(t, h, http.MethodPost, RobotsPath, body, createAdminContext())
+			h, c := newMCPClientsTestHandler(t, sreGroupFixture())
+			body := CreateMCPClientRequest{Name: "ci-bot", Description: tc.desc}
+			w := doMCPClientsRequest(t, h, http.MethodPost, MCPClientsPath, body, createAdminContext())
 			if w.Code != tc.want {
 				t.Fatalf("status %d, want %d. Body: %s", w.Code, tc.want, w.Body.String())
 			}
 			if tc.want == http.StatusCreated {
-				robot := &krknv1alpha1.KrknRobot{}
-				if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, robot); err != nil {
-					t.Fatalf("robot CR not created: %v", err)
+				mcpClient := &krknv1alpha1.KrknMCPClient{}
+				if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, mcpClient); err != nil {
+					t.Fatalf("mcpClient CR not created: %v", err)
 				}
-				if robot.Spec.Description != tc.desc {
+				if mcpClient.Spec.Description != tc.desc {
 					t.Errorf("description not persisted faithfully")
 				}
 			}
@@ -347,9 +347,9 @@ func TestCreateRobot_DescriptionLength(t *testing.T) {
 	}
 }
 
-// TestUpdateRobot_DescriptionLength mirrors TestCreateRobot_DescriptionLength
+// TestUpdateMCPClient_DescriptionLength mirrors TestCreateMCPClient_DescriptionLength
 // on the PATCH path.
-func TestUpdateRobot_DescriptionLength(t *testing.T) {
+func TestUpdateMCPClient_DescriptionLength(t *testing.T) {
 	cases := []struct {
 		name string
 		desc string
@@ -360,19 +360,19 @@ func TestUpdateRobot_DescriptionLength(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h, c := newRobotsTestHandler(t, robotFixture("ci-bot", false))
+			h, c := newMCPClientsTestHandler(t, mcpClientFixture("ci-bot", false))
 			desc := tc.desc
-			body := UpdateRobotRequest{Description: &desc}
-			w := doRobotsRequest(t, h, http.MethodPatch, RobotsPath+"/ci-bot", body, createAdminContext())
+			body := UpdateMCPClientRequest{Description: &desc}
+			w := doMCPClientsRequest(t, h, http.MethodPatch, MCPClientsPath+"/ci-bot", body, createAdminContext())
 			if w.Code != tc.want {
 				t.Fatalf("status %d, want %d. Body: %s", w.Code, tc.want, w.Body.String())
 			}
 			if tc.want == http.StatusOK {
-				robot := &krknv1alpha1.KrknRobot{}
-				if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, robot); err != nil {
+				mcpClient := &krknv1alpha1.KrknMCPClient{}
+				if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, mcpClient); err != nil {
 					t.Fatal(err)
 				}
-				if robot.Spec.Description != tc.desc {
+				if mcpClient.Spec.Description != tc.desc {
 					t.Errorf("description not persisted faithfully")
 				}
 			}
@@ -415,7 +415,7 @@ func TestResolveGroupLabels_ErrorMapping(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h, _ := newRobotsTestHandler(t, sreGroupFixture())
+			h, _ := newMCPClientsTestHandler(t, sreGroupFixture())
 			if tc.getErr != nil {
 				h.client = interceptor.NewClient(h.client.(client.WithWatch), interceptor.Funcs{
 					Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -426,8 +426,8 @@ func TestResolveGroupLabels_ErrorMapping(t *testing.T) {
 					},
 				})
 			}
-			body := CreateRobotRequest{Name: "ci-bot", Groups: tc.groups}
-			w := doRobotsRequest(t, h, http.MethodPost, RobotsPath, body, createAdminContext())
+			body := CreateMCPClientRequest{Name: "ci-bot", Groups: tc.groups}
+			w := doMCPClientsRequest(t, h, http.MethodPost, MCPClientsPath, body, createAdminContext())
 			if w.Code != tc.want {
 				t.Fatalf("status %d, want %d. Body: %s", w.Code, tc.want, w.Body.String())
 			}
@@ -441,21 +441,21 @@ func TestResolveGroupLabels_ErrorMapping(t *testing.T) {
 	}
 }
 
-// TestUpdateRobot_ConflictReturns409 verifies a resourceVersion conflict on
-// the robot update maps to 409, not 500.
-func TestUpdateRobot_ConflictReturns409(t *testing.T) {
-	h, _ := newRobotsTestHandler(t, robotFixture("ci-bot", false))
+// TestUpdateMCPClient_ConflictReturns409 verifies a resourceVersion conflict on
+// the mcpClient update maps to 409, not 500.
+func TestUpdateMCPClient_ConflictReturns409(t *testing.T) {
+	h, _ := newMCPClientsTestHandler(t, mcpClientFixture("ci-bot", false))
 	h.client = interceptor.NewClient(h.client.(client.WithWatch), interceptor.Funcs{
 		Update: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
-			if _, ok := obj.(*krknv1alpha1.KrknRobot); ok {
-				return apierrors.NewConflict(schema.GroupResource{Group: "krkn.krkn-chaos.dev", Resource: "krknrobots"}, "ci-bot", errors.New("stale resourceVersion"))
+			if _, ok := obj.(*krknv1alpha1.KrknMCPClient); ok {
+				return apierrors.NewConflict(schema.GroupResource{Group: "krkn.krkn-chaos.dev", Resource: "krknmcpclients"}, "ci-bot", errors.New("stale resourceVersion"))
 			}
 			return cl.Update(ctx, obj, opts...)
 		},
 	})
 	desc := "new description"
-	body := UpdateRobotRequest{Description: &desc}
-	w := doRobotsRequest(t, h, http.MethodPatch, RobotsPath+"/ci-bot", body, createAdminContext())
+	body := UpdateMCPClientRequest{Description: &desc}
+	w := doMCPClientsRequest(t, h, http.MethodPatch, MCPClientsPath+"/ci-bot", body, createAdminContext())
 	if w.Code != http.StatusConflict {
 		t.Fatalf("status %d, want 409. Body: %s", w.Code, w.Body.String())
 	}
@@ -464,23 +464,23 @@ func TestUpdateRobot_ConflictReturns409(t *testing.T) {
 	}
 }
 
-// TestIssueRobotToken_InternalErrorMapsTo500 verifies that an unexpected
+// TestIssueMCPClientToken_InternalErrorMapsTo500 verifies that an unexpected
 // token service failure (here: persistent status conflicts) maps to a generic
 // 500 without leaking internals.
-func TestIssueRobotToken_InternalErrorMapsTo500(t *testing.T) {
-	h, _ := newRobotsTestHandler(t, robotFixture("ci-bot", false))
+func TestIssueMCPClientToken_InternalErrorMapsTo500(t *testing.T) {
+	h, _ := newMCPClientsTestHandler(t, mcpClientFixture("ci-bot", false))
 	h.client = interceptor.NewClient(h.client.(client.WithWatch), interceptor.Funcs{
 		SubResourceUpdate: func(ctx context.Context, cl client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
-			if _, ok := obj.(*krknv1alpha1.KrknRobot); ok && subResourceName == "status" {
-				return apierrors.NewConflict(schema.GroupResource{Group: "krkn.krkn-chaos.dev", Resource: "krknrobots"}, "ci-bot", errors.New("stale resourceVersion"))
+			if _, ok := obj.(*krknv1alpha1.KrknMCPClient); ok && subResourceName == "status" {
+				return apierrors.NewConflict(schema.GroupResource{Group: "krkn.krkn-chaos.dev", Resource: "krknmcpclients"}, "ci-bot", errors.New("stale resourceVersion"))
 			}
 			return cl.Status().Update(ctx, obj, opts...)
 		},
 	})
 	// The token service captured the raw client at construction; point it at
 	// the intercepted one.
-	h.robotTokens.client = h.client
-	w := doRobotsRequest(t, h, http.MethodPost, RobotsPath+"/ci-bot/token", nil, createAdminContext())
+	h.mcpClientTokens.client = h.client
+	w := doMCPClientsRequest(t, h, http.MethodPost, MCPClientsPath+"/ci-bot/token", nil, createAdminContext())
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status %d, want 500. Body: %s", w.Code, w.Body.String())
 	}
@@ -489,7 +489,7 @@ func TestIssueRobotToken_InternalErrorMapsTo500(t *testing.T) {
 	}
 }
 
-func TestRobotsRoute_RequiresJWT(t *testing.T) {
+func TestMCPClientsRoute_RequiresJWT(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = krknv1alpha1.AddToScheme(scheme)
 	_ = corev1.AddToScheme(scheme)
@@ -501,7 +501,7 @@ func TestRobotsRoute_RequiresJWT(t *testing.T) {
 	}
 	srv := NewServer(0, c, fake.NewSimpleClientset(), "default", "localhost:50051", secretManager, KrknAIServiceConfig{})
 
-	req := httptest.NewRequest(http.MethodGet, RobotsPath, nil)
+	req := httptest.NewRequest(http.MethodGet, MCPClientsPath, nil)
 	w := httptest.NewRecorder()
 	srv.HTTPHandler().ServeHTTP(w, req)
 	if w.Code != http.StatusUnauthorized {

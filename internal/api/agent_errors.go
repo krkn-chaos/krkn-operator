@@ -51,7 +51,7 @@ type AgentErrorCode string
 const (
 	// CodeInvalidArgument maps to 400: malformed or invalid input.
 	CodeInvalidArgument AgentErrorCode = "invalid_argument"
-	// CodeUnauthenticated maps to 401: missing/invalid/expired/revoked robot token.
+	// CodeUnauthenticated maps to 401: missing/invalid/expired/revoked mcpClient token.
 	CodeUnauthenticated AgentErrorCode = "unauthenticated"
 	// CodeForbidden maps to 403: authenticated but permission denied.
 	CodeForbidden AgentErrorCode = "forbidden"

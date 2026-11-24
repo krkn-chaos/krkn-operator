@@ -68,7 +68,7 @@ func TestAgentCatalogAuth(t *testing.T) {
 }
 
 // TestAgentCatalogListScenarios covers scenario list through the full facade stack:
-// the in-process robot dispatch reaches the scenario catalog and the
+// the in-process mcpClient dispatch reaches the scenario catalog and the
 // summaries carry name/signature status/last-modified only.
 func TestAgentCatalogListScenarios(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t)
@@ -96,7 +96,7 @@ func TestAgentCatalogListScenarios(t *testing.T) {
 }
 
 // TestAgentCatalogAvailableResources covers available-resources: registries, cloud
-// credentials and files the robot may use, with no secret values or file
+// credentials and files the mcpClient may use, with no secret values or file
 // bodies.
 func TestAgentCatalogAvailableResources(t *testing.T) {
 	dockerCfg := `{"auths":{"https://reg.example.invalid":{"auth":"dXNlcjpwYXNzd29yZA=="}}}`

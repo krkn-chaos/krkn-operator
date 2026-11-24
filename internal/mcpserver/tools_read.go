@@ -34,7 +34,7 @@ func registerWhoAmI(srv *mcp.Server, backend Backend) {
 	falsePtr := false
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "krkn_whoami",
-		Description: "Show this robot's identity, groups, cluster permissions and token expiry.",
+		Description: "Show this mcpClient's identity, groups, cluster permissions and token expiry.",
 		Annotations: &mcp.ToolAnnotations{
 			ReadOnlyHint:  true,
 			OpenWorldHint: &falsePtr,
@@ -59,7 +59,7 @@ func registerScenarioRunReadTools(srv *mcp.Server, backend Backend) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "krkn_list_clusters",
-		Description: "Discover target clusters: reuses a recent robot-owned target request or creates a new one, then lists the clusters this robot has at least one action on.",
+		Description: "Discover target clusters: reuses a recent mcpClient-owned target request or creates a new one, then lists the clusters this mcpClient has at least one action on.",
 		Annotations: &mcp.ToolAnnotations{
 			ReadOnlyHint:    false,
 			DestructiveHint: &falsePtr,
@@ -71,7 +71,7 @@ func registerScenarioRunReadTools(srv *mcp.Server, backend Backend) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "krkn_list_scenario_runs",
-		Description: "List scenario runs visible to this robot (view permission on at least one target cluster), newest first.",
+		Description: "List scenario runs visible to this mcpClient (view permission on at least one target cluster), newest first.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &falsePtr},
 	}, withAudit("krkn_list_scenario_runs", func(in ListScenarioRunsInput) []any {
 		return []any{"phase", in.Phase, "graphRunName", in.GraphRunName, "limit", in.Limit, "offset", in.Offset}
@@ -87,7 +87,7 @@ func registerScenarioRunReadTools(srv *mcp.Server, backend Backend) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "krkn_get_job_logs",
-		Description: "Get the last log lines of a scenario job on a cluster this robot can view. Logs may contain sensitive output.",
+		Description: "Get the last log lines of a scenario job on a cluster this mcpClient can view. Logs may contain sensitive output.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &falsePtr},
 	}, withAudit("krkn_get_job_logs", func(in JobLogsInput) []any {
 		return []any{"scenarioRun", in.ScenarioRunName, "jobId", in.JobID}
@@ -127,7 +127,7 @@ func registerScenarioRunReadTools(srv *mcp.Server, backend Backend) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "krkn_list_available_resources",
-		Description: "List saved registries, cloud credentials and files this robot may reference in runs.",
+		Description: "List saved registries, cloud credentials and files this mcpClient may reference in runs.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &falsePtr},
 	}, withAudit("krkn_list_available_resources", func(struct{}) []any { return nil },
 		toolHandler(backend.ListAvailableResources)))
@@ -158,7 +158,7 @@ func registerGraphReadTools(srv *mcp.Server, backend Backend) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "krkn_list_graph_runs",
-		Description: "List graph runs visible to this robot (view permission on at least one resolvable target cluster), newest first.",
+		Description: "List graph runs visible to this mcpClient (view permission on at least one resolvable target cluster), newest first.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &falsePtr},
 	}, withAudit("krkn_list_graph_runs", func(in ListGraphRunsInput) []any {
 		return []any{"phase", in.Phase, "limit", in.Limit, "offset", in.Offset}
@@ -174,14 +174,14 @@ func registerGraphReadTools(srv *mcp.Server, backend Backend) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "krkn_list_workflows",
-		Description: "List saved workflow templates accessible to this robot.",
+		Description: "List saved workflow templates accessible to this mcpClient.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &falsePtr},
 	}, withAudit("krkn_list_workflows", func(struct{}) []any { return nil },
 		toolHandler(backend.ListWorkflows)))
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "krkn_get_workflow",
-		Description: "Get a saved workflow's redacted node definitions. Robots can read and execute workflows, not create, edit or delete them.",
+		Description: "Get a saved workflow's redacted node definitions. MCPClients can read and execute workflows, not create, edit or delete them.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &falsePtr},
 	}, withAudit("krkn_get_workflow", func(in WorkflowRefInput) []any {
 		return []any{"workflowId", in.WorkflowID}

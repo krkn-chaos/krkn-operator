@@ -102,10 +102,10 @@ func GetUserGroups(ctx context.Context, k8sClient client.Client, userID, namespa
 		return matched, nil
 	}
 
-	// Robot principals resolve through their KrknRobot CR instead of a
-	// KrknUser, so every permission check applies to robots unchanged.
-	if robotName, ok := auth.ParseRobotPrincipalID(userID); ok {
-		return getRobotGroups(ctx, k8sClient, robotName, namespace, logger)
+	// MCPClient principals resolve through their KrknMCPClient CR instead of a
+	// KrknUser, so every permission check applies to mcpClients unchanged.
+	if mcpClientName, ok := auth.ParseMCPClientPrincipalID(userID); ok {
+		return getMCPClientGroups(ctx, k8sClient, mcpClientName, namespace, logger)
 	}
 
 	// Fetch KrknUser by email
@@ -131,33 +131,33 @@ func GetUserGroups(ctx context.Context, k8sClient client.Client, userID, namespa
 	return groups, nil
 }
 
-// getRobotGroups resolves a robot principal's groups from its KrknRobot CR.
-// A missing robot CR is an error; a disabled robot has no groups.
-func getRobotGroups(
+// getMCPClientGroups resolves a mcpClient principal's groups from its KrknMCPClient CR.
+// A missing mcpClient CR is an error; a disabled mcpClient has no groups.
+func getMCPClientGroups(
 	ctx context.Context,
 	k8sClient client.Client,
-	robotName, namespace string,
+	mcpClientName, namespace string,
 	logger logr.Logger,
 ) ([]krknv1alpha1.KrknUserGroup, error) {
-	robot := &krknv1alpha1.KrknRobot{}
-	if err := k8sClient.Get(ctx, client.ObjectKey{Name: robotName, Namespace: namespace}, robot); err != nil {
-		return nil, fmt.Errorf("failed to get robot %s: %w", robotName, err)
+	mcpClient := &krknv1alpha1.KrknMCPClient{}
+	if err := k8sClient.Get(ctx, client.ObjectKey{Name: mcpClientName, Namespace: namespace}, mcpClient); err != nil {
+		return nil, fmt.Errorf("failed to get mcpClient %s: %w", mcpClientName, err)
 	}
 
-	if robot.Spec.Disabled {
-		logger.V(1).Info("Robot is disabled", "robot", robotName)
+	if mcpClient.Spec.Disabled {
+		logger.V(1).Info("MCPClient is disabled", "mcpClient", mcpClientName)
 		return []krknv1alpha1.KrknUserGroup{}, nil
 	}
 
-	groupNames := ExtractGroupNamesFromLabels(robot.Labels)
+	groupNames := ExtractGroupNamesFromLabels(mcpClient.Labels)
 	if len(groupNames) == 0 {
-		logger.V(1).Info("Robot has no group memberships", "robot", robotName)
+		logger.V(1).Info("MCPClient has no group memberships", "mcpClient", mcpClientName)
 		return []krknv1alpha1.KrknUserGroup{}, nil
 	}
 
 	groups := fetchGroupsByName(ctx, k8sClient, groupNames, namespace, logger)
 
-	logger.V(1).Info("Fetched robot groups", "robot", robotName, "groupCount", len(groups))
+	logger.V(1).Info("Fetched mcpClient groups", "mcpClient", mcpClientName, "groupCount", len(groups))
 	return groups, nil
 }
 
@@ -317,8 +317,8 @@ func CountGroupMembers(ctx context.Context, k8sClient client.Client, groupName, 
 //
 // Example: "user@example.com" -> "krknuser-user-example-com"
 func SanitizeUserIDForResourceName(email string) (string, error) {
-	if _, ok := auth.ParseRobotPrincipalID(email); ok {
-		return "", fmt.Errorf("robot principals have no KrknUser resource")
+	if _, ok := auth.ParseMCPClientPrincipalID(email); ok {
+		return "", fmt.Errorf("mcpClient principals have no KrknUser resource")
 	}
 	label, err := SanitizeUserIDForLabel(email)
 	if err != nil {
@@ -343,10 +343,10 @@ func SanitizeUserIDForResourceName(email string) (string, error) {
 //
 // Example: "user@example.com" -> "user-example-com"
 func SanitizeUserIDForLabel(email string) (string, error) {
-	// Robot principals map to "robot.<name>". Sanitized emails never
+	// MCPClient principals map to "mcpClient.<name>". Sanitized emails never
 	// contain ".", so this form never collides with a human user's label.
-	if robotName, ok := auth.ParseRobotPrincipalID(email); ok {
-		label := "robot." + robotName
+	if mcpClientName, ok := auth.ParseMCPClientPrincipalID(email); ok {
+		label := "mcpclient." + mcpClientName
 		if len(label) > maxLabelValueLength || !labelValueRegexp.MatchString(label) {
 			return "", fmt.Errorf("user ID %q does not produce a valid Kubernetes label value", email)
 		}

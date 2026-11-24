@@ -163,14 +163,14 @@ func (tg *TokenGenerator) ValidateToken(tokenString string) (*Claims, error) {
 		return nil, fmt.Errorf("invalid token")
 	}
 
-	// Robot accounts authenticate only via the MCP endpoint with opaque
-	// bearer tokens. Any JWT carrying robot credentials is rejected here,
+	// MCPClient accounts authenticate only via the MCP endpoint with opaque
+	// bearer tokens. Any JWT carrying mcpClient credentials is rejected here,
 	// covering the REST middleware and both WebSocket validators.
-	if claims.Role == string(RoleRobot) {
-		return nil, fmt.Errorf("robot credentials are not accepted on this endpoint")
+	if claims.Role == string(RoleMCPClient) {
+		return nil, fmt.Errorf("mcpClient credentials are not accepted on this endpoint")
 	}
-	if _, ok := ParseRobotPrincipalID(claims.UserID); ok {
-		return nil, fmt.Errorf("robot credentials are not accepted on this endpoint")
+	if _, ok := ParseMCPClientPrincipalID(claims.UserID); ok {
+		return nil, fmt.Errorf("mcpClient credentials are not accepted on this endpoint")
 	}
 
 	return claims, nil

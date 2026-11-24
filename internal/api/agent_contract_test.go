@@ -60,7 +60,7 @@ func TestAgentContractDTORoundTrip(t *testing.T) {
 		// whoami.
 		{"AgentWhoAmIRequest", AgentWhoAmIRequest{}},
 		{"AgentWhoAmIResponse", AgentWhoAmIResponse{
-			RobotName: "fixture-robot", Groups: []string{"g1", "g2"},
+			MCPClientName: "fixture-mcpClient", Groups: []string{"g1", "g2"},
 			TokenExpiresAt: agentContractFixtureTime,
 			Permissions: []AgentClusterPermissionOutput{
 				{ClusterAPIURL: "https://api.example.invalid", Actions: []string{"cancel", "run", "view"}},
@@ -70,7 +70,7 @@ func TestAgentContractDTORoundTrip(t *testing.T) {
 		{"AgentListScenarioRunsRequest", AgentListScenarioRunsRequest{Phase: "Running", GraphRunName: "graph", OwnedByMe: true, Limit: 50, Offset: 10}},
 		{"AgentListScenarioRunsResponse", AgentListScenarioRunsResponse{
 			Runs: []AgentScenarioRunOutput{{
-				Name: "run", ScenarioName: "scenario", Phase: "Running", OwnerID: "robot:r",
+				Name: "run", ScenarioName: "scenario", Phase: "Running", OwnerID: "mcpclient:r",
 				CreatedAt: agentContractFixtureTime, PartialView: true, VisibleJobs: 2,
 				TargetClusters: map[string][]string{"provider": {"cluster-a", "cluster-b"}},
 			}},
@@ -79,7 +79,7 @@ func TestAgentContractDTORoundTrip(t *testing.T) {
 		// get scenario run (full projection with jobs, scores, maps).
 		{"AgentGetScenarioRunRequest", AgentGetScenarioRunRequest{ScenarioRunName: "run"}},
 		{"AgentGetScenarioRunResponse", AgentGetScenarioRunResponse{
-			Name: "run", ScenarioName: "scenario", Phase: "Completed", OwnerID: "robot:r",
+			Name: "run", ScenarioName: "scenario", Phase: "Completed", OwnerID: "mcpclient:r",
 			CreatedAt: agentContractFixtureTime, VisibleJobs: 1, Jobs: []AgentJobOutput{{
 				JobID: "job", ProviderName: "provider", ClusterName: "cluster", Phase: "Succeeded",
 				PodName: "pod", StartTime: ptr(agentContractFixtureTime), RetryCount: 1, MaxRetries: 3,
@@ -130,7 +130,7 @@ func TestAgentContractDTORoundTrip(t *testing.T) {
 		{"AgentListGraphRunsRequest", AgentListGraphRunsRequest{Phase: "Running", OwnedByMe: true, Limit: 20, Offset: 40}},
 		{"AgentListGraphRunsResponse", AgentListGraphRunsResponse{
 			GraphRuns: []AgentGraphRunOutput{{
-				Name: "graph", Phase: "Running", OwnerID: "robot:r", TargetRequestID: "target",
+				Name: "graph", Phase: "Running", OwnerID: "mcpclient:r", TargetRequestID: "target",
 				CreatedAt: agentContractFixtureTime, PartialView: false,
 				TargetClusters: map[string][]string{"provider": {"cluster"}},
 				Summary:        AgentGraphSummaryOutput{TotalNodes: 2, CompletedNodes: 1},
@@ -140,7 +140,7 @@ func TestAgentContractDTORoundTrip(t *testing.T) {
 		// graph run full projection.
 		{"AgentGetGraphRunRequest", AgentGetGraphRunRequest{GraphRunName: "graph"}},
 		{"AgentGetGraphRunResponse", AgentGetGraphRunResponse{
-			Name: "graph", Phase: "Completed", OwnerID: "robot:r", TargetRequestID: "target",
+			Name: "graph", Phase: "Completed", OwnerID: "mcpclient:r", TargetRequestID: "target",
 			CreatedAt: agentContractFixtureTime, StartTime: ptr(agentContractFixtureTime),
 			TargetClusters: map[string][]string{"provider": {"cluster"}},
 			Summary:        AgentGraphSummaryOutput{TotalNodes: 1, CompletedNodes: 1},
@@ -257,11 +257,11 @@ func TestAgentContractPointerNulls(t *testing.T) {
 // behavior: unknown fields are tolerated (silently ignored) on decode.
 func TestAgentContractUnknownFields(t *testing.T) {
 	var req AgentGetScenarioRunRequest
-	err := json.Unmarshal([]byte(`{"scenarioRunName":"run","robotBinding":"b","approvalReference":"a","totallyUnknown":1}`), &req)
+	err := json.Unmarshal([]byte(`{"scenarioRunName":"run","mcpClientBinding":"b","approvalReference":"a","totallyUnknown":1}`), &req)
 	require.NoError(t, err, "encoding/json tolerates unknown fields by default")
 	assert.Equal(t, "run", req.ScenarioRunName)
 	assert.Equal(t, AgentGetScenarioRunRequest{ScenarioRunName: "run"}, req,
-		"unknown fields (incl. robotBinding/approvalReference, which must not exist as facade fields) are dropped")
+		"unknown fields (incl. mcpClientBinding/approvalReference, which must not exist as facade fields) are dropped")
 }
 
 // TestAgentContractEmptyRequestsSerializeAsEmptyObject verifies the
@@ -367,11 +367,11 @@ func TestAgentHiddenNotFoundIsIndistinguishable(t *testing.T) {
 	assert.NotContains(t, string(hiddenJSON), "hidden", "no hidden-vs-missing signal in the body")
 }
 
-// TestAgentErrorMessagesDoNotLeak verifies safe-message rules: no robot token
+// TestAgentErrorMessagesDoNotLeak verifies safe-message rules: no mcpClient token
 // material, no hidden resource names, no internal details in any envelope
 // produced by the helpers.
 func TestAgentErrorMessagesDoNotLeak(t *testing.T) {
-	secretToken := "krkn-robot-token-SECRETVALUE"
+	secretToken := "krkn-mcp-client-token-SECRETVALUE"
 	hiddenName := "hidden-cluster-name-XYZ"
 
 	envelopes := []AgentErrorEnvelope{

@@ -111,7 +111,7 @@ func TestAgentScenarioReadsGet(t *testing.T) {
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &run))
 		assert.Equal(t, "r1", run.Name)
 		assert.Equal(t, "scenario-x", run.ScenarioName)
-		assert.Equal(t, "robot:ci-bot", run.OwnerID)
+		assert.Equal(t, "mcpclient:ci-bot", run.OwnerID)
 		assert.True(t, run.PartialView)
 		assert.Equal(t, 1, run.VisibleJobs)
 		require.Len(t, run.Jobs, 1, "only the job on the visible cluster is included")

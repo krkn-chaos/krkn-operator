@@ -282,11 +282,11 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(IdentityBlocksPath+"/", authMw.RequireAuth(http.HandlerFunc(handler.IdentityBlocks)))
 	mux.Handle(GroupsPath+"/", authMw.RequireAuth(http.HandlerFunc(handler.GroupsRouter)))
 
-	// Robot account management endpoints - admin only
-	mux.Handle(RobotsPath, authMw.RequireAuth(http.HandlerFunc(handler.RobotsRouter)))
-	mux.Handle(RobotsPath+"/", authMw.RequireAuth(http.HandlerFunc(handler.RobotsRouter)))
+	// MCPClient account management endpoints - admin only
+	mux.Handle(MCPClientsPath, authMw.RequireAuth(http.HandlerFunc(handler.MCPClientsRouter)))
+	mux.Handle(MCPClientsPath+"/", authMw.RequireAuth(http.HandlerFunc(handler.MCPClientsRouter)))
 
-	// Typed agent facade endpoints - robot bearer tokens only,
+	// Typed agent facade endpoints - mcpClient bearer tokens only,
 	// authenticated per-request inside the handlers; independent of the
 	// MCP endpoint toggle above.
 	mux.Handle(AgentWhoAmIPath, http.HandlerFunc(handler.AgentWhoAmI))
@@ -319,7 +319,7 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(AgentWorkflowsListPath, http.HandlerFunc(handler.AgentListWorkflows))
 	mux.Handle(AgentWorkflowGetPath, http.HandlerFunc(handler.AgentGetWorkflow))
 
-	// MCP endpoint - opt-in, robot bearer tokens only
+	// MCP endpoint - opt-in, mcpClient bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {
 		mux.Handle(MCPPath, handler.newMCPHTTPHandler())
 		log.Log.WithName("mcp").Info("MCP endpoint enabled", "path", MCPPath)

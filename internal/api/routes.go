@@ -79,7 +79,7 @@ const (
 	GroupsPath            = APIBasePath + "/groups"
 	IdentityProvidersPath = APIBasePath + "/identity-providers"
 	IdentityBlocksPath    = APIBasePath + "/identity-blocks"
-	RobotsPath            = APIBasePath + "/robots"
+	MCPClientsPath        = APIBasePath + "/mcp-clients"
 
 	// MCPPath is the Streamable HTTP MCP endpoint. It lives outside /api/v1
 	// because it is not a versioned REST resource, but under /api/ so the
@@ -89,15 +89,15 @@ const (
 	MCPEnabledEnv = "KRKN_MCP_ENABLED"
 )
 
-// Typed agent facade endpoints (robot opaque Bearer tokens only,
+// Typed agent facade endpoints (mcpClient opaque Bearer tokens only,
 // authenticated per-request via Handler.AuthenticateAgent)
 const (
-	// AgentBasePath is the base path for the typed robot agent facade.
+	// AgentBasePath is the base path for the typed mcpClient agent facade.
 	AgentBasePath = APIBasePath + "/agent"
 	// AgentWhoAmIPath serves krkn_whoami.
 	AgentWhoAmIPath = AgentBasePath + "/whoami"
 	// AgentClustersDiscoverPath serves krkn_list_clusters. MUTATING
-	// discovery (may create/reuse a robot-owned KrknTargetRequest); never
+	// discovery (may create/reuse a mcpClient-owned KrknTargetRequest); never
 	// advertised as read-only.
 	AgentClustersDiscoverPath = AgentBasePath + "/clusters/discover"
 	// AgentScenarioRunStartPath serves krkn_run_scenario.

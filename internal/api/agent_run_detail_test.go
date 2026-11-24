@@ -157,10 +157,10 @@ func TestAgentRunDetailConfig(t *testing.T) {
 		assert.NotContains(t, w.Body.String(), "hunter2")
 	})
 
-	t.Run("view-only robot gets a generic forbidden", func(t *testing.T) {
+	t.Run("view-only mcpClient gets a generic forbidden", func(t *testing.T) {
 		all := append(append([]runtime.Object{}, objs...), viewOnlyFixtures()...)
 		h, _, _ := newMCPRunsTestHandler(t, all...)
-		issued, err := h.robotTokens.Issue(t.Context(), "view-bot")
+		issued, err := h.mcpClientTokens.Issue(t.Context(), "view-bot")
 		require.NoError(t, err)
 
 		w := httptest.NewRecorder()

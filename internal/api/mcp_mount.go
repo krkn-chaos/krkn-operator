@@ -25,18 +25,18 @@ import (
 )
 
 // newMCPHTTPHandler builds the MCP endpoint handler for this operator
-// instance, wiring the robot token verifier to the backend.
+// instance, wiring the mcpClient token verifier to the backend.
 func (h *Handler) newMCPHTTPHandler() http.Handler {
 	backend := &mcpBackend{h: h}
-	verify := func(ctx context.Context, token string) (mcpserver.RobotIdentity, error) {
-		identity, err := h.robotTokens.Verify(ctx, token)
+	verify := func(ctx context.Context, token string) (mcpserver.MCPClientIdentity, error) {
+		identity, err := h.mcpClientTokens.Verify(ctx, token)
 		if err != nil {
-			if err == errRobotTokenInvalid {
-				return mcpserver.RobotIdentity{}, mcpserver.ErrInvalidCredentials
+			if err == errMCPClientTokenInvalid {
+				return mcpserver.MCPClientIdentity{}, mcpserver.ErrInvalidCredentials
 			}
-			return mcpserver.RobotIdentity{}, err
+			return mcpserver.MCPClientIdentity{}, err
 		}
-		return mcpserver.RobotIdentity{Name: identity.Name, ExpiresAt: identity.ExpiresAt}, nil
+		return mcpserver.MCPClientIdentity{Name: identity.Name, ExpiresAt: identity.ExpiresAt}, nil
 	}
 	return mcpserver.NewHandler(backend, verify, h.mcpServerVersion())
 }
@@ -53,7 +53,7 @@ func (h *Handler) mcpServerVersion() string {
 	return "dev"
 }
 
-// mcpPrincipal wraps a robot name in an mcpserver Principal.
-func mcpPrincipal(robotName string) mcpserver.Principal {
-	return mcpserver.Principal{RobotName: robotName}
+// mcpPrincipal wraps a mcpClient name in an mcpserver Principal.
+func mcpPrincipal(mcpClientName string) mcpserver.Principal {
+	return mcpserver.Principal{MCPClientName: mcpClientName}
 }

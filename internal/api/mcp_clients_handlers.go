@@ -38,24 +38,24 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/groupauth"
 )
 
-// robotTokenPathSegment is the sub-resource segment of the robot token route.
-const robotTokenPathSegment = "token"
+// mcpClientTokenPathSegment is the sub-resource segment of the mcpClient token route.
+const mcpClientTokenPathSegment = "token"
 
-// maxRobotDescriptionLength mirrors the KrknRobotSpec.Description CRD
+// maxMCPClientDescriptionLength mirrors the KrknMCPClientSpec.Description CRD
 // validation (MaxLength=256). The CRD limit counts characters, not bytes, so
 // the handlers must measure with utf8.RuneCountInString to stay consistent.
-const maxRobotDescriptionLength = 256
+const maxMCPClientDescriptionLength = 256
 
 // errGroupLookup marks a group lookup failure that is not simply a missing
 // group (API failure, RBAC denial); it maps to a 500 rather than a 400.
 var errGroupLookup = errors.New("failed to look up group")
 
-// +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krknrobots,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krknrobots/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krknmcpclients,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krknmcpclients/status,verbs=get;update;patch
 
-// RobotsRouter routes /api/v1/robots admin endpoints. Every method requires
+// MCPClientsRouter routes /api/v1/mcp-clients admin endpoints. Every method requires
 // admin privileges; non-admin callers receive 403 before any decode.
-func (h *Handler) RobotsRouter(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) MCPClientsRouter(w http.ResponseWriter, r *http.Request) {
 	if !auth.IsAdmin(r.Context()) {
 		writeJSONError(w, http.StatusForbidden, ErrorResponse{
 			Error:   "forbidden",
@@ -66,45 +66,45 @@ func (h *Handler) RobotsRouter(w http.ResponseWriter, r *http.Request) {
 
 	path := strings.TrimSuffix(r.URL.Path, "/")
 	switch {
-	case path == RobotsPath:
-		h.robotsRoot(w, r)
-	case strings.HasPrefix(path, RobotsPath+"/"):
-		h.robotsItem(w, r, strings.TrimPrefix(path, RobotsPath+"/"))
+	case path == MCPClientsPath:
+		h.mcpClientsRoot(w, r)
+	case strings.HasPrefix(path, MCPClientsPath+"/"):
+		h.mcpClientsItem(w, r, strings.TrimPrefix(path, MCPClientsPath+"/"))
 	default:
 		writeJSONError(w, http.StatusNotFound, ErrorResponse{Error: "not_found", Message: "Not found"})
 	}
 }
 
-// robotsRoot handles GET/POST on /api/v1/robots.
-func (h *Handler) robotsRoot(w http.ResponseWriter, r *http.Request) {
+// mcpClientsRoot handles GET/POST on /api/v1/mcp-clients.
+func (h *Handler) mcpClientsRoot(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		h.ListRobots(w, r)
+		h.ListMCPClients(w, r)
 	case http.MethodPost:
-		h.CreateRobot(w, r)
+		h.CreateMCPClient(w, r)
 	default:
 		writeJSONError(w, http.StatusMethodNotAllowed, ErrorResponse{
 			Error:   "method_not_allowed",
-			Message: "Only GET and POST are allowed on " + RobotsPath,
+			Message: "Only GET and POST are allowed on " + MCPClientsPath,
 		})
 	}
 }
 
-// robotsItem routes /api/v1/robots/{name}[/token].
-func (h *Handler) robotsItem(w http.ResponseWriter, r *http.Request, rest string) {
+// mcpClientsItem routes /api/v1/mcp-clients/{name}[/token].
+func (h *Handler) mcpClientsItem(w http.ResponseWriter, r *http.Request, rest string) {
 	segments := strings.Split(rest, "/")
 	name := segments[0]
 
-	if len(segments) == 2 && segments[1] == robotTokenPathSegment {
+	if len(segments) == 2 && segments[1] == mcpClientTokenPathSegment {
 		switch r.Method {
 		case http.MethodPost:
-			h.IssueRobotToken(w, r, name)
+			h.IssueMCPClientToken(w, r, name)
 		case http.MethodDelete:
-			h.RevokeRobotToken(w, r, name)
+			h.RevokeMCPClientToken(w, r, name)
 		default:
 			writeJSONError(w, http.StatusMethodNotAllowed, ErrorResponse{
 				Error:   "method_not_allowed",
-				Message: "Only POST and DELETE are allowed on robot token endpoints",
+				Message: "Only POST and DELETE are allowed on mcpClient token endpoints",
 			})
 		}
 		return
@@ -117,77 +117,77 @@ func (h *Handler) robotsItem(w http.ResponseWriter, r *http.Request, rest string
 
 	switch r.Method {
 	case http.MethodGet:
-		h.GetRobot(w, r, name)
+		h.GetMCPClient(w, r, name)
 	case http.MethodPatch:
-		h.UpdateRobot(w, r, name)
+		h.UpdateMCPClient(w, r, name)
 	case http.MethodDelete:
-		h.DeleteRobot(w, r, name)
+		h.DeleteMCPClient(w, r, name)
 	default:
 		writeJSONError(w, http.StatusMethodNotAllowed, ErrorResponse{
 			Error:   "method_not_allowed",
-			Message: "Only GET, PATCH and DELETE are allowed on robot resources",
+			Message: "Only GET, PATCH and DELETE are allowed on mcpClient resources",
 		})
 	}
 }
 
-// ListRobots handles GET /api/v1/robots
+// ListMCPClients handles GET /api/v1/mcp-clients
 //
-// @Summary List robot accounts
-// @Description List all robot accounts (admin only)
-// @Tags robots
+// @Summary List mcpClient accounts
+// @Description List all mcpClient accounts (admin only)
+// @Tags mcpClients
 // @Produce json
-// @Success 200 {object} RobotListResponse "List of robots"
+// @Success 200 {object} MCPClientListResponse "List of mcpClients"
 // @Failure 500 {object} ErrorResponse "Internal server error"
 // @Security BearerAuth
-// @Router /robots [get]
-func (h *Handler) ListRobots(w http.ResponseWriter, r *http.Request) {
+// @Router /mcp-clients [get]
+func (h *Handler) ListMCPClients(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	logger := log.FromContext(ctx).WithName("list-robots")
+	logger := log.FromContext(ctx).WithName("list-mcpClients")
 
-	list := &krknv1alpha1.KrknRobotList{}
+	list := &krknv1alpha1.KrknMCPClientList{}
 	if err := h.client.List(ctx, list, client.InNamespace(h.namespace)); err != nil {
-		logger.Error(err, "Failed to list robots")
-		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to list robots"})
+		logger.Error(err, "Failed to list mcpClients")
+		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to list mcpClients"})
 		return
 	}
 
 	sort.Slice(list.Items, func(i, j int) bool { return list.Items[i].Name < list.Items[j].Name })
-	robots := make([]RobotResponse, 0, len(list.Items))
+	mcpClients := make([]MCPClientResponse, 0, len(list.Items))
 	for i := range list.Items {
-		robots = append(robots, robotToResponse(&list.Items[i]))
+		mcpClients = append(mcpClients, mcpClientToResponse(&list.Items[i]))
 	}
-	writeJSON(w, http.StatusOK, RobotListResponse{
-		Robots:     robots,
-		Total:      len(robots),
+	writeJSON(w, http.StatusOK, MCPClientListResponse{
+		MCPClients: mcpClients,
+		Total:      len(mcpClients),
 		MCPEnabled: os.Getenv(MCPEnabledEnv) == "true",
 	})
 }
 
-// CreateRobot handles POST /api/v1/robots
+// CreateMCPClient handles POST /api/v1/mcp-clients
 //
-// @Summary Create a robot account
-// @Description Create a robot account with optional group memberships (admin only)
-// @Tags robots
+// @Summary Create a mcpClient account
+// @Description Create a mcpClient account with optional group memberships (admin only)
+// @Tags mcpClients
 // @Accept json
 // @Produce json
-// @Success 201 {object} RobotResponse "Created robot"
+// @Success 201 {object} MCPClientResponse "Created mcpClient"
 // @Failure 400 {object} ErrorResponse "Invalid request"
-// @Failure 409 {object} ErrorResponse "Robot already exists"
+// @Failure 409 {object} ErrorResponse "MCPClient already exists"
 // @Security BearerAuth
-// @Router /robots [post]
-func (h *Handler) CreateRobot(w http.ResponseWriter, r *http.Request) {
+// @Router /mcp-clients [post]
+func (h *Handler) CreateMCPClient(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	var req CreateRobotRequest
-	if err := decodeRobotsBody(w, r, &req); err != nil {
+	var req CreateMCPClientRequest
+	if err := decodeMCPClientsBody(w, r, &req); err != nil {
 		return
 	}
-	if !auth.IsValidRobotName(req.Name) {
-		writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: "Invalid robot name"})
+	if !auth.IsValidMCPClientName(req.Name) {
+		writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: "Invalid mcpClient name"})
 		return
 	}
-	if robotDescriptionTooLong(req.Description) {
-		writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: fmt.Sprintf("Description exceeds %d characters", maxRobotDescriptionLength)})
+	if mcpClientDescriptionTooLong(req.Description) {
+		writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: fmt.Sprintf("Description exceeds %d characters", maxMCPClientDescriptionLength)})
 		return
 	}
 
@@ -196,78 +196,78 @@ func (h *Handler) CreateRobot(w http.ResponseWriter, r *http.Request) {
 		writeGroupLabelsError(w, err)
 		return
 	}
-	labels[krknv1alpha1.RobotAccountLabel] = "true"
+	labels[krknv1alpha1.MCPClientAccountLabel] = "true"
 
-	robot := &krknv1alpha1.KrknRobot{
+	mcpClient := &krknv1alpha1.KrknMCPClient{
 		ObjectMeta: metav1.ObjectMeta{Name: req.Name, Namespace: h.namespace, Labels: labels},
-		Spec:       krknv1alpha1.KrknRobotSpec{Description: req.Description},
+		Spec:       krknv1alpha1.KrknMCPClientSpec{Description: req.Description},
 	}
-	if err := h.client.Create(ctx, robot); err != nil {
+	if err := h.client.Create(ctx, mcpClient); err != nil {
 		if apierrors.IsAlreadyExists(err) {
-			writeJSONError(w, http.StatusConflict, ErrorResponse{Error: "conflict", Message: "Robot already exists"})
+			writeJSONError(w, http.StatusConflict, ErrorResponse{Error: "conflict", Message: "MCPClient already exists"})
 			return
 		}
-		log.FromContext(ctx).Error(err, "Failed to create robot", "robot", req.Name)
-		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to create robot"})
+		log.FromContext(ctx).Error(err, "Failed to create mcpClient", "mcpClient", req.Name)
+		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to create mcpClient"})
 		return
 	}
 
-	h.auditRobotAction(ctx, "create", req.Name)
-	writeJSON(w, http.StatusCreated, robotToResponse(robot))
+	h.auditMCPClientAction(ctx, "create", req.Name)
+	writeJSON(w, http.StatusCreated, mcpClientToResponse(mcpClient))
 }
 
-// GetRobot handles GET /api/v1/robots/{name}
+// GetMCPClient handles GET /api/v1/mcp-clients/{name}
 //
-// @Summary Get a robot account
-// @Description Get a robot account by name (admin only)
-// @Tags robots
+// @Summary Get a mcpClient account
+// @Description Get a mcpClient account by name (admin only)
+// @Tags mcpClients
 // @Produce json
-// @Success 200 {object} RobotResponse "Robot details"
-// @Failure 404 {object} ErrorResponse "Robot not found"
+// @Success 200 {object} MCPClientResponse "MCPClient details"
+// @Failure 404 {object} ErrorResponse "MCPClient not found"
 // @Security BearerAuth
-// @Router /robots/{name} [get]
-func (h *Handler) GetRobot(w http.ResponseWriter, r *http.Request, name string) {
-	robot, ok := h.getRobotOr404(w, r, name)
+// @Router /mcp-clients/{name} [get]
+func (h *Handler) GetMCPClient(w http.ResponseWriter, r *http.Request, name string) {
+	mcpClient, ok := h.getMCPClientOr404(w, r, name)
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, robotToResponse(robot))
+	writeJSON(w, http.StatusOK, mcpClientToResponse(mcpClient))
 }
 
-// UpdateRobot handles PATCH /api/v1/robots/{name}
+// UpdateMCPClient handles PATCH /api/v1/mcp-clients/{name}
 //
-// @Summary Update a robot account
+// @Summary Update a mcpClient account
 // @Description Update description, disabled flag or group memberships (admin only). Groups replaces all group labels.
-// @Tags robots
+// @Tags mcpClients
 // @Accept json
 // @Produce json
-// @Success 200 {object} RobotResponse "Updated robot"
+// @Success 200 {object} MCPClientResponse "Updated mcpClient"
 // @Failure 400 {object} ErrorResponse "Invalid request"
-// @Failure 404 {object} ErrorResponse "Robot not found"
-// @Failure 409 {object} ErrorResponse "Robot was modified concurrently"
+// @Failure 404 {object} ErrorResponse "MCPClient not found"
+// @Failure 409 {object} ErrorResponse "MCPClient was modified concurrently"
 // @Security BearerAuth
-// @Router /robots/{name} [patch]
-func (h *Handler) UpdateRobot(w http.ResponseWriter, r *http.Request, name string) {
+// @Router /mcp-clients/{name} [patch]
+func (h *Handler) UpdateMCPClient(w http.ResponseWriter, r *http.Request, name string) {
 	ctx := r.Context()
 
-	var req UpdateRobotRequest
-	if err := decodeRobotsBody(w, r, &req); err != nil {
+	var req UpdateMCPClientRequest
+	if err := decodeMCPClientsBody(w, r, &req); err != nil {
 		return
 	}
 
-	robot, ok := h.getRobotOr404(w, r, name)
+	mcpClient, ok := h.getMCPClientOr404(w, r, name)
 	if !ok {
 		return
 	}
 
-	updated := robot.DeepCopy()
+	updated := mcpClient.DeepCopy()
 	labels := make(map[string]string, len(updated.Labels))
 	for k, v := range updated.Labels {
 		labels[k] = v
 	}
 	if req.Description != nil {
-		if robotDescriptionTooLong(*req.Description) {
-			writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: fmt.Sprintf("Description exceeds %d characters", maxRobotDescriptionLength)})
+		if mcpClientDescriptionTooLong(*req.Description) {
+			writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: fmt.Sprintf("Description exceeds %d characters", maxMCPClientDescriptionLength)})
 			return
 		}
 		updated.Spec.Description = *req.Description
@@ -294,74 +294,74 @@ func (h *Handler) UpdateRobot(w http.ResponseWriter, r *http.Request, name strin
 
 	if err := h.client.Update(ctx, updated); err != nil {
 		if apierrors.IsConflict(err) {
-			writeJSONError(w, http.StatusConflict, ErrorResponse{Error: "conflict", Message: "Robot was modified concurrently; fetch it again and retry"})
+			writeJSONError(w, http.StatusConflict, ErrorResponse{Error: "conflict", Message: "MCPClient was modified concurrently; fetch it again and retry"})
 			return
 		}
-		log.FromContext(ctx).Error(err, "Failed to update robot", "robot", name)
-		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to update robot"})
+		log.FromContext(ctx).Error(err, "Failed to update mcpClient", "mcpClient", name)
+		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to update mcpClient"})
 		return
 	}
 
-	h.auditRobotAction(ctx, "update", name)
-	writeJSON(w, http.StatusOK, robotToResponse(updated))
+	h.auditMCPClientAction(ctx, "update", name)
+	writeJSON(w, http.StatusOK, mcpClientToResponse(updated))
 }
 
-// DeleteRobot handles DELETE /api/v1/robots/{name}
+// DeleteMCPClient handles DELETE /api/v1/mcp-clients/{name}
 //
-// @Summary Delete a robot account
-// @Description Delete a robot account and its token secret (admin only)
-// @Tags robots
+// @Summary Delete a mcpClient account
+// @Description Delete a mcpClient account and its token secret (admin only)
+// @Tags mcpClients
 // @Success 204 "No content"
-// @Failure 404 {object} ErrorResponse "Robot not found"
+// @Failure 404 {object} ErrorResponse "MCPClient not found"
 // @Security BearerAuth
-// @Router /robots/{name} [delete]
-func (h *Handler) DeleteRobot(w http.ResponseWriter, r *http.Request, name string) {
+// @Router /mcp-clients/{name} [delete]
+func (h *Handler) DeleteMCPClient(w http.ResponseWriter, r *http.Request, name string) {
 	ctx := r.Context()
 
-	robot, ok := h.getRobotOr404(w, r, name)
+	mcpClient, ok := h.getMCPClientOr404(w, r, name)
 	if !ok {
 		return
 	}
-	if err := h.client.Delete(ctx, robot); err != nil {
-		log.FromContext(ctx).Error(err, "Failed to delete robot", "robot", name)
-		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to delete robot"})
+	if err := h.client.Delete(ctx, mcpClient); err != nil {
+		log.FromContext(ctx).Error(err, "Failed to delete mcpClient", "mcpClient", name)
+		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to delete mcpClient"})
 		return
 	}
 	// Best-effort token secret cleanup; the owner reference also garbage
 	// collects it in a live cluster.
-	if err := h.robotTokens.Revoke(ctx, name); err != nil {
-		log.FromContext(ctx).Error(err, "Failed to delete token secret for robot", "robot", name)
+	if err := h.mcpClientTokens.Revoke(ctx, name); err != nil {
+		log.FromContext(ctx).Error(err, "Failed to delete token secret for mcpClient", "mcpClient", name)
 	}
 
-	h.auditRobotAction(ctx, "delete", name)
+	h.auditMCPClientAction(ctx, "delete", name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// IssueRobotToken handles POST /api/v1/robots/{name}/token
+// IssueMCPClientToken handles POST /api/v1/mcp-clients/{name}/token
 //
-// @Summary Issue a robot token
-// @Description Issue a new bearer token for a robot, replacing any previous one (admin only). The token is shown exactly once.
-// @Tags robots
+// @Summary Issue a mcpClient token
+// @Description Issue a new bearer token for a mcpClient, replacing any previous one (admin only). The token is shown exactly once.
+// @Tags mcpClients
 // @Produce json
-// @Success 201 {object} IssueRobotTokenResponse "Issued token"
-// @Failure 404 {object} ErrorResponse "Robot not found"
-// @Failure 409 {object} ErrorResponse "Robot is disabled"
+// @Success 201 {object} IssueMCPClientTokenResponse "Issued token"
+// @Failure 404 {object} ErrorResponse "MCPClient not found"
+// @Failure 409 {object} ErrorResponse "MCPClient is disabled"
 // @Security BearerAuth
-// @Router /robots/{name}/token [post]
-func (h *Handler) IssueRobotToken(w http.ResponseWriter, r *http.Request, name string) {
+// @Router /mcp-clients/{name}/token [post]
+func (h *Handler) IssueMCPClientToken(w http.ResponseWriter, r *http.Request, name string) {
 	ctx := r.Context()
 
-	if _, ok := h.getRobotOr404(w, r, name); !ok {
+	if _, ok := h.getMCPClientOr404(w, r, name); !ok {
 		return
 	}
-	issued, err := h.robotTokens.Issue(ctx, name)
+	issued, err := h.mcpClientTokens.Issue(ctx, name)
 	if err != nil {
-		writeRobotsServiceError(ctx, w, name, err)
+		writeMCPClientsServiceError(ctx, w, name, err)
 		return
 	}
 
-	h.auditRobotAction(ctx, "issue-token", name)
-	writeJSON(w, http.StatusCreated, IssueRobotTokenResponse{
+	h.auditMCPClientAction(ctx, "issue-token", name)
+	writeJSON(w, http.StatusCreated, IssueMCPClientTokenResponse{
 		Token:     issued.Token,
 		TokenID:   issued.TokenID,
 		ExpiresAt: issued.ExpiresAt,
@@ -369,44 +369,44 @@ func (h *Handler) IssueRobotToken(w http.ResponseWriter, r *http.Request, name s
 	})
 }
 
-// RevokeRobotToken handles DELETE /api/v1/robots/{name}/token
+// RevokeMCPClientToken handles DELETE /api/v1/mcp-clients/{name}/token
 //
-// @Summary Revoke a robot token
-// @Description Revoke the active token of a robot (admin only)
-// @Tags robots
+// @Summary Revoke a mcpClient token
+// @Description Revoke the active token of a mcpClient (admin only)
+// @Tags mcpClients
 // @Success 204 "No content"
-// @Failure 404 {object} ErrorResponse "Robot not found"
+// @Failure 404 {object} ErrorResponse "MCPClient not found"
 // @Security BearerAuth
-// @Router /robots/{name}/token [delete]
-func (h *Handler) RevokeRobotToken(w http.ResponseWriter, r *http.Request, name string) {
+// @Router /mcp-clients/{name}/token [delete]
+func (h *Handler) RevokeMCPClientToken(w http.ResponseWriter, r *http.Request, name string) {
 	ctx := r.Context()
 
-	if _, ok := h.getRobotOr404(w, r, name); !ok {
+	if _, ok := h.getMCPClientOr404(w, r, name); !ok {
 		return
 	}
-	if err := h.robotTokens.Revoke(ctx, name); err != nil {
-		log.FromContext(ctx).Error(err, "Failed to revoke robot token", "robot", name)
+	if err := h.mcpClientTokens.Revoke(ctx, name); err != nil {
+		log.FromContext(ctx).Error(err, "Failed to revoke mcpClient token", "mcpClient", name)
 		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to revoke token"})
 		return
 	}
 
-	h.auditRobotAction(ctx, "revoke-token", name)
+	h.auditMCPClientAction(ctx, "revoke-token", name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// getRobotOr404 loads a robot or writes a 404 response.
-func (h *Handler) getRobotOr404(w http.ResponseWriter, r *http.Request, name string) (*krknv1alpha1.KrknRobot, bool) {
-	robot := &krknv1alpha1.KrknRobot{}
-	if err := h.client.Get(r.Context(), client.ObjectKey{Name: name, Namespace: h.namespace}, robot); err != nil {
+// getMCPClientOr404 loads a mcpClient or writes a 404 response.
+func (h *Handler) getMCPClientOr404(w http.ResponseWriter, r *http.Request, name string) (*krknv1alpha1.KrknMCPClient, bool) {
+	mcpClient := &krknv1alpha1.KrknMCPClient{}
+	if err := h.client.Get(r.Context(), client.ObjectKey{Name: name, Namespace: h.namespace}, mcpClient); err != nil {
 		if apierrors.IsNotFound(err) {
-			writeJSONError(w, http.StatusNotFound, ErrorResponse{Error: "not_found", Message: fmt.Sprintf("Robot '%s' not found", name)})
+			writeJSONError(w, http.StatusNotFound, ErrorResponse{Error: "not_found", Message: fmt.Sprintf("MCPClient '%s' not found", name)})
 		} else {
-			log.FromContext(r.Context()).Error(err, "Failed to get robot", "robot", name)
-			writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to get robot"})
+			log.FromContext(r.Context()).Error(err, "Failed to get mcpClient", "mcpClient", name)
+			writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to get mcpClient"})
 		}
 		return nil, false
 	}
-	return robot, true
+	return mcpClient, true
 }
 
 // resolveGroupLabels validates that each group exists and returns its labels.
@@ -444,16 +444,16 @@ func writeGroupLabelsError(w http.ResponseWriter, err error) {
 	writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: err.Error()})
 }
 
-// robotDescriptionTooLong reports whether a robot description exceeds the
+// mcpClientDescriptionTooLong reports whether a mcpClient description exceeds the
 // CRD's MaxLength limit. The limit counts characters (not bytes), matching
 // Kubernetes string validation, so multibyte descriptions are measured with
 // utf8.RuneCountInString.
-func robotDescriptionTooLong(description string) bool {
-	return utf8.RuneCountInString(description) > maxRobotDescriptionLength
+func mcpClientDescriptionTooLong(description string) bool {
+	return utf8.RuneCountInString(description) > maxMCPClientDescriptionLength
 }
 
-// decodeRobotsBody decodes a strict JSON body, writing the error response.
-func decodeRobotsBody(w http.ResponseWriter, r *http.Request, target any) error {
+// decodeMCPClientsBody decodes a strict JSON body, writing the error response.
+func decodeMCPClientsBody(w http.ResponseWriter, r *http.Request, target any) error {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
@@ -463,65 +463,65 @@ func decodeRobotsBody(w http.ResponseWriter, r *http.Request, target any) error 
 	return nil
 }
 
-// writeRobotsServiceError maps token service errors to HTTP responses. The
+// writeMCPClientsServiceError maps token service errors to HTTP responses. The
 // cause of unexpected failures is logged (structured, without token
 // material) so operators can diagnose them.
-func writeRobotsServiceError(ctx context.Context, w http.ResponseWriter, robotName string, err error) {
+func writeMCPClientsServiceError(ctx context.Context, w http.ResponseWriter, mcpClientName string, err error) {
 	switch {
-	case isErrRobotDisabled(err):
-		writeJSONError(w, http.StatusConflict, ErrorResponse{Error: "conflict", Message: "Robot is disabled"})
+	case isErrMCPClientDisabled(err):
+		writeJSONError(w, http.StatusConflict, ErrorResponse{Error: "conflict", Message: "MCPClient is disabled"})
 	case apierrors.IsNotFound(err):
-		writeJSONError(w, http.StatusNotFound, ErrorResponse{Error: "not_found", Message: "Robot not found"})
+		writeJSONError(w, http.StatusNotFound, ErrorResponse{Error: "not_found", Message: "MCPClient not found"})
 	default:
-		log.FromContext(ctx).Error(err, "Failed to issue robot token", "robot", robotName)
+		log.FromContext(ctx).Error(err, "Failed to issue mcpClient token", "mcpClient", mcpClientName)
 		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Failed to issue token"})
 	}
 }
 
-// isErrRobotDisabled reports whether err wraps errRobotDisabled.
-func isErrRobotDisabled(err error) bool {
-	return errors.Is(err, errRobotDisabled)
+// isErrMCPClientDisabled reports whether err wraps errMCPClientDisabled.
+func isErrMCPClientDisabled(err error) bool {
+	return errors.Is(err, errMCPClientDisabled)
 }
 
-// auditRobotAction logs an admin mutation on a robot. Never logs tokens.
-func (h *Handler) auditRobotAction(ctx context.Context, action, robot string) {
+// auditMCPClientAction logs an admin mutation on a mcpClient. Never logs tokens.
+func (h *Handler) auditMCPClientAction(ctx context.Context, action, mcpClient string) {
 	claims := auth.GetClaimsFromContext(ctx)
 	admin := ""
 	if claims != nil {
 		admin = claims.UserID
 	}
-	log.FromContext(ctx).WithName("robot-audit").Info("robot admin action", "admin", admin, "action", action, "robot", robot)
+	log.FromContext(ctx).WithName("mcpClient-audit").Info("mcpClient admin action", "admin", admin, "action", action, "mcpClient", mcpClient)
 }
 
-// robotToResponse maps a KrknRobot CR to its admin API response. It copies
+// mcpClientToResponse maps a KrknMCPClient CR to its admin API response. It copies
 // data out of the CR so the caller can never mutate the cached object.
-func robotToResponse(robot *krknv1alpha1.KrknRobot) RobotResponse {
+func mcpClientToResponse(mcpClient *krknv1alpha1.KrknMCPClient) MCPClientResponse {
 	groups := make([]string, 0)
-	for key, value := range robot.Labels {
+	for key, value := range mcpClient.Labels {
 		if value == "true" && strings.HasPrefix(key, groupauth.GroupLabelPrefix) {
 			groups = append(groups, strings.TrimPrefix(key, groupauth.GroupLabelPrefix))
 		}
 	}
 	sort.Strings(groups)
 
-	resp := RobotResponse{
-		Name:        robot.Name,
-		Description: robot.Spec.Description,
-		Disabled:    robot.Spec.Disabled,
+	resp := MCPClientResponse{
+		Name:        mcpClient.Name,
+		Description: mcpClient.Spec.Description,
+		Disabled:    mcpClient.Spec.Disabled,
 		Groups:      groups,
-		TokenID:     robot.Status.TokenID,
-		CreatedAt:   robot.CreationTimestamp.Time,
+		TokenID:     mcpClient.Status.TokenID,
+		CreatedAt:   mcpClient.CreationTimestamp.Time,
 	}
-	if robot.Status.TokenIssuedAt != nil {
-		t := robot.Status.TokenIssuedAt.Time
+	if mcpClient.Status.TokenIssuedAt != nil {
+		t := mcpClient.Status.TokenIssuedAt.Time
 		resp.TokenIssuedAt = &t
 	}
-	if robot.Status.TokenExpiresAt != nil {
-		t := robot.Status.TokenExpiresAt.Time
+	if mcpClient.Status.TokenExpiresAt != nil {
+		t := mcpClient.Status.TokenExpiresAt.Time
 		resp.TokenExpiresAt = &t
 	}
-	if robot.Status.LastUsedAt != nil {
-		t := robot.Status.LastUsedAt.Time
+	if mcpClient.Status.LastUsedAt != nil {
+		t := mcpClient.Status.LastUsedAt.Time
 		resp.LastUsedAt = &t
 	}
 	return resp

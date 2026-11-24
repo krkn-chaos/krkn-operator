@@ -16,7 +16,7 @@ limitations under the License.
 
 // Typed agent facade handlers for graph run reads.
 //
-// Two routes are served (both POST, robot opaque Bearer tokens only):
+// Two routes are served (both POST, mcpClient opaque Bearer tokens only):
 //
 //	POST /api/v1/agent/graph-runs/list (krkn_list_graph_runs)
 //	POST /api/v1/agent/graph-runs/get  (krkn_get_graph_run)
@@ -43,7 +43,7 @@ func (h *Handler) AgentListGraphRuns(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -58,7 +58,7 @@ func (h *Handler) AgentListGraphRuns(w http.ResponseWriter, r *http.Request) {
 		Limit:     req.Limit,
 		Offset:    req.Offset,
 	}
-	out, err := (&mcpBackend{h: h}).ListGraphRuns(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).ListGraphRuns(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -82,7 +82,7 @@ func (h *Handler) AgentGetGraphRun(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -92,7 +92,7 @@ func (h *Handler) AgentGetGraphRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.GraphRunRefInput{GraphRunName: req.GraphRunName}
-	out, err := (&mcpBackend{h: h}).GetGraphRun(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).GetGraphRun(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

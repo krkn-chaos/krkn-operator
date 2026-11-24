@@ -207,10 +207,10 @@ func getOwnerLabel(scenarioRun *krknv1alpha1.KrknScenarioRun) string {
 	if scenarioRun.Spec.OwnerUserID == "" {
 		return ""
 	}
-	// Robot principals use "robot.<name>", which is a valid label value and
+	// MCPClient principals use "mcpClient.<name>", which is a valid label value and
 	// cannot collide with sanitized emails (which never contain ".").
-	if robotName, ok := auth.ParseRobotPrincipalID(scenarioRun.Spec.OwnerUserID); ok {
-		return "robot." + robotName
+	if mcpClientName, ok := auth.ParseMCPClientPrincipalID(scenarioRun.Spec.OwnerUserID); ok {
+		return "mcpclient." + mcpClientName
 	}
 	sanitized := strings.ReplaceAll(scenarioRun.Spec.OwnerUserID, "@", "-")
 	sanitized = strings.ReplaceAll(sanitized, ".", "-")

@@ -39,7 +39,7 @@ import (
 )
 
 // newMCPRunsTestHandler builds the standard Task 8 fixture: group sre grants
-// view+run+cancel on URL A; URL B is unlisted; robot ci-bot is in sre; run r1
+// view+run+cancel on URL A; URL B is unlisted; mcpClient ci-bot is in sre; run r1
 // has jobs on A and B; run r2 only on B.
 func newMCPRunsTestHandler(t *testing.T, objs ...runtime.Object) (*Handler, client.Client, *fake.Clientset) {
 	t.Helper()
@@ -59,8 +59,8 @@ func newMCPRunsTestHandler(t *testing.T, objs ...runtime.Object) (*Handler, clie
 			},
 		},
 	}
-	robot := robotFixture("ci-bot", false)
-	robot.Labels = map[string]string{"group.krkn.krkn-chaos.dev/sre": "true"}
+	mcpClient := mcpClientFixture("ci-bot", false)
+	mcpClient.Labels = map[string]string{"group.krkn.krkn-chaos.dev/sre": "true"}
 
 	r1 := &krknv1alpha1.KrknScenarioRun{
 		ObjectMeta: metav1.ObjectMeta{
@@ -74,7 +74,7 @@ func newMCPRunsTestHandler(t *testing.T, objs ...runtime.Object) (*Handler, clie
 			Scenario:        krknv1alpha1.ScenarioReference{Name: "scenario-x", Private: &private},
 			Environment:     map[string]string{"PASSWORD": "s3cr3t"},
 			Files:           []krknv1alpha1.FileMount{{Name: "f", Content: "c2VjcmV0", MountPath: "/tmp/f"}},
-			OwnerUserID:     "robot:ci-bot",
+			OwnerUserID:     "mcpclient:ci-bot",
 		},
 		Status: krknv1alpha1.KrknScenarioRunStatus{
 			Phase: "PartiallyFailed",
@@ -111,11 +111,11 @@ func newMCPRunsTestHandler(t *testing.T, objs ...runtime.Object) (*Handler, clie
 		},
 	}
 
-	all := append([]runtime.Object{group, robot, r1, r2}, objs...)
+	all := append([]runtime.Object{group, mcpClient, r1, r2}, objs...)
 	c := fakeclient.NewClientBuilder().
 		WithScheme(scheme).
 		WithRuntimeObjects(all...).
-		WithStatusSubresource(&krknv1alpha1.KrknRobot{}, &krknv1alpha1.KrknScenarioRun{}).
+		WithStatusSubresource(&krknv1alpha1.KrknMCPClient{}, &krknv1alpha1.KrknScenarioRun{}).
 		Build()
 
 	clientset := fake.NewSimpleClientset()
@@ -123,8 +123,8 @@ func newMCPRunsTestHandler(t *testing.T, objs ...runtime.Object) (*Handler, clie
 	return h, c, clientset
 }
 
-func robotPrincipalFixture() mcpserver.Principal {
-	return mcpserver.Principal{RobotName: "ci-bot"}
+func mcpClientPrincipalFixture() mcpserver.Principal {
+	return mcpserver.Principal{MCPClientName: "ci-bot"}
 }
 
 func isBackendCode(t *testing.T, err error, code mcpserver.ErrorCode) *mcpserver.BackendError {
@@ -158,7 +158,7 @@ func TestMCPListScenarioRuns_FiltersInvisibleRuns(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t)
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListScenarioRuns(context.Background(), robotPrincipalFixture(), mcpserver.ListScenarioRunsInput{})
+	out, err := backend.ListScenarioRuns(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListScenarioRunsInput{})
 	if err != nil {
 		t.Fatalf("ListScenarioRuns failed: %v", err)
 	}
@@ -177,7 +177,7 @@ func TestMCPListScenarioRuns_LimitClamp(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t)
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListScenarioRuns(context.Background(), robotPrincipalFixture(), mcpserver.ListScenarioRunsInput{Limit: 500})
+	out, err := backend.ListScenarioRuns(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListScenarioRunsInput{Limit: 500})
 	if err != nil {
 		t.Fatalf("ListScenarioRuns failed: %v", err)
 	}
@@ -190,7 +190,7 @@ func TestMCPGetScenarioRun_HiddenIsNotFound(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t)
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.GetScenarioRun(context.Background(), robotPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r2"})
+	_, err := backend.GetScenarioRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r2"})
 	if err == nil {
 		t.Fatalf("GetScenarioRun(r2) succeeded, want not_found")
 	}
@@ -199,7 +199,7 @@ func TestMCPGetScenarioRun_HiddenIsNotFound(t *testing.T) {
 		t.Errorf("hidden run message = %q", hiddenErr.Message)
 	}
 
-	_, err = backend.GetScenarioRun(context.Background(), robotPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "no-such-run"})
+	_, err = backend.GetScenarioRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "no-such-run"})
 	if err == nil {
 		t.Fatal("GetScenarioRun(no-such-run) succeeded, want not_found")
 	}
@@ -215,7 +215,7 @@ func TestMCPGetJobLogs_HiddenJobNotFound(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t)
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.GetJobLogs(context.Background(), robotPrincipalFixture(), mcpserver.JobLogsInput{
+	_, err := backend.GetJobLogs(context.Background(), mcpClientPrincipalFixture(), mcpserver.JobLogsInput{
 		ScenarioRunName: "r1",
 		JobID:           "job-b",
 	})
@@ -236,7 +236,7 @@ func TestMCPGetJobLogs_Bounds(t *testing.T) {
 	})
 
 	backend := &mcpBackend{h: h}
-	out, err := backend.GetJobLogs(context.Background(), robotPrincipalFixture(), mcpserver.JobLogsInput{
+	out, err := backend.GetJobLogs(context.Background(), mcpClientPrincipalFixture(), mcpserver.JobLogsInput{
 		ScenarioRunName: "r1",
 		JobID:           jobAFixture,
 		TailLines:       5000,
@@ -287,7 +287,7 @@ func TestMCPGetJobLogs_FiltersReportBlocksBeforeTail(t *testing.T) {
 	})
 
 	backend := &mcpBackend{h: h}
-	out, err := backend.GetJobLogs(context.Background(), robotPrincipalFixture(), mcpserver.JobLogsInput{
+	out, err := backend.GetJobLogs(context.Background(), mcpClientPrincipalFixture(), mcpserver.JobLogsInput{
 		ScenarioRunName: "r1",
 		JobID:           jobAFixture,
 		TailLines:       2,
@@ -310,7 +310,7 @@ func TestMCPGetJobLogs_NegativeTail(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t)
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.GetJobLogs(context.Background(), robotPrincipalFixture(), mcpserver.JobLogsInput{
+	_, err := backend.GetJobLogs(context.Background(), mcpClientPrincipalFixture(), mcpserver.JobLogsInput{
 		ScenarioRunName: "r1",
 		JobID:           jobAFixture,
 		TailLines:       -1,
@@ -320,7 +320,7 @@ func TestMCPGetJobLogs_NegativeTail(t *testing.T) {
 
 // TestMCPGetScenarioRun_ClusterNameCollisionAcrossProviders guards against the
 // authorization bypass where flattening TargetData into a name->URL map let a
-// duplicate cluster name resolve to a provider the robot can view. The run has
+// duplicate cluster name resolve to a provider the mcpClient can view. The run has
 // no jobs yet, so visibility is decided via its declared targets.
 func TestMCPGetScenarioRun_ClusterNameCollisionAcrossProviders(t *testing.T) {
 	rColl := &krknv1alpha1.KrknScenarioRun{
@@ -340,21 +340,21 @@ func TestMCPGetScenarioRun_ClusterNameCollisionAcrossProviders(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, rColl, collisionTargetRequest("tr-coll"))
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListScenarioRuns(context.Background(), robotPrincipalFixture(), mcpserver.ListScenarioRunsInput{})
+	out, err := backend.ListScenarioRuns(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListScenarioRunsInput{})
 	if err != nil {
 		t.Fatalf("ListScenarioRuns failed: %v", err)
 	}
 	// r1 is legitimately visible; r-coll must not be.
 	if out.Total != 1 || len(out.Runs) != 1 || out.Runs[0].Name != "r1" {
-		t.Errorf("runs = %+v, want only r1 (r-coll must resolve within prov-b, whose URL the robot cannot view)", out.Runs)
+		t.Errorf("runs = %+v, want only r1 (r-coll must resolve within prov-b, whose URL the mcpClient cannot view)", out.Runs)
 	}
 
-	_, err = backend.GetScenarioRun(context.Background(), robotPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r-coll"})
+	_, err = backend.GetScenarioRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r-coll"})
 	_ = isBackendCode(t, err, mcpserver.CodeNotFound)
 }
 
 // viewOnlyFixtures builds a viewers group granting view (but not run) on URL A
-// plus a robot in it.
+// plus a mcpClient in it.
 func viewOnlyFixtures() []runtime.Object {
 	group := &krknv1alpha1.KrknUserGroup{
 		ObjectMeta: metav1.ObjectMeta{Name: "viewers", Namespace: "default"},
@@ -365,7 +365,7 @@ func viewOnlyFixtures() []runtime.Object {
 			},
 		},
 	}
-	viewBot := robotFixture("view-bot", false)
+	viewBot := mcpClientFixture("view-bot", false)
 	viewBot.Labels = map[string]string{"group.krkn.krkn-chaos.dev/viewers": "true"}
 	return []runtime.Object{group, viewBot}
 }
@@ -385,7 +385,7 @@ func runnableScenarioRun(name, cloudCredRef string) *krknv1alpha1.KrknScenarioRu
 			Scenario:           krknv1alpha1.ScenarioReference{Name: "scenario-x"},
 			Environment:        map[string]string{"PASSWORD": "hunter2"},
 			CloudCredentialRef: cloudCredRef,
-			OwnerUserID:        "robot:ci-bot",
+			OwnerUserID:        "mcpclient:ci-bot",
 		},
 		Status: krknv1alpha1.KrknScenarioRunStatus{
 			Phase: "Running",
@@ -397,7 +397,7 @@ func runnableScenarioRun(name, cloudCredRef string) *krknv1alpha1.KrknScenarioRu
 }
 
 // restrictedCloudCredential builds a cloud credential Secret scoped to the ops
-// group (not sre), so the ci-bot robot cannot use it.
+// group (not sre), so the ci-bot mcpClient cannot use it.
 func restrictedCloudCredential(name string) *corev1.Secret {
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
@@ -436,19 +436,19 @@ func TestMCPGetScenarioRunConfig_RequiresRunPermission(t *testing.T) {
 	backend := &mcpBackend{h: h}
 	ctx := context.Background()
 
-	// View-only robot: forbidden even though the run is visible.
-	_, err := backend.GetScenarioRunConfig(ctx, mcpserver.Principal{RobotName: "view-bot"}, mcpserver.ScenarioRunRefInput{ScenarioRunName: "r-run"})
+	// View-only mcpclient: forbidden even though the run is visible.
+	_, err := backend.GetScenarioRunConfig(ctx, mcpserver.Principal{MCPClientName: "view-bot"}, mcpserver.ScenarioRunRefInput{ScenarioRunName: "r-run"})
 	be := isBackendCode(t, err, mcpserver.CodeForbidden)
 	if containsStr(be.Message, urlA) || containsStr(be.Message, urlB) {
 		t.Errorf("forbidden message leaks cluster URLs: %q", be.Message)
 	}
 
 	// Run permission on cluster-a but not on cluster-b (r1 spans both): forbidden.
-	_, err = backend.GetScenarioRunConfig(ctx, robotPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r1"})
+	_, err = backend.GetScenarioRunConfig(ctx, mcpClientPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r1"})
 	_ = isBackendCode(t, err, mcpserver.CodeForbidden)
 
 	// Run permission on every target: allowed, with a redacted config.
-	out, err := backend.GetScenarioRunConfig(ctx, robotPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r-run"})
+	out, err := backend.GetScenarioRunConfig(ctx, mcpClientPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r-run"})
 	if err != nil {
 		t.Fatalf("GetScenarioRunConfig(r-run) failed: %v", err)
 	}
@@ -460,11 +460,11 @@ func TestMCPGetScenarioRunConfig_RequiresRunPermission(t *testing.T) {
 		t.Errorf("config leaks secret values: %s", raw)
 	}
 	if out.CloudCredentialRef != "" {
-		t.Errorf("CloudCredentialRef = %q, want empty (credential not accessible to the robot)", out.CloudCredentialRef)
+		t.Errorf("CloudCredentialRef = %q, want empty (credential not accessible to the mcpClient)", out.CloudCredentialRef)
 	}
 
 	// An accessible credential reference is preserved.
-	pubOut, err := backend.GetScenarioRunConfig(ctx, robotPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r-run-pub"})
+	pubOut, err := backend.GetScenarioRunConfig(ctx, mcpClientPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r-run-pub"})
 	if err != nil {
 		t.Fatalf("GetScenarioRunConfig(r-run-pub) failed: %v", err)
 	}
@@ -477,7 +477,7 @@ func TestMCPGetScenarioRunConfig_Redacted(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1(), runnableScenarioRun("r-run", ""), restrictedCloudCredential("cred-ops"))
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.GetScenarioRunConfig(context.Background(), robotPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r-run"})
+	out, err := backend.GetScenarioRunConfig(context.Background(), mcpClientPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r-run"})
 	if err != nil {
 		t.Fatalf("GetScenarioRunConfig failed: %v", err)
 	}
@@ -497,7 +497,7 @@ func TestMCPGetReportStatus_NoLocation(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t)
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.GetReportStatus(context.Background(), robotPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r1"})
+	out, err := backend.GetReportStatus(context.Background(), mcpClientPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r1"})
 	if err != nil {
 		t.Fatalf("GetReportStatus failed: %v", err)
 	}
@@ -513,14 +513,14 @@ func TestMCPGetReportStatus_NoLocation(t *testing.T) {
 	}
 }
 
-func completedTRForRobot(name string, age time.Duration) *krknv1alpha1.KrknTargetRequest {
+func completedTRForMCPClient(name string, age time.Duration) *krknv1alpha1.KrknTargetRequest {
 	now := time.Now().UTC()
 	return &krknv1alpha1.KrknTargetRequest{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              name,
 			Namespace:         "default",
 			CreationTimestamp: metav1.NewTime(now.Add(-age)),
-			Labels:            map[string]string{"krkn.krkn-chaos.dev/owner-user": "robot.ci-bot"},
+			Labels:            map[string]string{"krkn.krkn-chaos.dev/owner-user": "mcpclient.ci-bot"},
 		},
 		Spec: krknv1alpha1.KrknTargetRequestSpec{UUID: name},
 		Status: krknv1alpha1.KrknTargetRequestStatus{
@@ -536,12 +536,12 @@ func completedTRForRobot(name string, age time.Duration) *krknv1alpha1.KrknTarge
 }
 
 func TestMCPListClusters_ReusesRecentTargetRequest(t *testing.T) {
-	tr := completedTRForRobot("tr-recent", 2*time.Minute)
+	tr := completedTRForMCPClient("tr-recent", 2*time.Minute)
 	h, c, _ := newMCPRunsTestHandler(t, tr)
 	backend := &mcpBackend{h: h}
 
 	before := countTargetRequests(t, c)
-	out, err := backend.ListClusters(context.Background(), robotPrincipalFixture(), mcpserver.ListClustersInput{})
+	out, err := backend.ListClusters(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListClustersInput{})
 	if err != nil {
 		t.Fatalf("ListClusters failed: %v", err)
 	}
@@ -563,11 +563,11 @@ func countTargetRequests(t *testing.T, c client.Client) int {
 }
 
 func TestMCPListClusters_FiltersByActions(t *testing.T) {
-	tr := completedTRForRobot("tr-recent", 2*time.Minute)
+	tr := completedTRForMCPClient("tr-recent", 2*time.Minute)
 	h, _, _ := newMCPRunsTestHandler(t, tr)
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListClusters(context.Background(), robotPrincipalFixture(), mcpserver.ListClustersInput{})
+	out, err := backend.ListClusters(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListClustersInput{})
 	if err != nil {
 		t.Fatalf("ListClusters failed: %v", err)
 	}
@@ -594,7 +594,7 @@ func TestMCPListClusters_PendingAfterTimeout(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t)
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListClusters(context.Background(), robotPrincipalFixture(), mcpserver.ListClustersInput{})
+	out, err := backend.ListClusters(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListClustersInput{})
 	if err != nil {
 		t.Fatalf("ListClusters failed: %v", err)
 	}
@@ -620,7 +620,7 @@ func TestMCPListClusters_ReturnsClustersOnFirstCompletedCall(t *testing.T) {
 		mcpTargetPollTimeout = oldTimeout
 	}()
 
-	tr := completedTRForRobot("tr-slow", 0)
+	tr := completedTRForMCPClient("tr-slow", 0)
 	tr.Status.Status = "Pending"
 	tr.Status.TargetData = nil
 	h, c, _ := newMCPRunsTestHandler(t, tr)
@@ -643,7 +643,7 @@ func TestMCPListClusters_ReturnsClustersOnFirstCompletedCall(t *testing.T) {
 	}()
 
 	backend := &mcpBackend{h: h}
-	out, err := backend.ListClusters(context.Background(), robotPrincipalFixture(), mcpserver.ListClustersInput{TargetRequestID: "tr-slow"})
+	out, err := backend.ListClusters(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListClustersInput{TargetRequestID: "tr-slow"})
 	if err != nil {
 		t.Fatalf("ListClusters failed: %v", err)
 	}
@@ -708,7 +708,7 @@ func TestMCPListAvailableResources_NoSecretFields(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, registrySecret, fileCM, cloudSecret)
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListAvailableResources(context.Background(), robotPrincipalFixture(), struct{}{})
+	out, err := backend.ListAvailableResources(context.Background(), mcpClientPrincipalFixture(), struct{}{})
 	if err != nil {
 		t.Fatalf("ListAvailableResources failed: %v", err)
 	}

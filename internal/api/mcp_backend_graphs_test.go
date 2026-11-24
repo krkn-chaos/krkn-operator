@@ -49,7 +49,7 @@ func graphFixture(name string, clusters map[string][]string) *krknv1alpha1.KrknG
 			},
 			TargetRequestID: "tr-" + name,
 			TargetClusters:  clusters,
-			OwnerUserID:     "robot:ci-bot",
+			OwnerUserID:     "mcpclient:ci-bot",
 		},
 		Status: krknv1alpha1.KrknGraphRunStatus{
 			Phase: "Running",
@@ -92,7 +92,7 @@ func TestMCPListGraphRuns_FiltersInvisible(t *testing.T) {
 	h := newMCPGraphsTestHandler(t, g1, g2, graphTargetRequest("tr-g1"), graphTargetRequest("tr-g2"))
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListGraphRuns(context.Background(), robotPrincipalFixture(), mcpserver.ListGraphRunsInput{})
+	out, err := backend.ListGraphRuns(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListGraphRunsInput{})
 	if err != nil {
 		t.Fatalf("ListGraphRuns failed: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestMCPGetGraphRun_PartialViewRedaction(t *testing.T) {
 	h := newMCPGraphsTestHandler(t, g1, graphTargetRequest("tr-g1"))
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.GetGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g1"})
+	out, err := backend.GetGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g1"})
 	if err != nil {
 		t.Fatalf("GetGraphRun failed: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestGraphVisibility_TargetRequestMissing(t *testing.T) {
 	h := newMCPGraphsTestHandler(t, g3)
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListGraphRuns(context.Background(), robotPrincipalFixture(), mcpserver.ListGraphRunsInput{})
+	out, err := backend.ListGraphRuns(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListGraphRunsInput{})
 	if err != nil {
 		t.Fatalf("ListGraphRuns failed: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestGraphVisibility_TargetRequestMissing(t *testing.T) {
 		t.Errorf("Total = %d, want 0 (unresolvable target means not visible)", out.Total)
 	}
 
-	_, err = backend.GetGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g3"})
+	_, err = backend.GetGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g3"})
 	_ = isBackendCode(t, err, mcpserver.CodeNotFound)
 }
 
@@ -175,7 +175,7 @@ func collisionTargetRequest(name string) *krknv1alpha1.KrknTargetRequest {
 
 // TestMCPGraphVisibility_ClusterNameCollisionAcrossProviders guards against
 // the authorization bypass where flattening TargetData into a name->URL map
-// let a duplicate cluster name resolve to a provider the robot can view. The
+// let a duplicate cluster name resolve to a provider the mcpClient can view. The
 // run targets cluster-a under prov-b (URL B, no view); the same name under
 // prov-a (URL A, view granted) must never satisfy visibility.
 func TestMCPGraphVisibility_ClusterNameCollisionAcrossProviders(t *testing.T) {
@@ -183,15 +183,15 @@ func TestMCPGraphVisibility_ClusterNameCollisionAcrossProviders(t *testing.T) {
 	h := newMCPGraphsTestHandler(t, g1, collisionTargetRequest("tr-g-coll"))
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListGraphRuns(context.Background(), robotPrincipalFixture(), mcpserver.ListGraphRunsInput{})
+	out, err := backend.ListGraphRuns(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListGraphRunsInput{})
 	if err != nil {
 		t.Fatalf("ListGraphRuns failed: %v", err)
 	}
 	if out.Total != 0 {
-		t.Errorf("Total = %d, want 0 (cluster-a must resolve within prov-b, whose URL the robot cannot view)", out.Total)
+		t.Errorf("Total = %d, want 0 (cluster-a must resolve within prov-b, whose URL the mcpClient cannot view)", out.Total)
 	}
 
-	_, err = backend.GetGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g-coll"})
+	_, err = backend.GetGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g-coll"})
 	_ = isBackendCode(t, err, mcpserver.CodeNotFound)
 }
 
@@ -203,7 +203,7 @@ func TestMCPGraphVisibility_ClusterNameCollisionDeclaredTwice(t *testing.T) {
 	h := newMCPGraphsTestHandler(t, g1, collisionTargetRequest("tr-g-coll2"))
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListGraphRuns(context.Background(), robotPrincipalFixture(), mcpserver.ListGraphRunsInput{})
+	out, err := backend.ListGraphRuns(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListGraphRunsInput{})
 	if err != nil {
 		t.Fatalf("ListGraphRuns failed: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestMCPGraphVisibility_ClusterNameCollisionDeclaredTwice(t *testing.T) {
 		t.Errorf("Total = %d, want 0 (ambiguous cluster name must fail closed)", out.Total)
 	}
 
-	_, err = backend.GetGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g-coll2"})
+	_, err = backend.GetGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g-coll2"})
 	_ = isBackendCode(t, err, mcpserver.CodeNotFound)
 }
 
@@ -248,7 +248,7 @@ func TestMCPGetWorkflow_RedactsEnv(t *testing.T) {
 	h := newMCPGraphsTestHandler(t, wf)
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.GetWorkflow(context.Background(), robotPrincipalFixture(), mcpserver.WorkflowRefInput{WorkflowID: "wf-sre"})
+	out, err := backend.GetWorkflow(context.Background(), mcpClientPrincipalFixture(), mcpserver.WorkflowRefInput{WorkflowID: "wf-sre"})
 	if err != nil {
 		t.Fatalf("GetWorkflow failed: %v", err)
 	}
@@ -275,7 +275,7 @@ func TestMCPGetWorkflow_NotAccessible(t *testing.T) {
 	h := newMCPGraphsTestHandler(t, wf)
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.GetWorkflow(context.Background(), robotPrincipalFixture(), mcpserver.WorkflowRefInput{WorkflowID: "wf-ops"})
+	_, err := backend.GetWorkflow(context.Background(), mcpClientPrincipalFixture(), mcpserver.WorkflowRefInput{WorkflowID: "wf-ops"})
 	_ = isBackendCode(t, err, mcpserver.CodeNotFound)
 }
 
@@ -286,7 +286,7 @@ func TestMCPListWorkflows_OnlyAccessible(t *testing.T) {
 	h := newMCPGraphsTestHandler(t, public, sre, ops)
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListWorkflows(context.Background(), robotPrincipalFixture(), struct{}{})
+	out, err := backend.ListWorkflows(context.Background(), mcpClientPrincipalFixture(), struct{}{})
 	if err != nil {
 		t.Fatalf("ListWorkflows failed: %v", err)
 	}
@@ -298,7 +298,7 @@ func TestMCPListWorkflows_OnlyAccessible(t *testing.T) {
 		t.Errorf("accessible workflows missing: %v", ids)
 	}
 	if ids["wf-ops"] {
-		t.Errorf("ops-scoped workflow leaked to sre robot: %v", ids)
+		t.Errorf("ops-scoped workflow leaked to sre mcpclient: %v", ids)
 	}
 	_ = files.FilePurposeWorkflow
 }

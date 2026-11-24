@@ -16,12 +16,12 @@ limitations under the License.
 
 // Typed agent facade handlers for scenario run reads.
 //
-// Two routes are served (both POST, robot opaque Bearer tokens only):
+// Two routes are served (both POST, mcpClient opaque Bearer tokens only):
 //
 //	POST /api/v1/agent/scenario-runs/list (krkn_list_scenario_runs)
 //	POST /api/v1/agent/scenario-runs/get  (krkn_get_scenario_run)
 //
-// Both delegate to the existing mcpBackend methods with the robot Principal
+// Both delegate to the existing mcpBackend methods with the mcpClient Principal
 // and mirror the backend output field for field. All visibility filtering
 // (hidden clusters, partial views, recomputed job counts) stays in the
 // backend; the converters below never re-expose filtered fields.
@@ -42,7 +42,7 @@ func (h *Handler) AgentListScenarioRuns(w http.ResponseWriter, r *http.Request) 
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -58,7 +58,7 @@ func (h *Handler) AgentListScenarioRuns(w http.ResponseWriter, r *http.Request) 
 		Limit:        req.Limit,
 		Offset:       req.Offset,
 	}
-	out, err := (&mcpBackend{h: h}).ListScenarioRuns(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).ListScenarioRuns(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -73,7 +73,7 @@ func (h *Handler) AgentGetScenarioRun(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -83,7 +83,7 @@ func (h *Handler) AgentGetScenarioRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.ScenarioRunRefInput{ScenarioRunName: req.ScenarioRunName}
-	out, err := (&mcpBackend{h: h}).GetScenarioRun(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).GetScenarioRun(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

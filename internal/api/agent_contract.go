@@ -23,8 +23,8 @@ limitations under the License.
 // field, including JSON tags; maps and nested objects are never flattened.
 //
 // Design rules applied:
-//   - The robotBinding selector is not exposed: there is no such facade field.
-//   - robot Bearer token auth: no identity, token, robot name, principal
+//   - The mcpClientBinding selector is not exposed: there is no such facade field.
+//   - mcpClient Bearer token auth: no identity, token, mcpClient name, principal
 //     or tenant field appears in any request or response body.
 //   - There is no approvalReference field anywhere.
 //   - All 21 operations are preserved with their native names.
@@ -47,13 +47,13 @@ import "time"
 // Shared nested output types (mirrored from mcpserver/types.go).
 // ---------------------------------------------------------------------------
 
-// AgentClusterPermissionOutput describes the actions a robot may take on a cluster.
+// AgentClusterPermissionOutput describes the actions a mcpClient may take on a cluster.
 type AgentClusterPermissionOutput struct {
 	ClusterAPIURL string   `json:"clusterApiUrl"`
 	Actions       []string `json:"actions"`
 }
 
-// AgentJobOutput is a single cluster job of a scenario run, as visible to a robot.
+// AgentJobOutput is a single cluster job of a scenario run, as visible to a mcpClient.
 type AgentJobOutput struct {
 	JobID           string     `json:"jobId"`
 	ProviderName    string     `json:"providerName"`
@@ -77,7 +77,7 @@ type AgentClusterScoreOutput struct {
 	Message     string  `json:"message,omitempty"`
 }
 
-// AgentScenarioRunOutput is a scenario run as visible to a robot (scenario-run get full
+// AgentScenarioRunOutput is a scenario run as visible to a mcpClient (scenario-run get full
 // projection; the scenario-run list projection reuses it with jobs omitted).
 type AgentScenarioRunOutput struct {
 	Name             string                    `json:"name"`
@@ -142,7 +142,7 @@ type AgentGraphNodeDefinitionOutput struct {
 	ResiliencyWeight   float64           `json:"resiliencyWeight,omitempty"`
 }
 
-// AgentGraphRunOutput is a graph run as visible to a robot (graph-run get full
+// AgentGraphRunOutput is a graph run as visible to a mcpClient (graph-run get full
 // projection; the graph-run list projection clears Nodes/Definition/ResiliencyScores).
 type AgentGraphRunOutput struct {
 	Name             string                           `json:"name"`
@@ -193,7 +193,7 @@ type AgentScenarioRunConfigOutput struct {
 	PartialView            bool                   `json:"partialView"`
 }
 
-// AgentClusterOutput describes one target cluster and the robot's actions on it.
+// AgentClusterOutput describes one target cluster and the MCP client's actions on it.
 type AgentClusterOutput struct {
 	ProviderName  string   `json:"providerName"`
 	ClusterName   string   `json:"clusterName"`
@@ -310,9 +310,9 @@ type AgentActionOutput struct {
 // mcpserver.WhoAmIInput is struct{}; body is {}).
 type AgentWhoAmIRequest struct{}
 
-// AgentWhoAmIResponse is the whoami output: the bound robot, never caller input.
+// AgentWhoAmIResponse is the whoami output: the bound mcpClient, never caller input.
 type AgentWhoAmIResponse struct {
-	RobotName      string                         `json:"robotName"`
+	MCPClientName  string                         `json:"mcpClientName"`
 	Groups         []string                       `json:"groups"`
 	TokenExpiresAt time.Time                      `json:"tokenExpiresAt"`
 	Permissions    []AgentClusterPermissionOutput `json:"permissions"`

@@ -26,8 +26,8 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
 )
 
-func TestDispatchAsRobot_SetsRobotClaims(t *testing.T) {
-	h, _ := newRobotsTestHandler(t)
+func TestDispatchAsMCPClient_SetsMCPClientClaims(t *testing.T) {
+	h, _ := newMCPClientsTestHandler(t)
 
 	var gotUserID, gotRole string
 	var gotAdmin bool
@@ -41,26 +41,26 @@ func TestDispatchAsRobot_SetsRobotClaims(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}
 
-	res, err := h.dispatchAsRobot(t.Context(), "ci-bot", http.MethodGet, "/api/v1/x", nil, nil, nil, fn)
+	res, err := h.dispatchAsMCPClient(t.Context(), "ci-bot", http.MethodGet, "/api/v1/x", nil, nil, nil, fn)
 	if err != nil {
-		t.Fatalf("dispatchAsRobot failed: %v", err)
+		t.Fatalf("dispatchAsMCPClient failed: %v", err)
 	}
 	if res.Status != http.StatusOK {
 		t.Errorf("status = %d, want 200", res.Status)
 	}
-	if gotUserID != "robot:ci-bot" {
-		t.Errorf("claims UserID = %q, want robot:ci-bot", gotUserID)
+	if gotUserID != "mcpclient:ci-bot" {
+		t.Errorf("claims UserID = %q, want mcpclient:ci-bot", gotUserID)
 	}
-	if gotRole != string(auth.RoleRobot) {
-		t.Errorf("claims Role = %q, want robot", gotRole)
+	if gotRole != string(auth.RoleMCPClient) {
+		t.Errorf("claims Role = %q, want mcpClient", gotRole)
 	}
 	if gotAdmin {
-		t.Error("robot claims must not be admin")
+		t.Error("mcpClient claims must not be admin")
 	}
 }
 
-func TestDispatchAsRobot_PathAndBody(t *testing.T) {
-	h, _ := newRobotsTestHandler(t)
+func TestDispatchAsMCPClient_PathAndBody(t *testing.T) {
+	h, _ := newMCPClientsTestHandler(t)
 
 	var gotPath string
 	var gotQuery url.Values
@@ -76,9 +76,9 @@ func TestDispatchAsRobot_PathAndBody(t *testing.T) {
 	}
 
 	query := url.Values{"a": []string{"b"}}
-	res, err := h.dispatchAsRobot(t.Context(), "ci-bot", http.MethodPost, ScenariosRunPath, query, map[string]string{"k": "v"}, map[string]string{"X-Test": "1"}, fn)
+	res, err := h.dispatchAsMCPClient(t.Context(), "ci-bot", http.MethodPost, ScenariosRunPath, query, map[string]string{"k": "v"}, map[string]string{"X-Test": "1"}, fn)
 	if err != nil {
-		t.Fatalf("dispatchAsRobot failed: %v", err)
+		t.Fatalf("dispatchAsMCPClient failed: %v", err)
 	}
 	if res.Status != http.StatusCreated {
 		t.Errorf("status = %d, want 201", res.Status)

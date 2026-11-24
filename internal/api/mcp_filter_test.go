@@ -171,7 +171,7 @@ func graphRunFixture() *krknv1alpha1.KrknGraphRun {
 			},
 			TargetRequestID: "tr1",
 			TargetClusters:  map[string][]string{"krkn-operator": {"cluster-a", "cluster-b"}},
-			OwnerUserID:     "robot:ci-bot",
+			OwnerUserID:     "mcpclient:ci-bot",
 		},
 		Status: krknv1alpha1.KrknGraphRunStatus{
 			Phase: "Running",
@@ -267,7 +267,7 @@ func TestRedactGraphNodes_NoEnvValues(t *testing.T) {
 }
 
 func TestGraphTargetURLs_TargetRequestMissing(t *testing.T) {
-	h, _ := newRobotsTestHandler(t)
+	h, _ := newMCPClientsTestHandler(t)
 	gr := graphRunFixture()
 	gr.Spec.TargetRequestID = "gone"
 

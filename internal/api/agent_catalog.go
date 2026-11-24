@@ -17,16 +17,16 @@ limitations under the License.
 // Typed agent facade handlers for the scenario catalog and available
 // resources.
 //
-// Three routes are served (all POST, robot opaque Bearer tokens only):
+// Three routes are served (all POST, mcpClient opaque Bearer tokens only):
 //
 //	POST /api/v1/agent/scenarios/list    (krkn_list_scenarios)
 //	POST /api/v1/agent/scenarios/detail  (krkn_get_scenario_detail)
 //	POST /api/v1/agent/resources/available (krkn_list_available_resources)
 //
 // The scenario list and scenario detail routes dispatch in-process to the existing REST scenario handlers with
-// robot claims (the same internal path the MCP mount uses); registry access
+// mcpClient claims (the same internal path the MCP mount uses); registry access
 // checks stay there. The available-resources route aggregates registries, cloud credentials and files
-// the robot can use — never secret values or file bodies.
+// the mcpClient can use — never secret values or file bodies.
 package api
 
 import (
@@ -42,7 +42,7 @@ func (h *Handler) AgentListScenarios(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -52,7 +52,7 @@ func (h *Handler) AgentListScenarios(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.ListScenariosInput{RegistryName: req.RegistryName}
-	out, err := (&mcpBackend{h: h}).ListScenarios(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).ListScenarios(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -76,7 +76,7 @@ func (h *Handler) AgentGetScenarioDetail(w http.ResponseWriter, r *http.Request)
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -89,7 +89,7 @@ func (h *Handler) AgentGetScenarioDetail(w http.ResponseWriter, r *http.Request)
 		ScenarioName: req.ScenarioName,
 		RegistryName: req.RegistryName,
 	}
-	out, err := (&mcpBackend{h: h}).GetScenarioDetail(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).GetScenarioDetail(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -103,7 +103,7 @@ func (h *Handler) AgentListAvailableResources(w http.ResponseWriter, r *http.Req
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -112,7 +112,7 @@ func (h *Handler) AgentListAvailableResources(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).ListAvailableResources(r.Context(), robot.Principal(), struct{}{})
+	out, err := (&mcpBackend{h: h}).ListAvailableResources(r.Context(), mcpClient.Principal(), struct{}{})
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

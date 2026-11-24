@@ -16,12 +16,12 @@ limitations under the License.
 
 // Typed agent facade handlers for workflow reads.
 //
-// Two routes are served (both POST, robot opaque Bearer tokens only):
+// Two routes are served (both POST, mcpClient opaque Bearer tokens only):
 //
 //	POST /api/v1/agent/workflows/list (krkn_list_workflows)
 //	POST /api/v1/agent/workflows/get  (krkn_get_workflow)
 //
-// Both dispatch in-process to the existing workflow file handlers with robot
+// Both dispatch in-process to the existing workflow file handlers with mcpClient
 // claims. The list carries ID/name/description/nodeCount/categories only
 // (never node configuration); the detail carries redacted node definitions
 // (env keys and volume references, never env values or file contents).
@@ -40,7 +40,7 @@ func (h *Handler) AgentListWorkflows(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -49,7 +49,7 @@ func (h *Handler) AgentListWorkflows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).ListWorkflows(r.Context(), robot.Principal(), struct{}{})
+	out, err := (&mcpBackend{h: h}).ListWorkflows(r.Context(), mcpClient.Principal(), struct{}{})
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -74,7 +74,7 @@ func (h *Handler) AgentGetWorkflow(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -84,7 +84,7 @@ func (h *Handler) AgentGetWorkflow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.WorkflowRefInput{WorkflowID: req.WorkflowID}
-	out, err := (&mcpBackend{h: h}).GetWorkflow(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).GetWorkflow(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

@@ -27,7 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
-// NewHandler builds the stateless Streamable HTTP MCP endpoint behind robot
+// NewHandler builds the stateless Streamable HTTP MCP endpoint behind mcpClient
 // bearer authentication. The handler is safe to serve from any replica: no
 // session state is kept in process memory.
 func NewHandler(backend Backend, verify TokenVerifier, version string) http.Handler {
@@ -59,28 +59,28 @@ func verifyAdapter(verify TokenVerifier) mcpauth.TokenVerifier {
 			return nil, errors.New("authentication temporarily unavailable")
 		}
 		return &mcpauth.TokenInfo{
-			UserID:     "robot:" + identity.Name,
+			UserID:     "mcpclient:" + identity.Name,
 			Expiration: identity.ExpiresAt,
-			Extra:      map[string]any{"robot": identity.Name},
+			Extra:      map[string]any{"mcpClient": identity.Name},
 		}, nil
 	}
 }
 
-// principalFromRequest extracts the robot identity the SDK stored on the
+// principalFromRequest extracts the mcpClient identity the SDK stored on the
 // request. Missing or malformed identity fails closed.
 func principalFromRequest(req *mcp.CallToolRequest) (Principal, error) {
 	if req.Extra == nil || req.Extra.TokenInfo == nil {
 		return Principal{}, errors.New("unauthenticated request")
 	}
-	raw, ok := req.Extra.TokenInfo.Extra["robot"]
+	raw, ok := req.Extra.TokenInfo.Extra["mcpClient"]
 	if !ok {
-		return Principal{}, errors.New("missing robot identity")
+		return Principal{}, errors.New("missing mcpClient identity")
 	}
 	name, ok := raw.(string)
 	if !ok || name == "" {
-		return Principal{}, errors.New("invalid robot identity")
+		return Principal{}, errors.New("invalid mcpClient identity")
 	}
-	return Principal{RobotName: name}, nil
+	return Principal{MCPClientName: name}, nil
 }
 
 // toolError converts an error into an MCP tool error result. Non-BackendError

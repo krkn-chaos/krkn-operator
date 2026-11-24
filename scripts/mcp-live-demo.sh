@@ -3,8 +3,8 @@
 #
 # Usage (run from the repo root):
 #   oc login <api-url> -u kubeadmin -p <password>   # first
-#   ./scripts/mcp-live-demo.sh setup                             # deploy + bootstrap + robot
-#   ./scripts/mcp-live-demo.sh token                             # print the robot token
+#   ./scripts/mcp-live-demo.sh setup                             # deploy + bootstrap + mcpClient
+#   ./scripts/mcp-live-demo.sh token                             # print the mcpClient token
 #   ./scripts/mcp-live-demo.sh call '<json>'                     # raw MCP tool call
 #   ./scripts/mcp-live-demo.sh cleanup                           # remove everything
 #
@@ -14,8 +14,8 @@ set -euo pipefail
 NS="${KRKN_LIVE_NS:-krkn-live-test}"
 API_PORT="${KRKN_LIVE_PORT:-18080}"
 LOG="${TMPDIR:-/tmp}/krkn-live-operator.log"
-TOKEN_FILE="${TMPDIR:-/tmp}/krkn-live-robot-token.txt"
-ROBOT="${KRKN_LIVE_ROBOT:-manual-bot}"
+TOKEN_FILE="${TMPDIR:-/tmp}/krkn-live-mcp-client-token.txt"
+MCP_CLIENT="${KRKN_LIVE_MCP_CLIENT:-manual-bot}"
 BIN="${TMPDIR:-/tmp}/krkn-operator-live"
 CLUSTER_API=$(oc whoami --show-server 2>/dev/null) || { echo "Run 'oc login' first"; exit 1; }
 
@@ -39,7 +39,7 @@ setup() {
     > "$LOG" 2>&1 &
   echo $! > "${TMPDIR:-/tmp}/krkn-live-operator.pid"
 
-  echo "==> Creating group + robot + target"
+  echo "==> Creating group + mcpClient + target"
   kubectl apply -f - >/dev/null <<EOF
 apiVersion: krkn.krkn-chaos.dev/v1alpha1
 kind: KrknUserGroup
@@ -50,21 +50,21 @@ spec:
     "$CLUSTER_API": {actions: ["view", "run", "cancel"]}
 ---
 apiVersion: krkn.krkn-chaos.dev/v1alpha1
-kind: KrknRobot
+kind: KrknMCPClient
 metadata:
-  name: $ROBOT
+  name: $MCP_CLIENT
   namespace: $NS
   labels: {group.krkn.krkn-chaos.dev/live-sre: "true"}
-spec: {description: manual test robot}
+spec: {description: manual test mcpClient}
 EOF
 
   # Kubeconfig secret: the controller expects JSON {"kubeconfig": "<base64>"}.
-  python3 - "$NS" "$ROBOT" "$TOKEN_FILE" <<'PYEOF'
+  python3 - "$NS" "$MCP_CLIENT" "$TOKEN_FILE" <<'PYEOF'
 import base64, hashlib, json, os, secrets, subprocess, sys, datetime
-ns, robot, token_file = sys.argv[1], sys.argv[2], sys.argv[3]
-uid = subprocess.check_output(["kubectl","get","krknrobot",robot,"-n",ns,
+ns, mcpClient, token_file = sys.argv[1], sys.argv[2], sys.argv[3]
+uid = subprocess.check_output(["kubectl","get","krknmcpclient",mcpClient,"-n",ns,
     "-o","jsonpath={.metadata.uid}"]).decode().strip()
-token = f"krkn_robot_{robot}." + base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
+token = f"krkn_mcpclient_{mcpClient}." + base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
 expires = (datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=90)).strftime("%Y-%m-%dT%H:%M:%SZ")
 kube_raw = open(os.path.expanduser("~/.kube/config"), "rb").read()
 kube = json.dumps({"kubeconfig": base64.b64encode(kube_raw).decode()})
@@ -74,17 +74,17 @@ subprocess.run(["kubectl","create","secret","generic","live-target-kubeconfig","
 secret = f"""apiVersion: v1
 kind: Secret
 metadata:
-  name: krknrobot-{robot}-token
+  name: krknmcpclient-{mcpClient}-token
   namespace: {ns}
   labels:
-    krkn.krkn-chaos.dev/robot-token: "true"
-    krkn.krkn-chaos.dev/robot: {robot}
+    krkn.krkn-chaos.dev/mcp-client-token: "true"
+    krkn.krkn-chaos.dev/mcp-client: {mcpClient}
 type: Opaque
 stringData:
   tokenHash: {hashlib.sha256(token.encode()).hexdigest()}
   tokenId: {secrets.token_hex(4)}
   expiresAt: "{expires}"
-  robotUID: {uid}
+  mcpClientUID: {uid}
 """
 subprocess.run(["kubectl","apply","-f","-"], input=secret.encode(), check=True,
     stdout=subprocess.DEVNULL)
@@ -112,7 +112,7 @@ EOF
   echo "==> Waiting for API server"
   until curl -s -o /dev/null -m 2 "http://localhost:$API_PORT/api/mcp" -X POST; do sleep 2; done
   echo "Ready. MCP endpoint: http://localhost:$API_PORT/api/mcp"
-  echo "Robot token (shown once): $(cat "$TOKEN_FILE")"
+  echo "MCPClient token (shown once): $(cat "$TOKEN_FILE")"
   echo
   echo "Quick test:"
   echo "  ./scripts/mcp-live-demo.sh call '{\"name\":\"krkn_whoami\",\"arguments\":{}}'"

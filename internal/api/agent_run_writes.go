@@ -16,16 +16,16 @@ limitations under the License.
 
 // Typed agent facade handlers for scenario-run destructive writes.
 //
-// Two routes are served (both POST, robot opaque Bearer tokens only):
+// Two routes are served (both POST, mcpClient opaque Bearer tokens only):
 //
 //	POST /api/v1/agent/scenario-runs/cancel-job (krkn_cancel_job)
 //	POST /api/v1/agent/scenario-runs/delete     (krkn_delete_scenario_run)
 //
 // Both handlers reuse the common facade pattern: authenticate, decode the typed
 // Agent<Op>Request, invoke the existing mcpBackend write method in-process
-// with the robot Principal, convert the output field-for-field and encode it
+// with the mcpClient Principal, convert the output field-for-field and encode it
 // bare as 200. There is no approval gate and no approvalReference
-// field; authorization is the existing robot/group/cluster model enforced
+// field; authorization is the existing mcpClient/group/cluster model enforced
 // inside the backend (cancel-job checks cancel on that job's cluster, delete performs
 // complete deletion including jobs via DeleteScenarioRunComplete, rechecking
 // cancel on every nonempty job cluster URL). Writes are never auto-retried
@@ -50,7 +50,7 @@ func (h *Handler) AgentCancelJob(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -63,7 +63,7 @@ func (h *Handler) AgentCancelJob(w http.ResponseWriter, r *http.Request) {
 		ScenarioRunName: req.ScenarioRunName,
 		JobID:           req.JobID,
 	}
-	out, err := (&mcpBackend{h: h}).CancelJob(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).CancelJob(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -80,7 +80,7 @@ func (h *Handler) AgentDeleteScenarioRun(w http.ResponseWriter, r *http.Request)
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -90,7 +90,7 @@ func (h *Handler) AgentDeleteScenarioRun(w http.ResponseWriter, r *http.Request)
 	}
 
 	in := mcpserver.ScenarioRunRefInput{ScenarioRunName: req.ScenarioRunName}
-	out, err := (&mcpBackend{h: h}).DeleteCompleteScenarioRun(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).DeleteCompleteScenarioRun(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

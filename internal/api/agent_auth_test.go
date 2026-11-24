@@ -31,13 +31,13 @@ import (
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 )
 
-// newAgentAuthTestHandler builds a Handler wired to a robot token service over
-// a fake client with a deterministic clock, reusing the robot token test
+// newAgentAuthTestHandler builds a Handler wired to a mcpClient token service over
+// a fake client with a deterministic clock, reusing the mcpClient token test
 // harness. Returns the handler and a pointer to the controllable clock.
-func newAgentAuthTestHandler(t *testing.T, robots ...runtime.Object) (*Handler, *time.Time) {
+func newAgentAuthTestHandler(t *testing.T, mcpClients ...runtime.Object) (*Handler, *time.Time) {
 	t.Helper()
-	svc, c, now := newRobotTokenTestService(t, robots...)
-	return &Handler{client: c, namespace: "default", robotTokens: svc}, now
+	svc, c, now := newMCPClientTokenTestService(t, mcpClients...)
+	return &Handler{client: c, namespace: "default", mcpClientTokens: svc}, now
 }
 
 // agentAuthRequest builds a GET request with the given Authorization header
@@ -56,9 +56,9 @@ func bearerHeader(token string) string {
 }
 
 func TestAuthenticateAgent(t *testing.T) {
-	t.Run("valid token returns verified robot context", func(t *testing.T) {
-		h, now := newAgentAuthTestHandler(t, robotFixtureWithUID("ci-bot", "uid-ci-bot", false))
-		issued, err := h.robotTokens.Issue(context.Background(), "ci-bot")
+	t.Run("valid token returns verified mcpClient context", func(t *testing.T) {
+		h, now := newAgentAuthTestHandler(t, mcpClientFixtureWithUID("ci-bot", "uid-ci-bot", false))
+		issued, err := h.mcpClientTokens.Issue(context.Background(), "ci-bot")
 		if err != nil {
 			t.Fatalf("Issue failed: %v", err)
 		}
@@ -67,11 +67,11 @@ func TestAuthenticateAgent(t *testing.T) {
 		if err != nil {
 			t.Fatalf("AuthenticateAgent failed: %v", err)
 		}
-		if got.RobotName != "ci-bot" {
-			t.Errorf("RobotName = %q, want %q", got.RobotName, "ci-bot")
+		if got.MCPClientName != "ci-bot" {
+			t.Errorf("MCPClientName = %q, want %q", got.MCPClientName, "ci-bot")
 		}
-		if got.RobotUID != "uid-ci-bot" {
-			t.Errorf("RobotUID = %q, want %q", got.RobotUID, "uid-ci-bot")
+		if got.MCPClientUID != "uid-ci-bot" {
+			t.Errorf("MCPClientUID = %q, want %q", got.MCPClientUID, "uid-ci-bot")
 		}
 		if !got.ExpiresAt.Equal(issued.ExpiresAt) {
 			t.Errorf("ExpiresAt = %v, want %v", got.ExpiresAt, issued.ExpiresAt)
@@ -79,8 +79,8 @@ func TestAuthenticateAgent(t *testing.T) {
 		if !got.ValidatedAt.Equal(*now) {
 			t.Errorf("ValidatedAt = %v, want %v", got.ValidatedAt, *now)
 		}
-		if p := got.Principal(); p.RobotName != "ci-bot" {
-			t.Errorf("Principal().RobotName = %q, want %q", p.RobotName, "ci-bot")
+		if p := got.Principal(); p.MCPClientName != "ci-bot" {
+			t.Errorf("Principal().MCPClientName = %q, want %q", p.MCPClientName, "ci-bot")
 		}
 	})
 
@@ -101,7 +101,7 @@ func TestAuthenticateAgent(t *testing.T) {
 		{
 			name: "wrong scheme",
 			setup: func(t *testing.T, h *Handler, now *time.Time) (string, string) {
-				return "Basic krkn_robot_ci-bot.xxx", ""
+				return "Basic krkn_mcpclient_ci-bot.xxx", ""
 			},
 			wantErr: errAgentAuthMalformedHeader,
 		},
@@ -122,15 +122,15 @@ func TestAuthenticateAgent(t *testing.T) {
 		{
 			name: "garbage token",
 			setup: func(t *testing.T, h *Handler, now *time.Time) (string, string) {
-				token := "not-a-robot-token"
+				token := "not-a-mcp-client-token"
 				return bearerHeader(token), token
 			},
 			wantErr: errAgentTokenInvalid,
 		},
 		{
-			name: "unknown robot name in token",
+			name: "unknown mcpClient name in token",
 			setup: func(t *testing.T, h *Handler, now *time.Time) (string, string) {
-				token := "krkn_robot_ghost.AAAA"
+				token := "krkn_mcpclient_ghost.AAAA"
 				return bearerHeader(token), token
 			},
 			wantErr: errAgentTokenInvalid,
@@ -138,11 +138,11 @@ func TestAuthenticateAgent(t *testing.T) {
 		{
 			name: "expired token",
 			setup: func(t *testing.T, h *Handler, now *time.Time) (string, string) {
-				issued, err := h.robotTokens.Issue(context.Background(), "ci-bot")
+				issued, err := h.mcpClientTokens.Issue(context.Background(), "ci-bot")
 				if err != nil {
 					t.Fatalf("Issue failed: %v", err)
 				}
-				*now = now.Add(robotTokenTTL + time.Minute)
+				*now = now.Add(mcpClientTokenTTL + time.Minute)
 				return bearerHeader(issued.Token), issued.Token
 			},
 			wantErr: errAgentTokenExpired,
@@ -150,11 +150,11 @@ func TestAuthenticateAgent(t *testing.T) {
 		{
 			name: "revoked token",
 			setup: func(t *testing.T, h *Handler, now *time.Time) (string, string) {
-				issued, err := h.robotTokens.Issue(context.Background(), "ci-bot")
+				issued, err := h.mcpClientTokens.Issue(context.Background(), "ci-bot")
 				if err != nil {
 					t.Fatalf("Issue failed: %v", err)
 				}
-				if err := h.robotTokens.Revoke(context.Background(), "ci-bot"); err != nil {
+				if err := h.mcpClientTokens.Revoke(context.Background(), "ci-bot"); err != nil {
 					t.Fatalf("Revoke failed: %v", err)
 				}
 				return bearerHeader(issued.Token), issued.Token
@@ -166,19 +166,19 @@ func TestAuthenticateAgent(t *testing.T) {
 			wantErr: errAgentTokenInvalid,
 		},
 		{
-			name: "disabled robot",
+			name: "disabled mcpClient",
 			setup: func(t *testing.T, h *Handler, now *time.Time) (string, string) {
-				issued, err := h.robotTokens.Issue(context.Background(), "ci-bot")
+				issued, err := h.mcpClientTokens.Issue(context.Background(), "ci-bot")
 				if err != nil {
 					t.Fatalf("Issue failed: %v", err)
 				}
-				robot := &krknv1alpha1.KrknRobot{}
-				if err := h.client.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, robot); err != nil {
-					t.Fatalf("get robot: %v", err)
+				mcpClient := &krknv1alpha1.KrknMCPClient{}
+				if err := h.client.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, mcpClient); err != nil {
+					t.Fatalf("get mcpclient: %v", err)
 				}
-				robot.Spec.Disabled = true
-				if err := h.client.Update(context.Background(), robot); err != nil {
-					t.Fatalf("disable robot: %v", err)
+				mcpClient.Spec.Disabled = true
+				if err := h.client.Update(context.Background(), mcpClient); err != nil {
+					t.Fatalf("disable mcpclient: %v", err)
 				}
 				return bearerHeader(issued.Token), issued.Token
 			},
@@ -187,7 +187,7 @@ func TestAuthenticateAgent(t *testing.T) {
 		{
 			name: "tampered token",
 			setup: func(t *testing.T, h *Handler, now *time.Time) (string, string) {
-				issued, err := h.robotTokens.Issue(context.Background(), "ci-bot")
+				issued, err := h.mcpClientTokens.Issue(context.Background(), "ci-bot")
 				if err != nil {
 					t.Fatalf("Issue failed: %v", err)
 				}
@@ -200,14 +200,14 @@ func TestAuthenticateAgent(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h, now := newAgentAuthTestHandler(t, robotFixtureWithUID("ci-bot", "uid-ci-bot", false))
+			h, now := newAgentAuthTestHandler(t, mcpClientFixtureWithUID("ci-bot", "uid-ci-bot", false))
 			header, token := tt.setup(t, h, now)
 
 			got, err := h.AuthenticateAgent(context.Background(), agentAuthRequest(header))
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("AuthenticateAgent err = %v, want %v", err, tt.wantErr)
 			}
-			if got.RobotName != "" || got.RobotUID != "" {
+			if got.MCPClientName != "" || got.MCPClientUID != "" {
 				t.Errorf("context = %+v, want zero value on failure", got)
 			}
 			if token != "" {
@@ -243,8 +243,8 @@ func TestAgentAuthErrorStatus(t *testing.T) {
 }
 
 func TestAuthenticateAgent_RevalidatesEveryRequest(t *testing.T) {
-	h, _ := newAgentAuthTestHandler(t, robotFixtureWithUID("ci-bot", "uid-ci-bot", false))
-	issued, err := h.robotTokens.Issue(context.Background(), "ci-bot")
+	h, _ := newAgentAuthTestHandler(t, mcpClientFixtureWithUID("ci-bot", "uid-ci-bot", false))
+	issued, err := h.mcpClientTokens.Issue(context.Background(), "ci-bot")
 	if err != nil {
 		t.Fatalf("Issue failed: %v", err)
 	}
@@ -253,7 +253,7 @@ func TestAuthenticateAgent_RevalidatesEveryRequest(t *testing.T) {
 	if _, err := h.AuthenticateAgent(context.Background(), r); err != nil {
 		t.Fatalf("first AuthenticateAgent failed: %v", err)
 	}
-	if err := h.robotTokens.Revoke(context.Background(), "ci-bot"); err != nil {
+	if err := h.mcpClientTokens.Revoke(context.Background(), "ci-bot"); err != nil {
 		t.Fatalf("Revoke failed: %v", err)
 	}
 	// No caching: the very next request must observe the revocation.

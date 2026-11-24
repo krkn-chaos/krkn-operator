@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 // Package mcpserver hosts the krkn-operator MCP endpoint: the SDK server,
-// tool schemas, robot bearer-token authentication and audit logging.
+// tool schemas, mcpClient bearer-token authentication and audit logging.
 // It depends only on the Backend interface implemented in internal/api,
 // so all authorization and data access stay in the existing REST layer.
 package mcpserver
@@ -29,17 +29,17 @@ import (
 
 // Principal identifies the authenticated caller of an MCP tool.
 type Principal struct {
-	RobotName string
+	MCPClientName string
 }
 
-// RobotIdentity is the verified identity behind a bearer token.
-type RobotIdentity struct {
+// MCPClientIdentity is the verified identity behind a bearer token.
+type MCPClientIdentity struct {
 	Name      string
 	ExpiresAt time.Time
 }
 
-// TokenVerifier validates a robot bearer token.
-type TokenVerifier func(ctx context.Context, token string) (RobotIdentity, error)
+// TokenVerifier validates a mcpClient bearer token.
+type TokenVerifier func(ctx context.Context, token string) (MCPClientIdentity, error)
 
 // ErrInvalidCredentials is returned by a TokenVerifier when the token is not
 // valid. It maps to a 401; any other verifier error maps to a generic 500.

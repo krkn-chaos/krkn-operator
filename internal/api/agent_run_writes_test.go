@@ -82,10 +82,10 @@ func TestAgentRunWritesCancelJob(t *testing.T) {
 		assert.NotContains(t, w.Body.String(), token)
 	})
 
-	t.Run("view-only robot is 403 forbidden with zero mutation", func(t *testing.T) {
+	t.Run("view-only mcpClient is 403 forbidden with zero mutation", func(t *testing.T) {
 		h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1())
 
-		// A view-only robot cancels job-a, which lives on cluster A.
+		// A view-only mcpClient cancels job-a, which lives on cluster A.
 		viewer := &krknv1alpha1.KrknUserGroup{
 			ObjectMeta: metav1.ObjectMeta{Name: "viewers", Namespace: "default"},
 			Spec: krknv1alpha1.KrknUserGroupSpec{
@@ -96,10 +96,10 @@ func TestAgentRunWritesCancelJob(t *testing.T) {
 			},
 		}
 		require.NoError(t, h.client.Create(t.Context(), viewer))
-		viewerRobot := robotFixture("viewer-bot", false)
-		viewerRobot.Labels = map[string]string{"group.krkn.krkn-chaos.dev/viewers": "true"}
-		require.NoError(t, h.client.Create(t.Context(), viewerRobot))
-		viewerToken, err := h.robotTokens.Issue(t.Context(), "viewer-bot")
+		viewerMCPClient := mcpClientFixture("viewer-bot", false)
+		viewerMCPClient.Labels = map[string]string{"group.krkn.krkn-chaos.dev/viewers": "true"}
+		require.NoError(t, h.client.Create(t.Context(), viewerMCPClient))
+		viewerToken, err := h.mcpClientTokens.Issue(t.Context(), "viewer-bot")
 		require.NoError(t, err)
 
 		before := getScenarioRun(t, h.client, "r1").Status.ClusterJobs

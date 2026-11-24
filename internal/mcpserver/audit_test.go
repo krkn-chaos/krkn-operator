@@ -81,7 +81,7 @@ func TestWithAudit_Outcome(t *testing.T) {
 	}{
 		{
 			name:        "ok",
-			backend:     &stubBackend{whoami: WhoAmIOutput{RobotName: "ci-bot"}},
+			backend:     &stubBackend{whoami: WhoAmIOutput{MCPClientName: "ci-bot"}},
 			wantOutcome: "ok",
 		},
 		{

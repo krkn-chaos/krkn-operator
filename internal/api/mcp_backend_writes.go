@@ -38,7 +38,7 @@ import (
 
 // mcpIdempotencyKeyLabel marks a run created through the MCP endpoint with the
 // client-supplied idempotency key, so retries do not start duplicate
-// experiments. The key is scoped to the submitting robot via the owner check.
+// experiments. The key is scoped to the submitting mcpClient via the owner check.
 //
 // For scenario runs the label is a secondary lookup aid: the primary duplicate
 // suppression is the deterministic run name derived by idempotentRunName, which
@@ -61,15 +61,15 @@ func validateIdempotencyKey(key string) error {
 }
 
 // idempotentRunName derives a deterministic, DNS-1123-safe run name from the
-// robot and idempotency key. PostScenarioRun uses the sanitized customRunName
+// mcpClient and idempotency key. PostScenarioRun uses the sanitized customRunName
 // as the KrknScenarioRun resource name, so a retry or concurrent duplicate
 // submission with the same key hits Kubernetes name uniqueness and the create
 // fails with AlreadyExists — making the key atomic with creation, with no
-// create-then-label window. The robot name is hashed in so keys are scoped per
-// robot, and the "mcp-idem-" prefix namespaces the derived name away from
+// create-then-label window. The mcpClient name is hashed in so keys are scoped per
+// mcpClient, and the "mcp-idem-" prefix namespaces the derived name away from
 // client-supplied custom run names.
-func idempotentRunName(robotName, key string) string {
-	sum := sha256.Sum256([]byte("robot:" + robotName + "\x00" + key))
+func idempotentRunName(mcpClientName, key string) string {
+	sum := sha256.Sum256([]byte("mcpclient:" + mcpClientName + "\x00" + key))
 	return "mcp-idem-" + hex.EncodeToString(sum[:8])
 }
 
@@ -107,8 +107,8 @@ func sortIdempotencyCandidates(cands []idempotencyCandidate) {
 	})
 }
 
-// findIdempotencyScenarioRun returns the robot-owned run previously created
-// with the given idempotency key, if any. Only runs owned by this robot and
+// findIdempotencyScenarioRun returns the mcpClient-owned run previously created
+// with the given idempotency key, if any. Only runs owned by this mcpClient and
 // visible to it are considered, so a key never leaks another principal's run.
 func (b *mcpBackend) findIdempotencyScenarioRun(ctx context.Context, p mcpserver.Principal, key string) (mcpserver.RunStartedOutput, bool, error) {
 	runs := &krknv1alpha1.KrknScenarioRunList{}
@@ -121,7 +121,7 @@ func (b *mcpBackend) findIdempotencyScenarioRun(ctx context.Context, p mcpserver
 
 	cands := make([]idempotencyCandidate, 0, len(runs.Items))
 	for i := range runs.Items {
-		if runs.Items[i].Spec.OwnerUserID == "robot:"+p.RobotName {
+		if runs.Items[i].Spec.OwnerUserID == "mcpclient:"+p.MCPClientName {
 			cands = append(cands, idempotencyCandidate{
 				name:    runs.Items[i].Name,
 				created: runs.Items[i].CreationTimestamp,
@@ -144,7 +144,7 @@ func (b *mcpBackend) findIdempotencyScenarioRun(ctx context.Context, p mcpserver
 }
 
 // resolveIdempotencyScenarioConflict maps a 409 conflict from the create
-// dispatch to the existing run when that run belongs to this robot and was
+// dispatch to the existing run when that run belongs to this mcpClient and was
 // created with the same idempotency key — either because a concurrent
 // duplicate submission won the deterministic-name race, or because an earlier
 // attempt succeeded but its label patch failed. handled is false when the
@@ -155,7 +155,7 @@ func (b *mcpBackend) resolveIdempotencyScenarioConflict(ctx context.Context, p m
 	if err := b.h.client.Get(ctx, client.ObjectKey{Name: runName, Namespace: b.h.namespace}, run); err != nil {
 		return mcpserver.RunStartedOutput{}, false
 	}
-	if run.Spec.OwnerUserID != "robot:"+p.RobotName {
+	if run.Spec.OwnerUserID != "mcpclient:"+p.MCPClientName {
 		return mcpserver.RunStartedOutput{}, false
 	}
 	if run.Labels[mcpIdempotencyKeyLabel] != key && runName != derivedName {
@@ -187,7 +187,7 @@ func (b *mcpBackend) labelScenarioRunIdempotent(ctx context.Context, runName, ke
 	}
 }
 
-// findIdempotencyGraphRun returns the robot-owned graph run previously created
+// findIdempotencyGraphRun returns the mcpClient-owned graph run previously created
 // with the given idempotency key, if any.
 //
 // Unlike scenario runs, graph runs cannot use deterministic naming:
@@ -196,7 +196,7 @@ func (b *mcpBackend) labelScenarioRunIdempotent(ctx context.Context, runName, ke
 // "graphrun-<uuid8>" name server-side. The label-based check-create-label
 // sequence is therefore the best the REST contract allows; a submission racing
 // the post-create label patch can still create a second run, though the owner
-// scoping below means it can only ever duplicate this robot's own run.
+// scoping below means it can only ever duplicate this mcpClient's own run.
 func (b *mcpBackend) findIdempotencyGraphRun(ctx context.Context, p mcpserver.Principal, key string) (mcpserver.RunStartedOutput, bool, error) {
 	runs := &krknv1alpha1.KrknGraphRunList{}
 	if err := b.h.client.List(ctx, runs,
@@ -208,7 +208,7 @@ func (b *mcpBackend) findIdempotencyGraphRun(ctx context.Context, p mcpserver.Pr
 
 	cands := make([]idempotencyCandidate, 0, len(runs.Items))
 	for i := range runs.Items {
-		if runs.Items[i].Spec.OwnerUserID == "robot:"+p.RobotName {
+		if runs.Items[i].Spec.OwnerUserID == "mcpclient:"+p.MCPClientName {
 			cands = append(cands, idempotencyCandidate{
 				name:    runs.Items[i].Name,
 				created: runs.Items[i].CreationTimestamp,
@@ -247,7 +247,7 @@ func (b *mcpBackend) labelGraphRunIdempotent(ctx context.Context, runName, key s
 	}
 }
 
-// RunScenario dispatches POST /api/v1/scenarios/run as the robot, so every
+// RunScenario dispatches POST /api/v1/scenarios/run as the mcpClient, so every
 // existing validation (run permission on all targets, file, registry, cloud
 // credential and Elasticsearch access) runs unchanged.
 func (b *mcpBackend) RunScenario(ctx context.Context, p mcpserver.Principal, in mcpserver.RunScenarioInput) (mcpserver.RunStartedOutput, error) {
@@ -263,7 +263,7 @@ func (b *mcpBackend) RunScenario(ctx context.Context, p mcpserver.Principal, in 
 	}
 
 	// PostScenarioRun uses the sanitized customRunName as the resource name,
-	// so deriving the name from (robot, key) makes the idempotency key atomic
+	// so deriving the name from (mcpClient, key) makes the idempotency key atomic
 	// with creation: a retry or concurrent duplicate gets AlreadyExists from
 	// Kubernetes instead of starting a second experiment. When the client
 	// supplies its own customRunName, that name already provides uniqueness
@@ -271,7 +271,7 @@ func (b *mcpBackend) RunScenario(ctx context.Context, p mcpserver.Principal, in 
 	customRunName := in.CustomRunName
 	derivedRunName := ""
 	if in.IdempotencyKey != "" && customRunName == "" {
-		derivedRunName = idempotentRunName(p.RobotName, in.IdempotencyKey)
+		derivedRunName = idempotentRunName(p.MCPClientName, in.IdempotencyKey)
 		customRunName = derivedRunName
 	}
 
@@ -290,13 +290,13 @@ func (b *mcpBackend) RunScenario(ctx context.Context, p mcpserver.Principal, in 
 		ResiliencyScoreEnabled:  in.ResiliencyScoreEnabled,
 	}
 
-	res, err := b.h.dispatchAsRobot(ctx, p.RobotName, "POST", ScenariosRunPath, nil, req, nil, b.h.PostScenarioRun)
+	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "POST", ScenariosRunPath, nil, req, nil, b.h.PostScenarioRun)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
 	if err := backendErrorFromWriteDispatch(res); err != nil {
 		// A 409 means a run with the effective name already exists. When it is
-		// this robot's run for the same key, return it instead of the error.
+		// this mcpClient's run for the same key, return it instead of the error.
 		if in.IdempotencyKey != "" {
 			var be *mcpserver.BackendError
 			if errors.As(err, &be) && be.Code == mcpserver.CodeConflict {
@@ -378,7 +378,7 @@ func (b *mcpBackend) ReplayScenarioRun(ctx context.Context, p mcpserver.Principa
 			"original target request is unavailable; call krkn_list_clusters and pass targetRequestId")
 	}
 
-	payload, err := b.h.reconstructScenarioRunPayload(withRobotClaims(ctx, p.RobotName), run)
+	payload, err := b.h.reconstructScenarioRunPayload(withMCPClientClaims(ctx, p.MCPClientName), run)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -388,7 +388,7 @@ func (b *mcpBackend) ReplayScenarioRun(ctx context.Context, p mcpserver.Principa
 	}
 	payload.ScenarioImage = ""
 
-	res, err := b.h.dispatchAsRobot(ctx, p.RobotName, "POST", ScenariosRunPath, nil, payload, nil, b.h.PostScenarioRun)
+	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "POST", ScenariosRunPath, nil, payload, nil, b.h.PostScenarioRun)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -408,10 +408,10 @@ func (b *mcpBackend) ReplayScenarioRun(ctx context.Context, p mcpserver.Principa
 }
 
 // CancelJob dispatches DELETE /api/v1/scenarios/run/jobs/{jobID} as the
-// robot. DeleteSingleJob parses that path and itself checks cancel
+// mcpClient. DeleteSingleJob parses that path and itself checks cancel
 // permission on the job's cluster.
 func (b *mcpBackend) CancelJob(ctx context.Context, p mcpserver.Principal, in mcpserver.CancelJobInput) (mcpserver.ActionOutput, error) {
-	// The job must belong to a run visible to the robot.
+	// The job must belong to a run visible to the mcpClient.
 	run, err := b.getVisibleScenarioRun(ctx, p, in.ScenarioRunName)
 	if err != nil {
 		return mcpserver.ActionOutput{}, err
@@ -427,7 +427,7 @@ func (b *mcpBackend) CancelJob(ctx context.Context, p mcpserver.Principal, in mc
 		return mcpserver.ActionOutput{}, errMCPNotFound("job %q not found", in.JobID)
 	}
 
-	res, err := b.h.dispatchAsRobot(ctx, p.RobotName, "DELETE", ScenariosRunJobsPath+"/"+in.JobID, nil, nil, nil, b.h.DeleteSingleJob)
+	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "DELETE", ScenariosRunJobsPath+"/"+in.JobID, nil, nil, nil, b.h.DeleteSingleJob)
 	if err != nil {
 		return mcpserver.ActionOutput{}, errMCPInternal()
 	}
@@ -445,7 +445,7 @@ func (b *mcpBackend) DeleteCompleteScenarioRun(ctx context.Context, p mcpserver.
 		return mcpserver.ActionOutput{}, err
 	}
 
-	res, err := b.h.dispatchAsRobot(ctx, p.RobotName, "DELETE", ScenariosRunPath+"/"+in.ScenarioRunName, nil, nil, nil, b.h.DeleteScenarioRunComplete)
+	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "DELETE", ScenariosRunPath+"/"+in.ScenarioRunName, nil, nil, nil, b.h.DeleteScenarioRunComplete)
 	if err != nil {
 		return mcpserver.ActionOutput{}, errMCPInternal()
 	}
@@ -456,7 +456,7 @@ func (b *mcpBackend) DeleteCompleteScenarioRun(ctx context.Context, p mcpserver.
 }
 
 // RunWorkflow starts a graph run from a saved workflow. The workflow must be
-// accessible to the robot; CreateGraphRun re-validates run permission on all
+// accessible to the mcpClient; CreateGraphRun re-validates run permission on all
 // targets, file volumes, registries and cloud credentials.
 func (b *mcpBackend) RunWorkflow(ctx context.Context, p mcpserver.Principal, in mcpserver.RunWorkflowInput) (mcpserver.RunStartedOutput, error) {
 	if in.IdempotencyKey != "" {
@@ -470,7 +470,7 @@ func (b *mcpBackend) RunWorkflow(ctx context.Context, p mcpserver.Principal, in 
 		}
 	}
 
-	fileResp, err := b.h.getFileByIDInternal(withRobotClaims(ctx, p.RobotName), in.WorkflowID)
+	fileResp, err := b.h.getFileByIDInternal(withMCPClientClaims(ctx, p.MCPClientName), in.WorkflowID)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPNotFound("workflow %q not found", in.WorkflowID)
 	}
@@ -503,7 +503,7 @@ func (b *mcpBackend) RunWorkflow(ctx context.Context, p mcpserver.Principal, in 
 		MaxRetries:         in.MaxRetries,
 	}
 
-	res, err := b.h.dispatchAsRobot(ctx, p.RobotName, "POST", GraphRunsPath, nil, req, headers, b.h.CreateGraphRun)
+	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "POST", GraphRunsPath, nil, req, headers, b.h.CreateGraphRun)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -553,12 +553,12 @@ func (b *mcpBackend) ReplayGraphRun(ctx context.Context, p mcpserver.Principal, 
 	}
 
 	// Visibility is enforced for every principal. The only exception is the
-	// owning robot when the run's original target request is unresolvable:
+	// owning mcpClient when the run's original target request is unresolvable:
 	// graphRunVisible cannot distinguish "request gone" from "hidden", and the
 	// owner must be able to replay with a fresh targetRequestId. A non-owner
 	// in that situation gets not_found (fail closed) — supplying a fresh
-	// targetRequestId must not expose a graph the robot cannot view.
-	if _, urlErr := b.h.graphTargetURLs(ctx, gr); urlErr != nil && gr.Spec.OwnerUserID == "robot:"+p.RobotName {
+	// targetRequestId must not expose a graph the mcpClient cannot view.
+	if _, urlErr := b.h.graphTargetURLs(ctx, gr); urlErr != nil && gr.Spec.OwnerUserID == "mcpclient:"+p.MCPClientName {
 		logMCP(ctx, "graph run target request unresolvable; owner may replay with a fresh targetRequestId", "graphRun", gr.Name)
 	} else if _, ok := b.graphRunVisible(ctx, p, gr); !ok {
 		return mcpserver.RunStartedOutput{}, errMCPNotFound("graph run %q not found", in.GraphRunName)
@@ -576,7 +576,7 @@ func (b *mcpBackend) ReplayGraphRun(ctx context.Context, p mcpserver.Principal, 
 			"original target request is unavailable; call krkn_list_clusters and pass targetRequestId")
 	}
 
-	categories, err := b.h.visibleRunCategoryNames(withRobotClaims(ctx, p.RobotName), gr.Labels)
+	categories, err := b.h.visibleRunCategoryNames(withMCPClientClaims(ctx, p.MCPClientName), gr.Labels)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -602,7 +602,7 @@ func (b *mcpBackend) ReplayGraphRun(ctx context.Context, p mcpserver.Principal, 
 		MaxRetries:         &gr.Spec.MaxRetries,
 	}
 
-	res, err := b.h.dispatchAsRobot(ctx, p.RobotName, "POST", GraphRunsPath, nil, req, headers, b.h.CreateGraphRun)
+	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "POST", GraphRunsPath, nil, req, headers, b.h.CreateGraphRun)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -612,10 +612,10 @@ func (b *mcpBackend) ReplayGraphRun(ctx context.Context, p mcpserver.Principal, 
 	return graphRunStarted(res)
 }
 
-// DeleteGraphRun deletes a graph run the robot created, requiring cancel
+// DeleteGraphRun deletes a graph run the mcpClient created, requiring cancel
 // permission on every target cluster. Visibility is checked before ownership
 // so deletion is not an existence oracle: a hidden run is not_found whether or
-// not the robot created it, while a visible run created by someone else is
+// not the mcpClient created it, while a visible run created by someone else is
 // forbidden. The dispatched handler re-checks owner.
 func (b *mcpBackend) DeleteGraphRun(ctx context.Context, p mcpserver.Principal, in mcpserver.GraphRunRefInput) (mcpserver.ActionOutput, error) {
 	gr := &krknv1alpha1.KrknGraphRun{}
@@ -625,11 +625,11 @@ func (b *mcpBackend) DeleteGraphRun(ctx context.Context, p mcpserver.Principal, 
 	if _, ok := b.graphRunVisible(ctx, p, gr); !ok {
 		return mcpserver.ActionOutput{}, errMCPNotFound("graph run %q not found", in.GraphRunName)
 	}
-	if err := b.h.robotCanDeleteGraphRun(ctx, p.RobotName, gr); err != nil {
+	if err := b.h.mcpClientCanDeleteGraphRun(ctx, p.MCPClientName, gr); err != nil {
 		return mcpserver.ActionOutput{}, err
 	}
 
-	res, err := b.h.dispatchAsRobot(ctx, p.RobotName, "DELETE", GraphRunsPath+"/"+in.GraphRunName, nil, nil, nil, b.h.DeleteGraphRun)
+	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "DELETE", GraphRunsPath+"/"+in.GraphRunName, nil, nil, nil, b.h.DeleteGraphRun)
 	if err != nil {
 		return mcpserver.ActionOutput{}, errMCPInternal()
 	}
@@ -639,18 +639,18 @@ func (b *mcpBackend) DeleteGraphRun(ctx context.Context, p mcpserver.Principal, 
 	return mcpserver.ActionOutput{Message: "graph run " + in.GraphRunName + " deleted"}, nil
 }
 
-// robotCanDeleteGraphRun enforces the robot-specific deletion rule: the robot
+// mcpClientCanDeleteGraphRun enforces the mcpClient-specific deletion rule: the mcpClient
 // must own the run AND hold cancel on every target cluster. An unresolvable
 // target denies.
-func (h *Handler) robotCanDeleteGraphRun(ctx context.Context, robotName string, gr *krknv1alpha1.KrknGraphRun) error {
-	if gr.Spec.OwnerUserID != "robot:"+robotName {
-		return &mcpserver.BackendError{Code: mcpserver.CodeForbidden, Message: "robots can only delete graph runs they created"}
+func (h *Handler) mcpClientCanDeleteGraphRun(ctx context.Context, mcpClientName string, gr *krknv1alpha1.KrknGraphRun) error {
+	if gr.Spec.OwnerUserID != "mcpclient:"+mcpClientName {
+		return &mcpserver.BackendError{Code: mcpserver.CodeForbidden, Message: "mcpClients can only delete graph runs they created"}
 	}
 	urls, err := h.graphTargetURLs(ctx, gr)
 	if err != nil {
 		return &mcpserver.BackendError{Code: mcpserver.CodeForbidden, Message: "cannot verify cancel permission on all target clusters"}
 	}
-	perms, err := h.robotClusterPerms(ctx, robotName)
+	perms, err := h.mcpClientClusterPerms(ctx, mcpClientName)
 	if err != nil {
 		return errMCPInternal()
 	}

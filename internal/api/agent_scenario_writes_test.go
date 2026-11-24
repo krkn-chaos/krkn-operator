@@ -62,7 +62,7 @@ func TestAgentScenarioWritesRunScenario(t *testing.T) {
 	t.Run("revoked token is 401 unauthenticated envelope", func(t *testing.T) {
 		h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1())
 		token := issueCIBotToken(t, h)
-		require.NoError(t, h.robotTokens.Revoke(t.Context(), "ci-bot"))
+		require.NoError(t, h.mcpClientTokens.Revoke(t.Context(), "ci-bot"))
 
 		w := httptest.NewRecorder()
 		h.AgentRunScenario(w, agentDiscoveryPost(AgentScenarioRunStartPath, token, agentScenarioWriteBody))
@@ -201,7 +201,7 @@ func TestAgentScenarioWritesRunScenario(t *testing.T) {
 func TestAgentScenarioWritesReplayScenarioRun(t *testing.T) {
 	t.Run("replay of a visible run creates a new accepted run without leaking env", func(t *testing.T) {
 		// r1a is visible to ci-bot and targets only cluster-a, where the
-		// robot holds run permission (the fixture r1 spans cluster-b, whose
+		// mcpClient holds run permission (the fixture r1 spans cluster-b, whose
 		// run check replay legitimately revalidates and denies).
 		runA := &krknv1alpha1.KrknScenarioRun{
 			ObjectMeta: metav1.ObjectMeta{Name: "r1a", Namespace: "default"},

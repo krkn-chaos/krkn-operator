@@ -73,8 +73,8 @@ func TestAgentWorkflowsList(t *testing.T) {
 		assert.NotZero(t, wf.NodeCount)
 	}
 	assert.True(t, ids["wf-public"], "available-to-all workflow must be listed")
-	assert.True(t, ids["wf-sre"], "sre-scoped workflow must be listed for the sre robot")
-	assert.False(t, ids["wf-ops"], "ops-scoped workflow must not leak to the sre robot")
+	assert.True(t, ids["wf-sre"], "sre-scoped workflow must be listed for the sre mcpClient")
+	assert.False(t, ids["wf-ops"], "ops-scoped workflow must not leak to the sre mcpClient")
 }
 
 // TestAgentWorkflowsGet covers workflow get: redacted node definitions (env keys and

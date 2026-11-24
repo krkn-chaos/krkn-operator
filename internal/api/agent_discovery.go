@@ -16,7 +16,7 @@ limitations under the License.
 
 // Typed agent facade handlers for whoami and target discovery.
 //
-// Two routes are served (both POST, robot opaque Bearer tokens only):
+// Two routes are served (both POST, mcpClient opaque Bearer tokens only):
 //
 //	POST /api/v1/agent/whoami           (krkn_whoami)
 //	POST /api/v1/agent/clusters/discover (krkn_list_clusters)
@@ -24,18 +24,18 @@ limitations under the License.
 // Both handlers follow the same pattern, intended for reuse by the remaining
 // facade operations:
 //
-//  1. authenticate every request via h.AuthenticateAgent (the robot is
+//  1. authenticate every request via h.AuthenticateAgent (the mcpClient is
 //     resolved from the token, re-verified on every call, never cached),
 //  2. decode the typed Agent<Op>Request body (empty bodies are the empty
 //     request; unknown JSON fields are tolerated per the facade contract),
-//  3. invoke the existing mcpBackend method in-process with the robot
+//  3. invoke the existing mcpBackend method in-process with the mcpClient
 //     Principal — the same internal path the MCP mount uses, never the MCP
 //     wire protocol,
 //  4. encode the Agent<Op>Response bare as 200, or render the safe error
 //     envelope from agent_errors.go.
 //
 // Cluster discovery is MUTATING (ReadOnlyHint=false semantics): the backend may
-// create or reuse a robot-owned KrknTargetRequest and poll it for up to 20s;
+// create or reuse a mcpClient-owned KrknTargetRequest and poll it for up to 20s;
 // a Pending result is a valid 200 acknowledgement, never an error, and this
 // route must never be advertised as read-only. No approval gate is
 // consulted.
@@ -56,13 +56,13 @@ import (
 const maxAgentRequestBody = 1 << 20
 
 // AgentWhoAmI serves POST /api/v1/agent/whoami (krkn_whoami). The request
-// body is the empty object; the response is the bound robot's identity,
+// body is the empty object; the response is the bound mcpClient's identity,
 // groups and per-cluster permissions — never any credential material.
 func (h *Handler) AgentWhoAmI(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -71,7 +71,7 @@ func (h *Handler) AgentWhoAmI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).WhoAmI(r.Context(), robot.Principal())
+	out, err := (&mcpBackend{h: h}).WhoAmI(r.Context(), mcpClient.Principal())
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -81,14 +81,14 @@ func (h *Handler) AgentWhoAmI(w http.ResponseWriter, r *http.Request) {
 
 // AgentListClusters serves POST /api/v1/agent/clusters/discover
 // (krkn_list_clusters). MUTATING discovery: with no targetRequestId the
-// backend reuses the newest completed robot-owned KrknTargetRequest (up to 10
+// backend reuses the newest completed mcpClient-owned KrknTargetRequest (up to 10
 // minutes old) or creates a new one, then polls it for up to 20s; Pending is
 // returned as a 200 acknowledgement.
 func (h *Handler) AgentListClusters(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -98,7 +98,7 @@ func (h *Handler) AgentListClusters(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.ListClustersInput{TargetRequestID: req.TargetRequestID}
-	out, err := (&mcpBackend{h: h}).ListClusters(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).ListClusters(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -119,10 +119,10 @@ func agentRequirePost(w http.ResponseWriter, r *http.Request) bool {
 // agentAuthenticate authenticates the request and renders the safe auth error
 // envelope on failure (401 unauthenticated / 403 forbidden / 500 internal).
 // It never echoes token material.
-func (h *Handler) agentAuthenticate(w http.ResponseWriter, r *http.Request) (AgentRobotContext, bool) {
-	robot, err := h.AuthenticateAgent(r.Context(), r)
+func (h *Handler) agentAuthenticate(w http.ResponseWriter, r *http.Request) (AgentMCPClientContext, bool) {
+	mcpClient, err := h.AuthenticateAgent(r.Context(), r)
 	if err == nil {
-		return robot, true
+		return mcpClient, true
 	}
 
 	var env AgentErrorEnvelope
@@ -137,7 +137,7 @@ func (h *Handler) agentAuthenticate(w http.ResponseWriter, r *http.Request) (Age
 		env = AgentInternalError()
 	}
 	agentWriteEnvelope(w, r, env)
-	return AgentRobotContext{}, false
+	return AgentMCPClientContext{}, false
 }
 
 // agentDecodeBody decodes the typed request body into target. An empty body
@@ -214,7 +214,7 @@ func agentWhoAmIResponseFrom(out mcpserver.WhoAmIOutput) AgentWhoAmIResponse {
 		})
 	}
 	return AgentWhoAmIResponse{
-		RobotName:      out.RobotName,
+		MCPClientName:  out.MCPClientName,
 		Groups:         out.Groups,
 		TokenExpiresAt: out.TokenExpiresAt,
 		Permissions:    permissions,

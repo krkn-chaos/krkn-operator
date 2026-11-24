@@ -21,7 +21,7 @@ import "time"
 // WhoAmIInput is the (empty) input of the krkn_whoami tool.
 type WhoAmIInput struct{}
 
-// ClusterPermissionOutput describes the actions a robot may take on a cluster.
+// ClusterPermissionOutput describes the actions a mcpClient may take on a cluster.
 type ClusterPermissionOutput struct {
 	ClusterAPIURL string   `json:"clusterApiUrl" jsonschema:"API URL of the target cluster"`
 	Actions       []string `json:"actions" jsonschema:"sorted list of allowed actions (view, run, cancel)"`
@@ -29,13 +29,13 @@ type ClusterPermissionOutput struct {
 
 // WhoAmIOutput is the output of the krkn_whoami tool.
 type WhoAmIOutput struct {
-	RobotName      string                    `json:"robotName" jsonschema:"name of the robot account"`
-	Groups         []string                  `json:"groups" jsonschema:"group memberships of the robot"`
+	MCPClientName  string                    `json:"mcpClientName" jsonschema:"name of the mcpClient account"`
+	Groups         []string                  `json:"groups" jsonschema:"group memberships of the mcpClient"`
 	TokenExpiresAt time.Time                 `json:"tokenExpiresAt" jsonschema:"expiry time of the current token"`
-	Permissions    []ClusterPermissionOutput `json:"permissions" jsonschema:"per-cluster permissions of the robot"`
+	Permissions    []ClusterPermissionOutput `json:"permissions" jsonschema:"per-cluster permissions of the mcpClient"`
 }
 
-// JobOutput is a single cluster job of a scenario run, as visible to a robot.
+// JobOutput is a single cluster job of a scenario run, as visible to a mcpClient.
 type JobOutput struct {
 	JobID           string     `json:"jobId" jsonschema:"unique identifier of the job"`
 	ProviderName    string     `json:"providerName" jsonschema:"provider that owns the target cluster"`
@@ -59,7 +59,7 @@ type ClusterScoreOutput struct {
 	Message     string  `json:"message,omitempty" jsonschema:"score message"`
 }
 
-// ScenarioRunOutput is a scenario run as visible to a robot. Fields that
+// ScenarioRunOutput is a scenario run as visible to a mcpClient. Fields that
 // would leak hidden clusters are omitted or recomputed when PartialView.
 type ScenarioRunOutput struct {
 	Name             string               `json:"name" jsonschema:"name of the scenario run"`
@@ -70,8 +70,8 @@ type ScenarioRunOutput struct {
 	GraphRunName     string               `json:"graphRunName,omitempty" jsonschema:"parent graph run, if any"`
 	GraphNodeID      string               `json:"graphNodeId,omitempty" jsonschema:"parent graph node, if any"`
 	CreatedAt        time.Time            `json:"createdAt" jsonschema:"creation timestamp"`
-	PartialView      bool                 `json:"partialView" jsonschema:"true when some target clusters are hidden from this robot"`
-	VisibleJobs      int                  `json:"visibleJobs" jsonschema:"number of jobs on clusters visible to this robot"`
+	PartialView      bool                 `json:"partialView" jsonschema:"true when some target clusters are hidden from this mcpClient"`
+	VisibleJobs      int                  `json:"visibleJobs" jsonschema:"number of jobs on clusters visible to this mcpClient"`
 	SucceededJobs    int                  `json:"succeededJobs" jsonschema:"succeeded jobs among visible ones"`
 	FailedJobs       int                  `json:"failedJobs" jsonschema:"failed jobs among visible ones"`
 	RunningJobs      int                  `json:"runningJobs" jsonschema:"running jobs among visible ones"`
@@ -124,7 +124,7 @@ type GraphNodeDefinitionOutput struct {
 	ResiliencyWeight   float64           `json:"resiliencyWeight,omitempty" jsonschema:"node weight in the resiliency score"`
 }
 
-// GraphRunOutput is a graph run as visible to a robot.
+// GraphRunOutput is a graph run as visible to a mcpClient.
 type GraphRunOutput struct {
 	Name             string                      `json:"name" jsonschema:"name of the graph run"`
 	Phase            string                      `json:"phase" jsonschema:"overall phase"`
@@ -176,30 +176,30 @@ type ScenarioRunConfigOutput struct {
 
 // ListClustersInput selects the target request to list clusters from.
 type ListClustersInput struct {
-	TargetRequestID string `json:"targetRequestId,omitempty" jsonschema:"existing target request UUID; a recent robot-owned one is reused when omitted"`
+	TargetRequestID string `json:"targetRequestId,omitempty" jsonschema:"existing target request UUID; a recent mcpClient-owned one is reused when omitted"`
 }
 
-// ClusterOutput describes one target cluster and the robot's actions on it.
+// ClusterOutput describes one target cluster and the MCP client's actions on it.
 type ClusterOutput struct {
 	ProviderName  string   `json:"providerName" jsonschema:"provider that owns the cluster"`
 	ClusterName   string   `json:"clusterName" jsonschema:"name of the cluster"`
 	ClusterAPIURL string   `json:"clusterApiUrl" jsonschema:"API URL of the cluster"`
 	Online        *bool    `json:"online,omitempty" jsonschema:"whether the cluster API responded to liveness checks"`
-	Actions       []string `json:"actions" jsonschema:"sorted actions the robot may perform"`
+	Actions       []string `json:"actions" jsonschema:"sorted actions the mcpClient may perform"`
 }
 
 // ListClustersOutput is the cluster discovery result.
 type ListClustersOutput struct {
 	TargetRequestID string          `json:"targetRequestId" jsonschema:"target request used for discovery"`
 	Status          string          `json:"status" jsonschema:"discovery status: Completed or Pending"`
-	Clusters        []ClusterOutput `json:"clusters,omitempty" jsonschema:"clusters the robot has at least one action on"`
+	Clusters        []ClusterOutput `json:"clusters,omitempty" jsonschema:"clusters the mcpClient has at least one action on"`
 }
 
 // ListScenarioRunsInput filters the scenario run list.
 type ListScenarioRunsInput struct {
 	Phase        string `json:"phase,omitempty" jsonschema:"filter by exact phase"`
 	GraphRunName string `json:"graphRunName,omitempty" jsonschema:"filter by parent graph run"`
-	OwnedByMe    bool   `json:"ownedByMe,omitempty" jsonschema:"only runs owned by this robot"`
+	OwnedByMe    bool   `json:"ownedByMe,omitempty" jsonschema:"only runs owned by this mcpClient"`
 	Limit        int    `json:"limit,omitempty" jsonschema:"page size, default 20, max 100"`
 	Offset       int    `json:"offset,omitempty" jsonschema:"page offset"`
 }
@@ -313,15 +313,15 @@ type FileResourceOutput struct {
 
 // AvailableResourcesOutput lists resources usable in runs.
 type AvailableResourcesOutput struct {
-	Registries       []NamedResourceOutput `json:"registries" jsonschema:"saved registries available to this robot"`
-	CloudCredentials []NamedResourceOutput `json:"cloudCredentials" jsonschema:"cloud credentials available to this robot"`
-	Files            []FileResourceOutput  `json:"files" jsonschema:"files available to this robot"`
+	Registries       []NamedResourceOutput `json:"registries" jsonschema:"saved registries available to this mcpClient"`
+	CloudCredentials []NamedResourceOutput `json:"cloudCredentials" jsonschema:"cloud credentials available to this mcpClient"`
+	Files            []FileResourceOutput  `json:"files" jsonschema:"files available to this mcpClient"`
 }
 
 // ListGraphRunsInput filters the graph run list.
 type ListGraphRunsInput struct {
 	Phase     string `json:"phase,omitempty" jsonschema:"filter by exact phase"`
-	OwnedByMe bool   `json:"ownedByMe,omitempty" jsonschema:"only graph runs owned by this robot"`
+	OwnedByMe bool   `json:"ownedByMe,omitempty" jsonschema:"only graph runs owned by this mcpClient"`
 	Limit     int    `json:"limit,omitempty" jsonschema:"page size, default 20, max 100"`
 	Offset    int    `json:"offset,omitempty" jsonschema:"page offset"`
 }
@@ -350,7 +350,7 @@ type WorkflowSummaryOutput struct {
 
 // ListWorkflowsOutput is the accessible workflow catalog.
 type ListWorkflowsOutput struct {
-	Workflows []WorkflowSummaryOutput `json:"workflows" jsonschema:"workflows available to this robot"`
+	Workflows []WorkflowSummaryOutput `json:"workflows" jsonschema:"workflows available to this mcpClient"`
 }
 
 // WorkflowRefInput identifies a workflow.
@@ -358,7 +358,7 @@ type WorkflowRefInput struct {
 	WorkflowID string `json:"workflowId" jsonschema:"workflow UUID"`
 }
 
-// WorkflowOutput is a redacted saved workflow. Robots cannot create, edit or
+// WorkflowOutput is a redacted saved workflow. MCPClients cannot create, edit or
 // delete workflows.
 type WorkflowOutput struct {
 	WorkflowID   string                      `json:"workflowId" jsonschema:"workflow UUID"`

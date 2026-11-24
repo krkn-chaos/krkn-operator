@@ -659,11 +659,11 @@ func TestSanitizeUserIDConsistency(t *testing.T) {
 	}
 }
 
-func TestGetUserGroups_Robot(t *testing.T) {
+func TestGetUserGroups_MCPClient(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = krknv1alpha1.AddToScheme(scheme)
 
-	robot := &krknv1alpha1.KrknRobot{
+	mcpClient := &krknv1alpha1.KrknMCPClient{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "ci-bot",
 			Namespace: "default",
@@ -677,56 +677,56 @@ func TestGetUserGroups_Robot(t *testing.T) {
 		Spec:       krknv1alpha1.KrknUserGroupSpec{Name: "sre"},
 	}
 
-	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(robot, group).Build()
-	groups, err := GetUserGroups(context.Background(), c, "robot:ci-bot", "default")
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(mcpClient, group).Build()
+	groups, err := GetUserGroups(context.Background(), c, "mcpclient:ci-bot", "default")
 	if err != nil {
-		t.Fatalf("GetUserGroups(robot) failed: %v", err)
+		t.Fatalf("GetUserGroups(mcpClient) failed: %v", err)
 	}
 	if len(groups) != 1 || groups[0].Name != "sre" {
 		t.Errorf("got groups %v, want [sre]", groups)
 	}
 }
 
-func TestGetUserGroups_RobotDisabled(t *testing.T) {
+func TestGetUserGroups_MCPClientDisabled(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = krknv1alpha1.AddToScheme(scheme)
 
-	robot := &krknv1alpha1.KrknRobot{
+	mcpClient := &krknv1alpha1.KrknMCPClient{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "ci-bot",
 			Namespace: "default",
 			Labels:    map[string]string{"group.krkn.krkn-chaos.dev/sre": "true"},
 		},
-		Spec: krknv1alpha1.KrknRobotSpec{Disabled: true},
+		Spec: krknv1alpha1.KrknMCPClientSpec{Disabled: true},
 	}
 
-	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(robot).Build()
-	groups, err := GetUserGroups(context.Background(), c, "robot:ci-bot", "default")
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(mcpClient).Build()
+	groups, err := GetUserGroups(context.Background(), c, "mcpclient:ci-bot", "default")
 	if err != nil {
-		t.Fatalf("GetUserGroups(disabled robot) failed: %v", err)
+		t.Fatalf("GetUserGroups(disabled mcpClient) failed: %v", err)
 	}
 	if len(groups) != 0 {
-		t.Errorf("got %d groups for disabled robot, want 0", len(groups))
+		t.Errorf("got %d groups for disabled mcpClient, want 0", len(groups))
 	}
 }
 
-func TestGetUserGroups_RobotMissing(t *testing.T) {
+func TestGetUserGroups_MCPClientMissing(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = krknv1alpha1.AddToScheme(scheme)
 
 	c := fakeclient.NewClientBuilder().WithScheme(scheme).Build()
-	_, err := GetUserGroups(context.Background(), c, "robot:ci-bot", "default")
+	_, err := GetUserGroups(context.Background(), c, "mcpclient:ci-bot", "default")
 	if err == nil {
-		t.Fatal("GetUserGroups(missing robot) returned nil error, want error")
+		t.Fatal("GetUserGroups(missing mcpClient) returned nil error, want error")
 	}
 }
 
-func TestGetUserGroups_RobotDoesNotMatchUserCR(t *testing.T) {
+func TestGetUserGroups_MCPClientDoesNotMatchUserCR(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = krknv1alpha1.AddToScheme(scheme)
 
 	// A human user whose sanitized name would be krknuser-ci-bot exists,
-	// but no KrknRobot named ci-bot does. The robot principal must NOT
+	// but no KrknMCPClient named ci-bot does. The mcpClient principal must NOT
 	// resolve to the human user's groups.
 	user := &krknv1alpha1.KrknUser{
 		ObjectMeta: metav1.ObjectMeta{
@@ -741,19 +741,19 @@ func TestGetUserGroups_RobotDoesNotMatchUserCR(t *testing.T) {
 	}
 
 	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(user, group).Build()
-	_, err := GetUserGroups(context.Background(), c, "robot:ci-bot", "default")
+	_, err := GetUserGroups(context.Background(), c, "mcpclient:ci-bot", "default")
 	if err == nil {
-		t.Fatal("GetUserGroups(robot with no robot CR) returned nil error, want error")
+		t.Fatal("GetUserGroups(mcpClient with no mcpClient CR) returned nil error, want error")
 	}
 }
 
-func TestSanitizeUserIDForLabel_Robot(t *testing.T) {
-	got, err := SanitizeUserIDForLabel("robot:ci-bot")
+func TestSanitizeUserIDForLabel_MCPClient(t *testing.T) {
+	got, err := SanitizeUserIDForLabel("mcpclient:ci-bot")
 	if err != nil {
-		t.Fatalf("SanitizeUserIDForLabel(robot:ci-bot) failed: %v", err)
+		t.Fatalf("SanitizeUserIDForLabel(mcpclient:ci-bot) failed: %v", err)
 	}
-	if got != "robot.ci-bot" {
-		t.Errorf("got %q, want robot.ci-bot", got)
+	if got != "mcpclient.ci-bot" {
+		t.Errorf("got %q, want mcpclient.ci-bot", got)
 	}
 
 	got, err = SanitizeUserIDForLabel("ci@bot")
@@ -764,16 +764,16 @@ func TestSanitizeUserIDForLabel_Robot(t *testing.T) {
 		t.Errorf("got %q, want ci-bot (email behavior unchanged)", got)
 	}
 
-	if _, err := SanitizeUserIDForLabel("robot:BAD"); err == nil {
-		t.Error("SanitizeUserIDForLabel(robot:BAD) returned nil error, want error")
+	if _, err := SanitizeUserIDForLabel("mcpclient:BAD"); err == nil {
+		t.Error("SanitizeUserIDForLabel(mcpclient:BAD) returned nil error, want error")
 	}
 }
 
-func TestHasClusterPermission_Robot(t *testing.T) {
+func TestHasClusterPermission_MCPClient(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = krknv1alpha1.AddToScheme(scheme)
 
-	robot := &krknv1alpha1.KrknRobot{
+	mcpClient := &krknv1alpha1.KrknMCPClient{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "ci-bot",
 			Namespace: "default",
@@ -790,9 +790,9 @@ func TestHasClusterPermission_Robot(t *testing.T) {
 		},
 	}
 
-	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(robot, group).Build()
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(mcpClient, group).Build()
 
-	view, err := HasClusterPermission(context.Background(), c, "robot:ci-bot", "default", "https://api.a:6443", ActionView)
+	view, err := HasClusterPermission(context.Background(), c, "mcpclient:ci-bot", "default", "https://api.a:6443", ActionView)
 	if err != nil {
 		t.Fatalf("HasClusterPermission(view) failed: %v", err)
 	}
@@ -800,7 +800,7 @@ func TestHasClusterPermission_Robot(t *testing.T) {
 		t.Error("view = false, want true")
 	}
 	cancel, err := HasClusterPermission(
-		context.Background(), c, "robot:ci-bot", "default", "https://api.a:6443", ActionCancel)
+		context.Background(), c, "mcpclient:ci-bot", "default", "https://api.a:6443", ActionCancel)
 	if err != nil {
 		t.Fatalf("HasClusterPermission(cancel) failed: %v", err)
 	}

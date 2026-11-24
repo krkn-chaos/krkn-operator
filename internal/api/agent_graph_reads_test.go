@@ -119,7 +119,7 @@ func TestAgentGraphReadsGet(t *testing.T) {
 		var gr AgentGetGraphRunResponse
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &gr))
 		assert.Equal(t, "g1", gr.Name)
-		assert.Equal(t, "robot:ci-bot", gr.OwnerID)
+		assert.Equal(t, "mcpclient:ci-bot", gr.OwnerID)
 		assert.Equal(t, "tr-g1", gr.TargetRequestID)
 		assert.True(t, gr.PartialView)
 		require.Len(t, gr.Nodes, 1, "node identities and statuses are retained")

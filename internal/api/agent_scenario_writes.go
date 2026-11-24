@@ -16,16 +16,16 @@ limitations under the License.
 
 // Typed agent facade handlers for scenario-run writes.
 //
-// Two routes are served (both POST, robot opaque Bearer tokens only):
+// Two routes are served (both POST, mcpClient opaque Bearer tokens only):
 //
 //	POST /api/v1/agent/scenario-runs/start  (krkn_run_scenario)
 //	POST /api/v1/agent/scenario-runs/replay (krkn_replay_scenario_run)
 //
 // Both handlers reuse the common facade pattern: authenticate, decode the typed
 // Agent<Op>Request, invoke the existing mcpBackend write method in-process
-// with the robot Principal, convert the output field-for-field and encode it
+// with the mcpClient Principal, convert the output field-for-field and encode it
 // bare as 200. There is no approval gate and no approvalReference
-// field anywhere; authorization is the existing robot/group/cluster/ownership
+// field anywhere; authorization is the existing mcpClient/group/cluster/ownership
 // model enforced inside the backend. Writes are never auto-retried by this
 // facade, and a denied write mutates nothing (the backend authorizes before
 // creating resources).
@@ -52,7 +52,7 @@ func (h *Handler) AgentRunScenario(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -77,7 +77,7 @@ func (h *Handler) AgentRunScenario(w http.ResponseWriter, r *http.Request) {
 		ResiliencyScoreEnabled:  req.ResiliencyScoreEnabled,
 		IdempotencyKey:          req.IdempotencyKey,
 	}
-	out, err := (&mcpBackend{h: h}).RunScenario(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).RunScenario(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -87,14 +87,14 @@ func (h *Handler) AgentRunScenario(w http.ResponseWriter, r *http.Request) {
 
 // AgentReplayScenarioRun serves POST /api/v1/agent/scenario-runs/replay
 // (krkn_replay_scenario_run). The original run must be visible to the
-// robot (not owner-only); the reconstructed payload is revalidated against
-// the robot's current grants and resources. There is no idempotencyKey on
+// mcpClient (not owner-only); the reconstructed payload is revalidated against
+// the MCP client's current grants and resources. There is no idempotencyKey on
 // replay — callers must not blindly retry a failed replay.
 func (h *Handler) AgentReplayScenarioRun(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	robot, ok := h.agentAuthenticate(w, r)
+	mcpClient, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -108,7 +108,7 @@ func (h *Handler) AgentReplayScenarioRun(w http.ResponseWriter, r *http.Request)
 		TargetRequestID: req.TargetRequestID,
 		CustomRunName:   req.CustomRunName,
 	}
-	out, err := (&mcpBackend{h: h}).ReplayScenarioRun(r.Context(), robot.Principal(), in)
+	out, err := (&mcpBackend{h: h}).ReplayScenarioRun(r.Context(), mcpClient.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

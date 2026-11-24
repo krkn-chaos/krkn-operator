@@ -44,10 +44,10 @@ func agentDiscoveryPost(path, token, body string) *http.Request {
 	return r
 }
 
-// issueCIBotToken issues a robot token for the fixture robot.
+// issueCIBotToken issues a mcpClient token for the fixture mcpClient.
 func issueCIBotToken(t *testing.T, h *Handler) string {
 	t.Helper()
-	issued, err := h.robotTokens.Issue(context.Background(), "ci-bot")
+	issued, err := h.mcpClientTokens.Issue(context.Background(), "ci-bot")
 	require.NoError(t, err)
 	return issued.Token
 }
@@ -78,7 +78,7 @@ func TestAgentWhoAmI(t *testing.T) {
 		h, _, _ := newMCPRunsTestHandler(t)
 
 		w := httptest.NewRecorder()
-		h.AgentWhoAmI(w, agentDiscoveryPost(AgentWhoAmIPath, "not-a-robot-token", "{}"))
+		h.AgentWhoAmI(w, agentDiscoveryPost(AgentWhoAmIPath, "not-a-mcp-client-token", "{}"))
 
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
 		env := decodeAgentEnvelope(t, w)
@@ -88,7 +88,7 @@ func TestAgentWhoAmI(t *testing.T) {
 	t.Run("revoked token is 401 unauthenticated envelope", func(t *testing.T) {
 		h, _, _ := newMCPRunsTestHandler(t)
 		token := issueCIBotToken(t, h)
-		require.NoError(t, h.robotTokens.Revoke(context.Background(), "ci-bot"))
+		require.NoError(t, h.mcpClientTokens.Revoke(context.Background(), "ci-bot"))
 
 		w := httptest.NewRecorder()
 		h.AgentWhoAmI(w, agentDiscoveryPost(AgentWhoAmIPath, token, "{}"))
@@ -113,7 +113,7 @@ func TestAgentWhoAmI(t *testing.T) {
 		assert.Equal(t, CodeInvalidArgument, env.Error.Code)
 	})
 
-	t.Run("valid token returns robot identity, groups and expiry without token material", func(t *testing.T) {
+	t.Run("valid token returns mcpClient identity, groups and expiry without token material", func(t *testing.T) {
 		h, _, _ := newMCPRunsTestHandler(t)
 		token := issueCIBotToken(t, h)
 
@@ -125,7 +125,7 @@ func TestAgentWhoAmI(t *testing.T) {
 
 		var resp AgentWhoAmIResponse
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-		assert.Equal(t, "ci-bot", resp.RobotName)
+		assert.Equal(t, "ci-bot", resp.MCPClientName)
 		assert.Equal(t, []string{"sre"}, resp.Groups)
 		assert.False(t, resp.TokenExpiresAt.IsZero(), "tokenExpiresAt must be set")
 		require.Len(t, resp.Permissions, 1)
@@ -163,8 +163,8 @@ func TestAgentListClusters(t *testing.T) {
 		assert.Equal(t, CodeUnauthenticated, env.Error.Code)
 	})
 
-	t.Run("happy path returns only clusters the robot has actions on", func(t *testing.T) {
-		tr := completedTRForRobot("tr-recent", 2*time.Minute)
+	t.Run("happy path returns only clusters the mcpClient has actions on", func(t *testing.T) {
+		tr := completedTRForMCPClient("tr-recent", 2*time.Minute)
 		h, _, _ := newMCPRunsTestHandler(t, tr)
 		token := issueCIBotToken(t, h)
 
@@ -188,8 +188,8 @@ func TestAgentListClusters(t *testing.T) {
 		assert.NotContains(t, w.Body.String(), token)
 	})
 
-	t.Run("empty body reuses the recent robot-owned target request", func(t *testing.T) {
-		tr := completedTRForRobot("tr-recent", 2*time.Minute)
+	t.Run("empty body reuses the recent mcpClient-owned target request", func(t *testing.T) {
+		tr := completedTRForMCPClient("tr-recent", 2*time.Minute)
 		h, c, _ := newMCPRunsTestHandler(t, tr)
 		token := issueCIBotToken(t, h)
 
@@ -251,7 +251,7 @@ func TestAgentListClusters(t *testing.T) {
 	})
 
 	t.Run("unknown JSON fields are tolerated", func(t *testing.T) {
-		tr := completedTRForRobot("tr-recent", 2*time.Minute)
+		tr := completedTRForMCPClient("tr-recent", 2*time.Minute)
 		h, _, _ := newMCPRunsTestHandler(t, tr)
 		token := issueCIBotToken(t, h)
 
@@ -295,11 +295,11 @@ func TestAgentWhoAmI_NoCredentialValues(t *testing.T) {
 		assert.NotContains(t, raw, forbidden)
 	}
 
-	// The robot's token Secret must not leak either: the response only has
+	// The mcpClient's token Secret must not leak either: the response only has
 	// the four contracted keys.
 	keys := make([]string, 0, len(raw))
 	for k := range raw {
 		keys = append(keys, k)
 	}
-	assert.ElementsMatch(t, []string{"robotName", "groups", "tokenExpiresAt", "permissions"}, keys)
+	assert.ElementsMatch(t, []string{"mcpClientName", "groups", "tokenExpiresAt", "permissions"}, keys)
 }

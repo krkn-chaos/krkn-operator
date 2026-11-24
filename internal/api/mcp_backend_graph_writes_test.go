@@ -32,8 +32,8 @@ import (
 const (
 	// graphTR1ID is the target request used by graph write tests.
 	graphTR1ID = "tr1"
-	// robotCIBotPrincipal is the principal ID of the test robot.
-	robotCIBotPrincipal = "robot:ci-bot"
+	// mcpClientCIBotPrincipal is the principal ID of the test mcpClient.
+	mcpClientCIBotPrincipal = "mcpclient:ci-bot"
 	// graphRunKind is the kind reported for started graph runs.
 	graphRunKind = "graph_run"
 	// zzzRunFixture sorts first by name but is the oldest run (created earlier).
@@ -67,12 +67,12 @@ func TestMCPRunWorkflow_IdempotencyKeyDeduplicates(t *testing.T) {
 		TargetClusters:  map[string][]string{"krkn-operator": {"cluster-a"}},
 		IdempotencyKey:  "wf-deploy-1",
 	}
-	first, err := backend.RunWorkflow(context.Background(), robotPrincipalFixture(), in)
+	first, err := backend.RunWorkflow(context.Background(), mcpClientPrincipalFixture(), in)
 	if err != nil {
 		t.Fatalf("first RunWorkflow failed: %v", err)
 	}
 
-	second, err := backend.RunWorkflow(context.Background(), robotPrincipalFixture(), in)
+	second, err := backend.RunWorkflow(context.Background(), mcpClientPrincipalFixture(), in)
 	if err != nil {
 		t.Fatalf("retry RunWorkflow failed: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestMCPRunWorkflow_IdempotencyKeyDeduplicates(t *testing.T) {
 	}
 
 	in.IdempotencyKey = "wf-deploy-2"
-	third, err := backend.RunWorkflow(context.Background(), robotPrincipalFixture(), in)
+	third, err := backend.RunWorkflow(context.Background(), mcpClientPrincipalFixture(), in)
 	if err != nil {
 		t.Fatalf("RunWorkflow with a new key failed: %v", err)
 	}
@@ -96,12 +96,12 @@ func TestMCPRunWorkflow_IdempotencyKeyDeduplicates(t *testing.T) {
 	}
 }
 
-func TestMCPRunWorkflow_CreatesGraphRunOwnedByRobot(t *testing.T) {
+func TestMCPRunWorkflow_CreatesGraphRunOwnedByMCPClient(t *testing.T) {
 	wf := workflowConfigMap("wf-sre", []string{"sre"}, false)
 	h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1(), wf)
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.RunWorkflow(context.Background(), robotPrincipalFixture(), mcpserver.RunWorkflowInput{
+	out, err := backend.RunWorkflow(context.Background(), mcpClientPrincipalFixture(), mcpserver.RunWorkflowInput{
 		WorkflowID:      "wf-sre",
 		TargetRequestID: graphTR1ID,
 		TargetClusters:  map[string][]string{"krkn-operator": {"cluster-a"}},
@@ -116,8 +116,8 @@ func TestMCPRunWorkflow_CreatesGraphRunOwnedByRobot(t *testing.T) {
 	if err := c.Get(context.Background(), client.ObjectKey{Name: out.Name, Namespace: "default"}, created); err != nil {
 		t.Fatalf("graph run not created: %v", err)
 	}
-	if created.Spec.OwnerUserID != robotCIBotPrincipal {
-		t.Errorf("OwnerUserID = %q, want robot:ci-bot", created.Spec.OwnerUserID)
+	if created.Spec.OwnerUserID != mcpClientCIBotPrincipal {
+		t.Errorf("OwnerUserID = %q, want mcpclient:ci-bot", created.Spec.OwnerUserID)
 	}
 	if len(created.Spec.Graph) != 1 {
 		t.Errorf("graph nodes = %d, want 1", len(created.Spec.Graph))
@@ -129,7 +129,7 @@ func TestMCPRunWorkflow_InaccessibleWorkflow(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1(), wf)
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.RunWorkflow(context.Background(), robotPrincipalFixture(), mcpserver.RunWorkflowInput{
+	_, err := backend.RunWorkflow(context.Background(), mcpClientPrincipalFixture(), mcpserver.RunWorkflowInput{
 		WorkflowID:      "wf-ops",
 		TargetRequestID: graphTR1ID,
 		TargetClusters:  map[string][]string{"krkn-operator": {"cluster-a"}},
@@ -142,7 +142,7 @@ func TestMCPRunWorkflow_DeniedWithoutRunOnAllTargets(t *testing.T) {
 	h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1(), wf)
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.RunWorkflow(context.Background(), robotPrincipalFixture(), mcpserver.RunWorkflowInput{
+	_, err := backend.RunWorkflow(context.Background(), mcpClientPrincipalFixture(), mcpserver.RunWorkflowInput{
 		WorkflowID:      "wf-sre",
 		TargetRequestID: graphTR1ID,
 		TargetClusters:  map[string][]string{"krkn-operator": {"cluster-a", "cluster-b"}},
@@ -163,7 +163,7 @@ func TestMCPRunWorkflow_ResiliencyNeedsBaseline(t *testing.T) {
 	h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1(), wf)
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.RunWorkflow(context.Background(), robotPrincipalFixture(), mcpserver.RunWorkflowInput{
+	_, err := backend.RunWorkflow(context.Background(), mcpClientPrincipalFixture(), mcpserver.RunWorkflowInput{
 		WorkflowID:             "wf-sre",
 		TargetRequestID:        graphTR1ID,
 		TargetClusters:         map[string][]string{"krkn-operator": {"cluster-a"}},
@@ -189,7 +189,7 @@ func TestMCPReplayGraphRun_ResubmitsSameGraph(t *testing.T) {
 	h, c, _ := newMCPRunsTestHandler(t, g1, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ReplayGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.ReplayGraphRunInput{GraphRunName: "g1"})
+	out, err := backend.ReplayGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ReplayGraphRunInput{GraphRunName: "g1"})
 	if err != nil {
 		t.Fatalf("ReplayGraphRun failed: %v", err)
 	}
@@ -217,7 +217,7 @@ func TestMCPReplayGraphRun_StaleTargetRequest(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, g1) // no TR
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.ReplayGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.ReplayGraphRunInput{GraphRunName: "g1"})
+	_, err := backend.ReplayGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ReplayGraphRunInput{GraphRunName: "g1"})
 	be := isBackendCode(t, err, mcpserver.CodeInvalidArg)
 	if !containsStr(be.Message, "krkn_list_clusters") {
 		t.Errorf("message %q does not point at krkn_list_clusters", be.Message)
@@ -230,7 +230,7 @@ func TestMCPDeleteGraphRun_OwnerAndCancelAll(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, g1, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	if _, err := backend.DeleteGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g1"}); err != nil {
+	if _, err := backend.DeleteGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g1"}); err != nil {
 		t.Fatalf("DeleteGraphRun failed: %v", err)
 	}
 	if err := h.client.Get(context.Background(), client.ObjectKey{Name: "g1", Namespace: "default"}, &krknv1alpha1.KrknGraphRun{}); err == nil {
@@ -245,15 +245,15 @@ func TestMCPDeleteGraphRun_NotOwner(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, g1, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.DeleteGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g1"})
+	_, err := backend.DeleteGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g1"})
 	be := isBackendCode(t, err, mcpserver.CodeForbidden)
-	if !containsStr(be.Message, "robots can only delete graph runs they created") {
+	if !containsStr(be.Message, "mcpClients can only delete graph runs they created") {
 		t.Errorf("message = %q", be.Message)
 	}
 }
 
 func TestMCPDeleteGraphRun_MissingCancelOnOneTarget(t *testing.T) {
-	// Robot gains view (but not cancel) on B via a second group.
+	// MCPClient gains view (but not cancel) on B via a second group.
 	viewers := &krknv1alpha1.KrknUserGroup{
 		ObjectMeta: metav1.ObjectMeta{Name: "viewers", Namespace: "default"},
 		Spec: krknv1alpha1.KrknUserGroupSpec{
@@ -267,17 +267,17 @@ func TestMCPDeleteGraphRun_MissingCancelOnOneTarget(t *testing.T) {
 	g1.Spec.TargetRequestID = graphTR1ID
 	h, _, _ := newMCPRunsTestHandler(t, viewers, g1, targetRequestTR1())
 	// ci-bot is in sre; also add it to viewers (view on B, no cancel).
-	robot := &krknv1alpha1.KrknRobot{}
-	if err := h.client.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, robot); err != nil {
+	mcpClient := &krknv1alpha1.KrknMCPClient{}
+	if err := h.client.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, mcpClient); err != nil {
 		t.Fatal(err)
 	}
-	robot.Labels["group.krkn.krkn-chaos.dev/viewers"] = "true"
-	if err := h.client.Update(context.Background(), robot); err != nil {
+	mcpClient.Labels["group.krkn.krkn-chaos.dev/viewers"] = "true"
+	if err := h.client.Update(context.Background(), mcpClient); err != nil {
 		t.Fatal(err)
 	}
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.DeleteGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g1"})
+	_, err := backend.DeleteGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g1"})
 	be := isBackendCode(t, err, mcpserver.CodeForbidden)
 	if !containsStr(be.Message, "cancel") {
 		t.Errorf("message = %q, want cancel mention", be.Message)
@@ -292,16 +292,16 @@ func TestDeleteGraphRun_UnresolvableTargetDenied(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, g1) // TR deleted
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.DeleteGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g1"})
+	_, err := backend.DeleteGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g1"})
 	_ = isBackendCode(t, err, mcpserver.CodeNotFound)
 }
 
 // TestMCPDeleteGraphRun_VisibilityBeforeOwnership proves deletion is not an
-// existence oracle: a graph run the robot cannot see is not_found even though
+// existence oracle: a graph run the mcpClient cannot see is not_found even though
 // the ownership check (which would answer forbidden) never runs.
 func TestMCPDeleteGraphRun_VisibilityBeforeOwnership(t *testing.T) {
 	// g2 targets only cluster-b, which ci-bot cannot view, and was created by
-	// another principal. Before the reorder this returned forbidden ("robots
+	// another principal. Before the reorder this returned forbidden ("mcpClients
 	// can only delete graph runs they created"), revealing that g2 exists.
 	g2 := graphFixture("g2", map[string][]string{"krkn-operator": {"cluster-b"}})
 	g2.Spec.TargetRequestID = graphTR1ID
@@ -309,18 +309,18 @@ func TestMCPDeleteGraphRun_VisibilityBeforeOwnership(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, g2, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.DeleteGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g2"})
+	_, err := backend.DeleteGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.GraphRunRefInput{GraphRunName: "g2"})
 	be := isBackendCode(t, err, mcpserver.CodeNotFound)
-	if containsStr(be.Message, "robots can only delete") {
+	if containsStr(be.Message, "mcpClients can only delete") {
 		t.Errorf("message = %q leaks the ownership denial for a hidden run", be.Message)
 	}
 }
 
 // TestMCPReplayGraphRun_NonOwnerFreshTargetRequestNotFound closes the
-// visibility bypass: a robot that does not own the run cannot replay it by
+// visibility bypass: a mcpClient that does not own the run cannot replay it by
 // supplying a fresh targetRequestId when the original target request is gone
 // (the graph's contents, including env, must stay unreadable), while the
-// owning robot can still replay with a fresh target request.
+// owning mcpClient can still replay with a fresh target request.
 func TestMCPReplayGraphRun_NonOwnerFreshTargetRequestNotFound(t *testing.T) {
 	// g1 is owned by ci-bot; its original target request does not exist, but a
 	// fresh completed one (tr1) does.
@@ -331,20 +331,20 @@ func TestMCPReplayGraphRun_NonOwnerFreshTargetRequestNotFound(t *testing.T) {
 
 	// qa-bot has no view on any cluster and does not own g1: not_found, and
 	// no graph run may be created.
-	otherRobot := robotFixture("qa-bot", false)
-	if err := c.Create(context.Background(), otherRobot); err != nil {
+	otherMCPClient := mcpClientFixture("qa-bot", false)
+	if err := c.Create(context.Background(), otherMCPClient); err != nil {
 		t.Fatal(err)
 	}
 	before := countGraphRuns(t, c)
-	_, err := backend.ReplayGraphRun(context.Background(), mcpserver.Principal{RobotName: "qa-bot"},
+	_, err := backend.ReplayGraphRun(context.Background(), mcpserver.Principal{MCPClientName: "qa-bot"},
 		mcpserver.ReplayGraphRunInput{GraphRunName: "g1", TargetRequestID: graphTR1ID})
 	_ = isBackendCode(t, err, mcpserver.CodeNotFound)
 	if after := countGraphRuns(t, c); after != before {
 		t.Errorf("graph run count = %d, want %d (non-owner replay must not create a run)", after, before)
 	}
 
-	// The owning robot replays successfully with the fresh target request.
-	out, err := backend.ReplayGraphRun(context.Background(), robotPrincipalFixture(),
+	// The owning mcpClient replays successfully with the fresh target request.
+	out, err := backend.ReplayGraphRun(context.Background(), mcpClientPrincipalFixture(),
 		mcpserver.ReplayGraphRunInput{GraphRunName: "g1", TargetRequestID: graphTR1ID})
 	if err != nil {
 		t.Fatalf("owner ReplayGraphRun with fresh target request failed: %v", err)
@@ -371,7 +371,7 @@ func TestMCPRunWorkflow_IdempotencyKeyReturnsOldest(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, newer, older, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.RunWorkflow(context.Background(), robotPrincipalFixture(), mcpserver.RunWorkflowInput{
+	out, err := backend.RunWorkflow(context.Background(), mcpClientPrincipalFixture(), mcpserver.RunWorkflowInput{
 		TargetRequestID: graphTR1ID,
 		TargetClusters:  map[string][]string{"krkn-operator": {"cluster-a"}},
 		IdempotencyKey:  "dupe-key",
@@ -386,13 +386,13 @@ func TestMCPRunWorkflow_IdempotencyKeyReturnsOldest(t *testing.T) {
 }
 
 func TestMCPReplayGraphRun_HiddenRunNotFound(t *testing.T) {
-	// A graph run whose only target the robot cannot view is not_found even
+	// A graph run whose only target the mcpClient cannot view is not_found even
 	// though its target request exists (no existence oracle via replay).
 	g2 := graphFixture("g2", map[string][]string{"krkn-operator": {"cluster-b"}})
 	g2.Spec.TargetRequestID = graphTR1ID
 	h, _, _ := newMCPRunsTestHandler(t, g2, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.ReplayGraphRun(context.Background(), robotPrincipalFixture(), mcpserver.ReplayGraphRunInput{GraphRunName: "g2"})
+	_, err := backend.ReplayGraphRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ReplayGraphRunInput{GraphRunName: "g2"})
 	_ = isBackendCode(t, err, mcpserver.CodeNotFound)
 }

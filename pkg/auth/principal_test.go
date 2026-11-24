@@ -22,69 +22,69 @@ import (
 	"time"
 )
 
-func TestRobotPrincipalID(t *testing.T) {
+func TestMCPClientPrincipalID(t *testing.T) {
 	tests := []struct {
 		name    string
 		input   string
 		want    string
 		wantErr bool
 	}{
-		{"valid", "ci-bot", "robot:ci-bot", false},
+		{"valid", "ci-bot", "mcpclient:ci-bot", false},
 		{"empty", "", "", true},
 		{"uppercase", "CI", "", true},
 		{"underscore", "a_b", "", true},
 		{"too long", strings.Repeat("a", 49), "", true},
 		{"leading dash", "-a", "", true},
-		{"single char", "a", "robot:a", false},
-		{"max length", strings.Repeat("a", 48), "robot:" + strings.Repeat("a", 48), false},
+		{"single char", "a", "mcpclient:a", false},
+		{"max length", strings.Repeat("a", 48), "mcpclient:" + strings.Repeat("a", 48), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := RobotPrincipalID(tt.input)
+			got, err := MCPClientPrincipalID(tt.input)
 			if tt.wantErr {
 				if err == nil {
-					t.Fatalf("RobotPrincipalID(%q) = %q, want error", tt.input, got)
+					t.Fatalf("MCPClientPrincipalID(%q) = %q, want error", tt.input, got)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("RobotPrincipalID(%q) unexpected error: %v", tt.input, err)
+				t.Fatalf("MCPClientPrincipalID(%q) unexpected error: %v", tt.input, err)
 			}
 			if got != tt.want {
-				t.Errorf("RobotPrincipalID(%q) = %q, want %q", tt.input, got, tt.want)
+				t.Errorf("MCPClientPrincipalID(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}
 }
 
-func TestParseRobotPrincipalID(t *testing.T) {
+func TestParseMCPClientPrincipalID(t *testing.T) {
 	tests := []struct {
 		name     string
 		id       string
 		wantName string
 		wantOK   bool
 	}{
-		{"valid", "robot:ci-bot", "ci-bot", true},
-		{"empty name", "robot:", "", false},
-		{"invalid name", "robot:Bad", "", false},
+		{"valid", "mcpclient:ci-bot", "ci-bot", true},
+		{"empty name", "mcpclient:", "", false},
+		{"invalid name", "mcpclient:Bad", "", false},
 		{"email", "user@example.com", "", false},
-		{"no colon", "robotci", "", false},
+		{"no colon", "mcpClientci", "", false},
 		{"empty", "", "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			name, ok := ParseRobotPrincipalID(tt.id)
+			name, ok := ParseMCPClientPrincipalID(tt.id)
 			if ok != tt.wantOK {
-				t.Fatalf("ParseRobotPrincipalID(%q) ok = %v, want %v", tt.id, ok, tt.wantOK)
+				t.Fatalf("ParseMCPClientPrincipalID(%q) ok = %v, want %v", tt.id, ok, tt.wantOK)
 			}
 			if ok && name != tt.wantName {
-				t.Errorf("ParseRobotPrincipalID(%q) name = %q, want %q", tt.id, name, tt.wantName)
+				t.Errorf("ParseMCPClientPrincipalID(%q) name = %q, want %q", tt.id, name, tt.wantName)
 			}
 		})
 	}
 }
 
-func TestIsValidRobotName(t *testing.T) {
+func TestIsValidMCPClientName(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
@@ -105,44 +105,44 @@ func TestIsValidRobotName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := IsValidRobotName(tt.input); got != tt.want {
-				t.Errorf("IsValidRobotName(%q) = %v, want %v", tt.input, got, tt.want)
+			if got := IsValidMCPClientName(tt.input); got != tt.want {
+				t.Errorf("IsValidMCPClientName(%q) = %v, want %v", tt.input, got, tt.want)
 			}
 		})
 	}
 }
 
-func TestValidateToken_RejectsRobotRole(t *testing.T) {
+func TestValidateToken_RejectsMCPClientRole(t *testing.T) {
 	tg := NewTokenGenerator(
 		[]byte("test-secret-key-at-least-32-bytes-long"),
 		24*time.Hour,
 		"krkn-operator",
 	)
-	token, err := tg.GenerateToken("x@y.io", string(RoleRobot), "X", "Y", "")
+	token, err := tg.GenerateToken("x@y.io", string(RoleMCPClient), "X", "Y", "")
 	if err != nil {
 		t.Fatalf("GenerateToken failed: %v", err)
 	}
 	_, err = tg.ValidateToken(token)
 	if err == nil {
-		t.Fatal("ValidateToken accepted a robot-role token, want error")
+		t.Fatal("ValidateToken accepted a mcpClient-role token, want error")
 	}
-	if !strings.Contains(err.Error(), "robot") {
-		t.Errorf("error %q does not mention robot", err.Error())
+	if !strings.Contains(err.Error(), "mcpClient") {
+		t.Errorf("error %q does not mention mcpClient", err.Error())
 	}
 }
 
-func TestValidateToken_RejectsRobotPrincipal(t *testing.T) {
+func TestValidateToken_RejectsMCPClientPrincipal(t *testing.T) {
 	tg := NewTokenGenerator(
 		[]byte("test-secret-key-at-least-32-bytes-long"),
 		24*time.Hour,
 		"krkn-operator",
 	)
-	token, err := tg.GenerateToken("robot:ci-bot", "user", "X", "Y", "")
+	token, err := tg.GenerateToken("mcpclient:ci-bot", "user", "X", "Y", "")
 	if err != nil {
 		t.Fatalf("GenerateToken failed: %v", err)
 	}
 	_, err = tg.ValidateToken(token)
 	if err == nil {
-		t.Fatal("ValidateToken accepted a robot-principal token, want error")
+		t.Fatal("ValidateToken accepted a mcpClient-principal token, want error")
 	}
 }

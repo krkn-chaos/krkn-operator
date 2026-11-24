@@ -139,7 +139,7 @@ func TestMCPRunScenario_AllowedOnRunCluster(t *testing.T) {
 	h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), mcpWriteInput())
+	out, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), mcpWriteInput())
 	if err != nil {
 		t.Fatalf("RunScenario failed: %v", err)
 	}
@@ -151,11 +151,11 @@ func TestMCPRunScenario_AllowedOnRunCluster(t *testing.T) {
 	if err := c.Get(context.Background(), client.ObjectKey{Name: out.Name, Namespace: "default"}, created); err != nil {
 		t.Fatalf("created run not found: %v", err)
 	}
-	if created.Spec.OwnerUserID != "robot:ci-bot" {
-		t.Errorf("OwnerUserID = %q, want robot:ci-bot", created.Spec.OwnerUserID)
+	if created.Spec.OwnerUserID != "mcpclient:ci-bot" {
+		t.Errorf("OwnerUserID = %q, want mcpclient:ci-bot", created.Spec.OwnerUserID)
 	}
-	if created.Labels["krkn.krkn-chaos.dev/owner-user"] != "robot.ci-bot" {
-		t.Errorf("owner-user label = %q, want robot.ci-bot", created.Labels["krkn.krkn-chaos.dev/owner-user"])
+	if created.Labels["krkn.krkn-chaos.dev/owner-user"] != "mcpclient.ci-bot" {
+		t.Errorf("owner-user label = %q, want mcpclient.ci-bot", created.Labels["krkn.krkn-chaos.dev/owner-user"])
 	}
 }
 
@@ -170,13 +170,13 @@ func TestMCPRunScenario_IdempotencyKeyDeduplicates(t *testing.T) {
 
 	in := mcpWriteInput()
 	in.IdempotencyKey = "deploy-check-1"
-	first, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	first, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	if err != nil {
 		t.Fatalf("first RunScenario failed: %v", err)
 	}
 
 	// Retry with the same key: same run, no duplicate.
-	second, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	second, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	if err != nil {
 		t.Fatalf("retry RunScenario failed: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestMCPRunScenario_IdempotencyKeyDeduplicates(t *testing.T) {
 
 	// A different key creates a new run.
 	in.IdempotencyKey = "deploy-check-2"
-	third, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	third, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	if err != nil {
 		t.Fatalf("RunScenario with a new key failed: %v", err)
 	}
@@ -202,7 +202,7 @@ func TestMCPRunScenario_IdempotencyKeyDeduplicates(t *testing.T) {
 
 	// An invalid key is rejected without side effects.
 	in.IdempotencyKey = "bad key!"
-	if _, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in); err == nil {
+	if _, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in); err == nil {
 		t.Error("invalid idempotency key accepted")
 	} else {
 		_ = isBackendCode(t, err, mcpserver.CodeInvalidArg)
@@ -212,14 +212,14 @@ func TestMCPRunScenario_IdempotencyKeyDeduplicates(t *testing.T) {
 	}
 }
 
-// TestMCPRunScenario_IdempotencyKeyScopedToRobot proves a key is scoped to
-// the submitting principal: another robot with equivalent permissions using
-// the same key gets its own run, not the first robot's.
-func TestMCPRunScenario_IdempotencyKeyScopedToRobot(t *testing.T) {
+// TestMCPRunScenario_IdempotencyKeyScopedToMCPClient proves a key is scoped to
+// the submitting principal: another mcpClient with equivalent permissions using
+// the same key gets its own run, not the first mcpClient's.
+func TestMCPRunScenario_IdempotencyKeyScopedToMCPClient(t *testing.T) {
 	h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	// A second robot with run permission on cluster-a via a different group.
+	// A second mcpClient with run permission on cluster-a via a different group.
 	otherGroup := &krknv1alpha1.KrknUserGroup{
 		ObjectMeta: metav1.ObjectMeta{Name: "qa", Namespace: "default"},
 		Spec: krknv1alpha1.KrknUserGroupSpec{
@@ -232,24 +232,24 @@ func TestMCPRunScenario_IdempotencyKeyScopedToRobot(t *testing.T) {
 	if err := c.Create(context.Background(), otherGroup); err != nil {
 		t.Fatal(err)
 	}
-	otherRobot := robotFixture("qa-bot", false)
-	otherRobot.Labels = map[string]string{"group.krkn.krkn-chaos.dev/qa": "true"}
-	if err := c.Create(context.Background(), otherRobot); err != nil {
+	otherMCPClient := mcpClientFixture("qa-bot", false)
+	otherMCPClient.Labels = map[string]string{"group.krkn.krkn-chaos.dev/qa": "true"}
+	if err := c.Create(context.Background(), otherMCPClient); err != nil {
 		t.Fatal(err)
 	}
 
 	in := mcpWriteInput()
 	in.IdempotencyKey = "shared-key"
-	first, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	first, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	if err != nil {
 		t.Fatalf("ci-bot RunScenario failed: %v", err)
 	}
-	second, err := backend.RunScenario(context.Background(), mcpserver.Principal{RobotName: "qa-bot"}, in)
+	second, err := backend.RunScenario(context.Background(), mcpserver.Principal{MCPClientName: "qa-bot"}, in)
 	if err != nil {
 		t.Fatalf("qa-bot RunScenario failed: %v", err)
 	}
 	if second.Name == first.Name {
-		t.Errorf("qa-bot's run %q reused ci-bot's run; idempotency keys must be scoped per robot", second.Name)
+		t.Errorf("qa-bot's run %q reused ci-bot's run; idempotency keys must be scoped per mcpClient", second.Name)
 	}
 }
 
@@ -272,7 +272,7 @@ func TestMCPRunScenario_IdempotencyKeyConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			results[i], errs[i] = backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+			results[i], errs[i] = backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 		}(i)
 	}
 	wg.Wait()
@@ -292,13 +292,13 @@ func TestMCPRunScenario_IdempotencyKeyConcurrent(t *testing.T) {
 
 // TestMCPRunScenario_IdempotencyKeyConflictReturnsExisting covers the recovery
 // path when the label lookup misses but the deterministic name collides: the
-// create returns 409 and the backend returns the robot's existing run instead
+// create returns 409 and the backend returns the MCP client's existing run instead
 // of an error (and never creates a second run).
 func TestMCPRunScenario_IdempotencyKeyConflictReturnsExisting(t *testing.T) {
 	h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	// An existing run under the deterministic name, owned by this robot, with
+	// An existing run under the deterministic name, owned by this mcpClient, with
 	// no idempotency label (as after a label-patch failure).
 	key := "recover-key"
 	existing := &krknv1alpha1.KrknScenarioRun{
@@ -307,7 +307,7 @@ func TestMCPRunScenario_IdempotencyKeyConflictReturnsExisting(t *testing.T) {
 			TargetRequestID: "tr1",
 			TargetClusters:  map[string][]string{"krkn-operator": {"cluster-a"}},
 			Scenario:        krknv1alpha1.ScenarioReference{Name: "scenario-x"},
-			OwnerUserID:     "robot:ci-bot",
+			OwnerUserID:     "mcpclient:ci-bot",
 		},
 	}
 	if err := c.Create(context.Background(), existing); err != nil {
@@ -317,7 +317,7 @@ func TestMCPRunScenario_IdempotencyKeyConflictReturnsExisting(t *testing.T) {
 
 	in := mcpWriteInput()
 	in.IdempotencyKey = key
-	out, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	out, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	if err != nil {
 		t.Fatalf("RunScenario after name conflict failed: %v", err)
 	}
@@ -352,7 +352,7 @@ func TestMCPRunScenario_IdempotencyKeyConflictNotOtherOwnersRun(t *testing.T) {
 
 	in := mcpWriteInput()
 	in.IdempotencyKey = key
-	_, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	_, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	_ = isBackendCode(t, err, mcpserver.CodeConflict)
 }
 
@@ -373,7 +373,7 @@ func TestMCPRunScenario_IdempotencyKeyReturnsOldest(t *testing.T) {
 			TargetRequestID: "tr1",
 			TargetClusters:  map[string][]string{"krkn-operator": {"cluster-a"}},
 			Scenario:        krknv1alpha1.ScenarioReference{Name: "scenario-x"},
-			OwnerUserID:     "robot:ci-bot",
+			OwnerUserID:     "mcpclient:ci-bot",
 		},
 	}
 	older := newer.DeepCopy()
@@ -384,7 +384,7 @@ func TestMCPRunScenario_IdempotencyKeyReturnsOldest(t *testing.T) {
 
 	in := mcpWriteInput()
 	in.IdempotencyKey = "dupe-key"
-	out, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	out, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	if err != nil {
 		t.Fatalf("RunScenario failed: %v", err)
 	}
@@ -404,14 +404,14 @@ func TestMCPRunScenario_IdempotencyKeyWithCustomRunName(t *testing.T) {
 	in := mcpWriteInput()
 	in.IdempotencyKey = "named-key"
 	in.CustomRunName = "my-named-run"
-	first, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	first, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	if err != nil {
 		t.Fatalf("first RunScenario failed: %v", err)
 	}
 	if first.Name != "my-named-run" {
 		t.Errorf("run name = %q, want the client-supplied customRunName", first.Name)
 	}
-	second, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	second, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	if err != nil {
 		t.Fatalf("retry RunScenario failed: %v", err)
 	}
@@ -425,12 +425,12 @@ func TestMCPRunScenario_IdempotencyKeyWithCustomRunName(t *testing.T) {
 
 // TestMCPPermissions_ReflectGroupLabelChangeImmediately proves permission
 // changes take effect on the next request with no caching: removing the
-// robot's group label hides runs that were visible a moment before.
+// mcpClient's group label hides runs that were visible a moment before.
 func TestMCPPermissions_ReflectGroupLabelChangeImmediately(t *testing.T) {
 	h, c, _ := newMCPRunsTestHandler(t)
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.ListScenarioRuns(context.Background(), robotPrincipalFixture(), mcpserver.ListScenarioRunsInput{})
+	out, err := backend.ListScenarioRuns(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListScenarioRunsInput{})
 	if err != nil {
 		t.Fatalf("ListScenarioRuns failed: %v", err)
 	}
@@ -438,19 +438,19 @@ func TestMCPPermissions_ReflectGroupLabelChangeImmediately(t *testing.T) {
 		t.Fatalf("before label change: runs = %+v, want only r1", out.Runs)
 	}
 
-	// Strip the sre group label from the robot, as an admin removing
+	// Strip the sre group label from the mcpClient, as an admin removing
 	// membership would.
-	robot := &krknv1alpha1.KrknRobot{}
-	if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, robot); err != nil {
+	mcpClient := &krknv1alpha1.KrknMCPClient{}
+	if err := c.Get(context.Background(), client.ObjectKey{Name: "ci-bot", Namespace: "default"}, mcpClient); err != nil {
 		t.Fatal(err)
 	}
-	updated := robot.DeepCopy()
+	updated := mcpClient.DeepCopy()
 	delete(updated.Labels, "group.krkn.krkn-chaos.dev/sre")
-	if err := c.Patch(context.Background(), updated, client.MergeFrom(robot)); err != nil {
+	if err := c.Patch(context.Background(), updated, client.MergeFrom(mcpClient)); err != nil {
 		t.Fatal(err)
 	}
 
-	after, err := backend.ListScenarioRuns(context.Background(), robotPrincipalFixture(), mcpserver.ListScenarioRunsInput{})
+	after, err := backend.ListScenarioRuns(context.Background(), mcpClientPrincipalFixture(), mcpserver.ListScenarioRunsInput{})
 	if err != nil {
 		t.Fatalf("ListScenarioRuns after label change failed: %v", err)
 	}
@@ -465,7 +465,7 @@ func TestMCPRunScenario_DeniedWithoutRun(t *testing.T) {
 
 	in := mcpWriteInput()
 	in.TargetClusters = map[string][]string{"krkn-operator": {"cluster-a", "cluster-b"}}
-	_, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	_, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	be := isBackendCode(t, err, mcpserver.CodeForbidden)
 
 	if after := countScenarioRuns(t, c); after != 2 {
@@ -479,7 +479,7 @@ func TestMCPRunScenario_ProtectedFileDenied(t *testing.T) {
 
 	in := mcpWriteInput()
 	in.FileReferences = []mcpserver.FileReferenceInput{{FileID: "ops-file", MountPath: "/tmp/f"}}
-	_, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	_, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	_ = isBackendCode(t, err, mcpserver.CodeForbidden)
 	if after := countScenarioRuns(t, c); after != 2 {
 		t.Errorf("scenario run count = %d, want 2 (no new CR)", after)
@@ -493,7 +493,7 @@ func TestMCPRunScenario_ProtectedRegistryDenied(t *testing.T) {
 	in := mcpWriteInput()
 	in.PrivateRegistry = true
 	in.RegistryName = "ops-registry"
-	_, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	_, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	be := isBackendCode(t, err, mcpserver.CodeForbidden)
 	_ = be
 	if after := countScenarioRuns(t, c); after != 2 {
@@ -507,7 +507,7 @@ func TestMCPRunScenario_ProtectedCloudCredentialDenied(t *testing.T) {
 
 	in := mcpWriteInput()
 	in.CloudCredentialRef = "ops-cred"
-	_, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	_, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	_ = isBackendCode(t, err, mcpserver.CodeForbidden)
 	if after := countScenarioRuns(t, c); after != 2 {
 		t.Errorf("scenario run count = %d, want 2 (no new CR)", after)
@@ -534,7 +534,7 @@ func TestMCPReplayScenarioRun_SubmitsWithoutReturningSecrets(t *testing.T) {
 	backend := &mcpBackend{h: h}
 	before := countScenarioRuns(t, c)
 
-	out, err := backend.ReplayScenarioRun(context.Background(), robotPrincipalFixture(), mcpserver.ReplayScenarioRunInput{ScenarioRunName: "r1a"})
+	out, err := backend.ReplayScenarioRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ReplayScenarioRunInput{ScenarioRunName: "r1a"})
 	if err != nil {
 		t.Fatalf("ReplayScenarioRun failed: %v", err)
 	}
@@ -565,7 +565,7 @@ func TestMCPReplayScenarioRun_HiddenNotFound(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.ReplayScenarioRun(context.Background(), robotPrincipalFixture(), mcpserver.ReplayScenarioRunInput{ScenarioRunName: "r2"})
+	_, err := backend.ReplayScenarioRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ReplayScenarioRunInput{ScenarioRunName: "r2"})
 	_ = isBackendCode(t, err, mcpserver.CodeNotFound)
 }
 
@@ -574,7 +574,7 @@ func TestMCPReplayScenarioRun_StaleTargetRequest(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t)
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.ReplayScenarioRun(context.Background(), robotPrincipalFixture(), mcpserver.ReplayScenarioRunInput{ScenarioRunName: "r1"})
+	_, err := backend.ReplayScenarioRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ReplayScenarioRunInput{ScenarioRunName: "r1"})
 	be := isBackendCode(t, err, mcpserver.CodeInvalidArg)
 	if !strings.Contains(be.Message, "krkn_list_clusters") {
 		t.Errorf("message %q does not point at krkn_list_clusters", be.Message)
@@ -585,7 +585,7 @@ func TestMCPCancelJob_RequiresCancelOnJobCluster(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	out, err := backend.CancelJob(context.Background(), robotPrincipalFixture(), mcpserver.CancelJobInput{ScenarioRunName: "r1", JobID: jobAFixture})
+	out, err := backend.CancelJob(context.Background(), mcpClientPrincipalFixture(), mcpserver.CancelJobInput{ScenarioRunName: "r1", JobID: jobAFixture})
 	if err != nil {
 		t.Fatalf("CancelJob on cluster-a failed: %v", err)
 	}
@@ -606,7 +606,7 @@ func TestMCPCancelJob_RequiresCancelOnJobCluster(t *testing.T) {
 		t.Error("CancelRequested not set on job-a")
 	}
 
-	// A view-only robot must be denied.
+	// A view-only mcpClient must be denied.
 	viewOnly := &krknv1alpha1.KrknUserGroup{
 		ObjectMeta: metav1.ObjectMeta{Name: "viewers", Namespace: "default"},
 		Spec: krknv1alpha1.KrknUserGroupSpec{
@@ -619,13 +619,13 @@ func TestMCPCancelJob_RequiresCancelOnJobCluster(t *testing.T) {
 	if err := h.client.Create(context.Background(), viewOnly); err != nil {
 		t.Fatal(err)
 	}
-	viewerRobot := robotFixture("viewer-bot", false)
-	viewerRobot.Labels = map[string]string{"group.krkn.krkn-chaos.dev/viewers": "true"}
-	if err := h.client.Create(context.Background(), viewerRobot); err != nil {
+	viewerMCPClient := mcpClientFixture("viewer-bot", false)
+	viewerMCPClient.Labels = map[string]string{"group.krkn.krkn-chaos.dev/viewers": "true"}
+	if err := h.client.Create(context.Background(), viewerMCPClient); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = backend.CancelJob(context.Background(), mcpserver.Principal{RobotName: "viewer-bot"}, mcpserver.CancelJobInput{ScenarioRunName: "r1", JobID: jobAFixture})
+	_, err = backend.CancelJob(context.Background(), mcpserver.Principal{MCPClientName: "viewer-bot"}, mcpserver.CancelJobInput{ScenarioRunName: "r1", JobID: jobAFixture})
 	_ = isBackendCode(t, err, mcpserver.CodeForbidden)
 }
 
@@ -634,7 +634,7 @@ func TestMCPDeleteScenarioRun_RequiresCancelOnAll(t *testing.T) {
 	backend := &mcpBackend{h: h}
 
 	// r1 spans A (cancel ok) and B (no permission) -> forbidden.
-	_, err := backend.DeleteCompleteScenarioRun(context.Background(), robotPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r1"})
+	_, err := backend.DeleteCompleteScenarioRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r1"})
 	_ = isBackendCode(t, err, mcpserver.CodeForbidden)
 
 	// A run only on A is deleted.
@@ -654,7 +654,7 @@ func TestMCPDeleteScenarioRun_RequiresCancelOnAll(t *testing.T) {
 	if err := h.client.Create(context.Background(), onlyA); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := backend.DeleteCompleteScenarioRun(context.Background(), robotPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r3"}); err != nil {
+	if _, err := backend.DeleteCompleteScenarioRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ScenarioRunRefInput{ScenarioRunName: "r3"}); err != nil {
 		t.Fatalf("DeleteCompleteScenarioRun(r3) failed: %v", err)
 	}
 	err = h.client.Get(context.Background(), client.ObjectKey{Name: "r3", Namespace: "default"}, &krknv1alpha1.KrknScenarioRun{})
@@ -675,8 +675,8 @@ func TestMCPAudit_WriteLogsNoEnv(t *testing.T) {
 	backend := &mcpBackend{h: h}
 
 	// Drive the tool through the real MCP handler so the audit wrapper runs.
-	verify := func(ctx context.Context, token string) (mcpserver.RobotIdentity, error) {
-		return mcpserver.RobotIdentity{Name: "ci-bot", ExpiresAt: time.Now().Add(time.Hour)}, nil
+	verify := func(ctx context.Context, token string) (mcpserver.MCPClientIdentity, error) {
+		return mcpserver.MCPClientIdentity{Name: "ci-bot", ExpiresAt: time.Now().Add(time.Hour)}, nil
 	}
 	srv := httptest.NewServer(mcpserver.NewHandler(backend, verify, "test"))
 	defer srv.Close()
@@ -684,7 +684,7 @@ func TestMCPAudit_WriteLogsNoEnv(t *testing.T) {
 	mcpClient := mcp.NewClient(&mcp.Implementation{Name: "audit-test", Version: "v"}, nil)
 	session, err := mcpClient.Connect(context.Background(), &mcp.StreamableClientTransport{
 		Endpoint:   srv.URL,
-		HTTPClient: &http.Client{Transport: bearerTransport{token: "krkn_robot_ci-bot.x"}},
+		HTTPClient: &http.Client{Transport: bearerTransport{token: "krkn_mcpclient_ci-bot.x"}},
 	}, nil)
 	if err != nil {
 		t.Fatalf("connect failed: %v", err)
@@ -746,7 +746,7 @@ func TestMCPRunScenario_ForbiddenMessageGeneric(t *testing.T) {
 
 	in := mcpWriteInput()
 	in.TargetClusters = map[string][]string{"krkn-operator": {"cluster-a", "cluster-b"}}
-	_, err := backend.RunScenario(context.Background(), robotPrincipalFixture(), in)
+	_, err := backend.RunScenario(context.Background(), mcpClientPrincipalFixture(), in)
 	be := isBackendCode(t, err, mcpserver.CodeForbidden)
 	if containsStr(be.Message, "cluster-b") || containsStr(be.Message, urlB) {
 		t.Errorf("forbidden message leaks hidden cluster: %q", be.Message)
@@ -759,7 +759,7 @@ func TestMCPReplayScenarioRun_HiddenTargetNoLeak(t *testing.T) {
 	h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1())
 	backend := &mcpBackend{h: h}
 
-	_, err := backend.ReplayScenarioRun(context.Background(), robotPrincipalFixture(), mcpserver.ReplayScenarioRunInput{ScenarioRunName: "r1"})
+	_, err := backend.ReplayScenarioRun(context.Background(), mcpClientPrincipalFixture(), mcpserver.ReplayScenarioRunInput{ScenarioRunName: "r1"})
 	be := isBackendCode(t, err, mcpserver.CodeForbidden)
 	if containsStr(be.Message, "cluster-b") || containsStr(be.Message, urlB) {
 		t.Errorf("replay denial leaks hidden cluster: %q", be.Message)

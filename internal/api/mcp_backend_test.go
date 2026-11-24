@@ -43,7 +43,7 @@ func newMCPServerTest(t *testing.T, objs ...runtime.Object) *Server {
 	c := fakeclient.NewClientBuilder().
 		WithScheme(scheme).
 		WithRuntimeObjects(objs...).
-		WithStatusSubresource(&krknv1alpha1.KrknRobot{}).
+		WithStatusSubresource(&krknv1alpha1.KrknMCPClient{}).
 		Build()
 
 	secretManager, err := auth.NewTestSecretManager(c, "default")
@@ -76,11 +76,11 @@ func TestServer_MCPEnabled(t *testing.T) {
 	}
 }
 
-func TestServer_RobotTokenRejectedOnREST(t *testing.T) {
-	srv := newMCPServerTest(t, robotFixture(robotNameCIBot, false))
+func TestServer_MCPClientTokenRejectedOnREST(t *testing.T) {
+	srv := newMCPServerTest(t, mcpClientFixture(mcpClientNameCIBot, false))
 	handler := srv.handler
 
-	issued, err := handler.robotTokens.Issue(context.Background(), "ci-bot")
+	issued, err := handler.mcpClientTokens.Issue(context.Background(), "ci-bot")
 	if err != nil {
 		t.Fatalf("Issue failed: %v", err)
 	}
@@ -90,11 +90,11 @@ func TestServer_RobotTokenRejectedOnREST(t *testing.T) {
 	w := httptest.NewRecorder()
 	srv.HTTPHandler().ServeHTTP(w, req)
 	if w.Code != http.StatusUnauthorized {
-		t.Errorf("status = %d, want 401 (opaque robot token must not pass REST auth)", w.Code)
+		t.Errorf("status = %d, want 401 (opaque mcpClient token must not pass REST auth)", w.Code)
 	}
 }
 
-const robotNameCIBot = "ci-bot"
+const mcpClientNameCIBot = "ci-bot"
 
 func TestMCPBackend_WhoAmI(t *testing.T) {
 	group := &krknv1alpha1.KrknUserGroup{
@@ -106,18 +106,18 @@ func TestMCPBackend_WhoAmI(t *testing.T) {
 			},
 		},
 	}
-	robot := robotFixture(robotNameCIBot, false)
-	robot.Labels = map[string]string{"group.krkn.krkn-chaos.dev/sre": "true"}
+	mcpClient := mcpClientFixture(mcpClientNameCIBot, false)
+	mcpClient.Labels = map[string]string{"group.krkn.krkn-chaos.dev/sre": "true"}
 
-	srv := newMCPServerTest(t, group, robot)
+	srv := newMCPServerTest(t, group, mcpClient)
 	backend := &mcpBackend{h: srv.handler}
 
-	out, err := backend.WhoAmI(context.Background(), mcpPrincipal(robotNameCIBot))
+	out, err := backend.WhoAmI(context.Background(), mcpPrincipal(mcpClientNameCIBot))
 	if err != nil {
 		t.Fatalf("WhoAmI failed: %v", err)
 	}
-	if out.RobotName != robotNameCIBot {
-		t.Errorf("RobotName = %q", out.RobotName)
+	if out.MCPClientName != mcpClientNameCIBot {
+		t.Errorf("MCPClientName = %q", out.MCPClientName)
 	}
 	if len(out.Groups) != 1 || out.Groups[0] != "sre" {
 		t.Errorf("Groups = %v, want [sre]", out.Groups)

@@ -99,7 +99,7 @@ func registerGraphWriteTools(srv *mcp.Server, backend Backend) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "krkn_delete_graph_run",
-		Description: "Delete a graph run this robot created (requires cancel permission on every target cluster). " + destructiveSuffix,
+		Description: "Delete a graph run this mcpClient created (requires cancel permission on every target cluster). " + destructiveSuffix,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: &truePtr, IdempotentHint: true},
 	}, withAudit("krkn_delete_graph_run", func(in GraphRunRefInput) []any {
 		return []any{"graphRun", in.GraphRunName}

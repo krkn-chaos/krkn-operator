@@ -50,75 +50,75 @@ var (
 	// elapsed (403).
 	errAgentTokenExpired = errors.New("agent token expired")
 	// errAgentTokenRevoked: the token was revoked (secret deleted) or its
-	// robot is disabled (403).
+	// mcpClient is disabled (403).
 	errAgentTokenRevoked = errors.New("agent token revoked")
 )
 
-// AgentRobotContext is the verified identity of a robot principal behind an
+// AgentMCPClientContext is the verified identity of a mcpClient principal behind an
 // authenticated agent request. It is a snapshot taken at authentication time
 // and deliberately excludes all credential material: only identity and token
 // lifecycle metadata are exposed. Authentication is re-run on every request;
 // callers must not cache contexts across requests.
-type AgentRobotContext struct {
-	// RobotName is the name of the verified KrknRobot.
-	RobotName string
-	// RobotUID is the UID of the verified robot incarnation. Tokens are
-	// UID-bound, so a recreated robot with the same name never authenticates
+type AgentMCPClientContext struct {
+	// MCPClientName is the name of the verified KrknMCPClient.
+	MCPClientName string
+	// MCPClientUID is the UID of the verified mcpClient incarnation. Tokens are
+	// UID-bound, so a recreated mcpClient with the same name never authenticates
 	// with a predecessor's token.
-	RobotUID string
+	MCPClientUID string
 	// ExpiresAt is when the verified token expires.
 	ExpiresAt time.Time
 	// ValidatedAt is when verification succeeded (the snapshot time).
 	ValidatedAt time.Time
 }
 
-// Principal returns the mcpserver principal for the verified robot, the same
-// way the MCP mount resolves robot principals.
-func (c AgentRobotContext) Principal() mcpserver.Principal {
-	return mcpPrincipal(c.RobotName)
+// Principal returns the mcpserver principal for the verified mcpClient, the same
+// way the MCP mount resolves mcpClient principals.
+func (c AgentMCPClientContext) Principal() mcpserver.Principal {
+	return mcpPrincipal(c.MCPClientName)
 }
 
 // AuthenticateAgent authenticates a request to the (future) typed
-// /api/v1/agent routes using a robot opaque Bearer token. The robot is
+// /api/v1/agent routes using a mcpClient opaque Bearer token. The mcpClient is
 // resolved FROM the token, never from a name header or any other request
 // attribute; there is no fallback to human JWTs, service accounts, headers or
 // query parameters.
 //
-// Verification reuses the operator's robot token service (UID-bound hash
+// Verification reuses the operator's mcpClient token service (UID-bound hash
 // comparison, expiry, revocation) on every call. Failures are closed and
 // mapped to typed errors: errAgentAuthMissingToken, errAgentAuthMalformedHeader
 // and errAgentTokenInvalid are suitable for 401 responses;
 // errAgentTokenExpired and errAgentTokenRevoked for 403. Any other error is an
 // infrastructure failure and should surface as 500.
-func (h *Handler) AuthenticateAgent(ctx context.Context, r *http.Request) (AgentRobotContext, error) {
+func (h *Handler) AuthenticateAgent(ctx context.Context, r *http.Request) (AgentMCPClientContext, error) {
 	token, err := agentBearerToken(r)
 	if err != nil {
-		return AgentRobotContext{}, err
+		return AgentMCPClientContext{}, err
 	}
 
-	identity, err := h.robotTokens.Verify(ctx, token)
+	identity, err := h.mcpClientTokens.Verify(ctx, token)
 	if err != nil {
-		if errors.Is(err, errRobotTokenInvalid) {
+		if errors.Is(err, errMCPClientTokenInvalid) {
 			// Verify intentionally collapses every authentication failure
 			// into one sentinel; classify the failure so callers can answer
 			// 401 vs 403. Classification never turns a failure into success.
-			return AgentRobotContext{}, h.classifyRobotTokenFailure(ctx, token)
+			return AgentMCPClientContext{}, h.classifyMCPClientTokenFailure(ctx, token)
 		}
-		return AgentRobotContext{}, fmt.Errorf("agent authentication failed: %w", err)
+		return AgentMCPClientContext{}, fmt.Errorf("agent authentication failed: %w", err)
 	}
 
-	// Verify confirms name and expiry but does not return the robot UID; load
-	// the (just-verified) robot to snapshot it.
-	robot := &krknv1alpha1.KrknRobot{}
-	if err := h.client.Get(ctx, client.ObjectKey{Name: identity.Name, Namespace: h.namespace}, robot); err != nil {
-		return AgentRobotContext{}, fmt.Errorf("failed to load robot %q after token verification: %w", identity.Name, err)
+	// Verify confirms name and expiry but does not return the mcpClient UID; load
+	// the (just-verified) mcpClient to snapshot it.
+	mcpClient := &krknv1alpha1.KrknMCPClient{}
+	if err := h.client.Get(ctx, client.ObjectKey{Name: identity.Name, Namespace: h.namespace}, mcpClient); err != nil {
+		return AgentMCPClientContext{}, fmt.Errorf("failed to load mcpClient %q after token verification: %w", identity.Name, err)
 	}
 
-	return AgentRobotContext{
-		RobotName:   identity.Name,
-		RobotUID:    string(robot.UID),
-		ExpiresAt:   identity.ExpiresAt,
-		ValidatedAt: h.robotTokens.now(),
+	return AgentMCPClientContext{
+		MCPClientName: identity.Name,
+		MCPClientUID:  string(mcpClient.UID),
+		ExpiresAt:     identity.ExpiresAt,
+		ValidatedAt:   h.mcpClientTokens.now(),
 	}, nil
 }
 
@@ -136,32 +136,32 @@ func agentBearerToken(r *http.Request) (string, error) {
 	return token, nil
 }
 
-// classifyRobotTokenFailure distinguishes expiry and revocation from other
+// classifyMCPClientTokenFailure distinguishes expiry and revocation from other
 // invalidity, but ONLY for callers who demonstrated possession of the real
 // credential: lifecycle-specific errors (revoked, expired) are returned
 // exclusively when the presented token's hash matches the stored token hash.
-// Any other failure — unknown robot, missing secret, wrong hash, malformed
+// Any other failure — unknown mcpClient, missing secret, wrong hash, malformed
 // token — collapses to the single generic errAgentTokenInvalid, so an
-// unauthenticated caller cannot probe robot names or lifecycle states and
+// unauthenticated caller cannot probe mcpClient names or lifecycle states and
 // cannot amplify API-server load into distinguishable responses. It never
 // authenticates. Infrastructure errors are returned wrapped for a 500
-// response (without echoing the robot name).
-func (h *Handler) classifyRobotTokenFailure(ctx context.Context, token string) error {
-	robotName, err := parseRobotToken(token)
+// response (without echoing the mcpClient name).
+func (h *Handler) classifyMCPClientTokenFailure(ctx context.Context, token string) error {
+	mcpClientName, err := parseMCPClientToken(token)
 	if err != nil {
 		return errAgentTokenInvalid
 	}
 
-	robot := &krknv1alpha1.KrknRobot{}
-	if err := h.client.Get(ctx, client.ObjectKey{Name: robotName, Namespace: h.namespace}, robot); err != nil {
+	mcpClient := &krknv1alpha1.KrknMCPClient{}
+	if err := h.client.Get(ctx, client.ObjectKey{Name: mcpClientName, Namespace: h.namespace}, mcpClient); err != nil {
 		if apierrors.IsNotFound(err) {
 			return errAgentTokenInvalid
 		}
-		return fmt.Errorf("failed to load robot for token verification: %w", err)
+		return fmt.Errorf("failed to load mcpClient for token verification: %w", err)
 	}
 
 	secret := &corev1.Secret{}
-	if err := h.client.Get(ctx, client.ObjectKey{Name: robotTokenSecretName(robotName), Namespace: h.namespace}, secret); err != nil {
+	if err := h.client.Get(ctx, client.ObjectKey{Name: mcpClientTokenSecretName(mcpClientName), Namespace: h.namespace}, secret); err != nil {
 		if apierrors.IsNotFound(err) {
 			// Revoke deletes the token Secret. Without hash proof of
 			// possession we still report generic invalid credentials.
@@ -178,11 +178,11 @@ func (h *Handler) classifyRobotTokenFailure(ctx context.Context, token string) e
 	}
 
 	// From here the caller possessed the real credential.
-	if robot.Spec.Disabled {
+	if mcpClient.Spec.Disabled {
 		return errAgentTokenRevoked
 	}
 	expiresAt, err := time.Parse(time.RFC3339, string(secret.Data["expiresAt"]))
-	if err != nil || !h.robotTokens.now().Before(expiresAt) {
+	if err != nil || !h.mcpClientTokens.now().Before(expiresAt) {
 		return errAgentTokenExpired
 	}
 	return errAgentTokenInvalid

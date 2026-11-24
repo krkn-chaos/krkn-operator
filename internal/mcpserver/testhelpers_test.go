@@ -42,7 +42,7 @@ func (rt bearerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 }
 
 // testBearerToken is the fixed token used by test sessions.
-const testBearerToken = "krkn_robot_ci-bot.secret"
+const testBearerToken = "krkn_mcpclient_ci-bot.secret"
 
 // newTestSession starts an httptest server around NewHandler and connects a
 // client session to it with a bearer token. The server is closed via t.Cleanup.
@@ -117,11 +117,11 @@ var errNotImplemented = &BackendError{Code: CodeInternal, Message: "not implemen
 
 // staticVerifier returns a fixed identity or error.
 type staticVerifier struct {
-	identity RobotIdentity
+	identity MCPClientIdentity
 	err      error
 }
 
-func (v staticVerifier) verify(ctx context.Context, token string) (RobotIdentity, error) {
+func (v staticVerifier) verify(ctx context.Context, token string) (MCPClientIdentity, error) {
 	return v.identity, v.err
 }
 

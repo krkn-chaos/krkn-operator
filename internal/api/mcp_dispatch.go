@@ -37,13 +37,13 @@ import (
 // maxDispatchBody caps the buffered dispatch response at 8 MiB.
 const maxDispatchBody = 8 << 20
 
-// withRobotClaims returns a context carrying robot claims, so dispatched
+// withMCPClientClaims returns a context carrying mcpClient claims, so dispatched
 // requests pass through the existing authorization middleware unchanged.
-func withRobotClaims(ctx context.Context, robotName string) context.Context {
+func withMCPClientClaims(ctx context.Context, mcpClientName string) context.Context {
 	return context.WithValue(ctx, auth.UserClaimsKey, &auth.Claims{
-		UserID: "robot:" + robotName,
-		Role:   string(auth.RoleRobot),
-		Name:   robotName,
+		UserID: "mcpclient:" + mcpClientName,
+		Role:   string(auth.RoleMCPClient),
+		Name:   mcpClientName,
 	})
 }
 
@@ -84,10 +84,10 @@ func (w *bufferedResponseWriter) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
-// dispatchAsRobot invokes an existing REST handler in-process with robot
+// dispatchAsMCPClient invokes an existing REST handler in-process with mcpClient
 // claims in the context, so every existing validation runs unchanged. path
 // must be the real REST path because handlers parse r.URL.Path.
-func (h *Handler) dispatchAsRobot(ctx context.Context, robotName, method, path string, query url.Values, body any, headers map[string]string, fn http.HandlerFunc) (dispatchResult, error) {
+func (h *Handler) dispatchAsMCPClient(ctx context.Context, mcpClientName, method, path string, query url.Values, body any, headers map[string]string, fn http.HandlerFunc) (dispatchResult, error) {
 	var jsonBody []byte
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -101,7 +101,7 @@ func (h *Handler) dispatchAsRobot(ctx context.Context, robotName, method, path s
 	if len(query) > 0 {
 		target = path + "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(withRobotClaims(ctx, robotName), method, target, bytes.NewReader(jsonBody))
+	req, err := http.NewRequestWithContext(withMCPClientClaims(ctx, mcpClientName), method, target, bytes.NewReader(jsonBody))
 	if err != nil {
 		return dispatchResult{}, fmt.Errorf("failed to build dispatch request: %w", err)
 	}
@@ -123,7 +123,7 @@ func (h *Handler) dispatchAsRobot(ctx context.Context, robotName, method, path s
 
 // backendErrorFromWriteDispatch maps a write dispatch result, replacing any
 // 403 body with a generic message: run-creation denials name target clusters
-// and their API URLs, which must not leak to robots that cannot view them.
+// and their API URLs, which must not leak to mcpClients that cannot view them.
 func backendErrorFromWriteDispatch(res dispatchResult) error {
 	err := backendErrorFromDispatch(res)
 	var be *mcpserver.BackendError
@@ -163,14 +163,14 @@ func backendErrorFromDispatch(res dispatchResult) error {
 	return &mcpserver.BackendError{Code: code, Message: http.StatusText(res.Status)}
 }
 
-// clusterPerms maps a cluster API URL to the robot's allowed actions.
+// clusterPerms maps a cluster API URL to the MCP client's allowed actions.
 type clusterPerms map[string]map[groupauth.Action]bool
 
-// robotClusterPerms resolves the robot's per-cluster permissions.
-func (h *Handler) robotClusterPerms(ctx context.Context, robotName string) (clusterPerms, error) {
-	groups, err := groupauth.GetUserGroups(ctx, h.client, "robot:"+robotName, h.namespace)
+// mcpClientClusterPerms resolves the MCP client's per-cluster permissions.
+func (h *Handler) mcpClientClusterPerms(ctx context.Context, mcpClientName string) (clusterPerms, error) {
+	groups, err := groupauth.GetUserGroups(ctx, h.client, "mcpclient:"+mcpClientName, h.namespace)
 	if err != nil {
-		return nil, fmt.Errorf("failed to resolve robot groups: %w", err)
+		return nil, fmt.Errorf("failed to resolve mcpClient groups: %w", err)
 	}
 	perms := make(clusterPerms)
 	for _, group := range groups {
@@ -186,7 +186,7 @@ func (h *Handler) robotClusterPerms(ctx context.Context, robotName string) (clus
 	return perms, nil
 }
 
-// can reports whether the robot may perform action a on the cluster at
+// can reports whether the mcpClient may perform action a on the cluster at
 // clusterURL.
 func (p clusterPerms) can(clusterURL string, a groupauth.Action) bool {
 	actions, ok := p[clusterURL]

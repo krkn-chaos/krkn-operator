@@ -42,7 +42,7 @@ func withAudit[In, Out any](tool string, describe func(In) []any, h mcp.ToolHand
 
 		fields := make([]any, 0, 8)
 		if principalErr == nil {
-			fields = append(fields, "robot", principal.RobotName)
+			fields = append(fields, "mcpClient", principal.MCPClientName)
 		}
 		fields = append(fields, "tool", tool, "outcome", outcome, "durationMs", time.Since(start).Milliseconds())
 		if describe != nil {

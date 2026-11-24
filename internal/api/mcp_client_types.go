@@ -18,24 +18,24 @@ package api
 
 import "time"
 
-// CreateRobotRequest is the body of POST /api/v1/robots.
-type CreateRobotRequest struct {
+// CreateMCPClientRequest is the body of POST /api/v1/mcp-clients.
+type CreateMCPClientRequest struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
 	Groups      []string `json:"groups,omitempty"`
 }
 
-// UpdateRobotRequest is the body of PATCH /api/v1/robots/{name}.
+// UpdateMCPClientRequest is the body of PATCH /api/v1/mcp-clients/{name}.
 // Only provided fields are updated; Groups replaces all group labels.
-type UpdateRobotRequest struct {
+type UpdateMCPClientRequest struct {
 	Description *string   `json:"description,omitempty"`
 	Disabled    *bool     `json:"disabled,omitempty"`
 	Groups      *[]string `json:"groups,omitempty"`
 }
 
-// RobotResponse is the admin view of a robot account. It never contains
+// MCPClientResponse is the admin view of a mcpClient account. It never contains
 // token values or hashes, only token metadata.
-type RobotResponse struct {
+type MCPClientResponse struct {
 	Name           string     `json:"name"`
 	Description    string     `json:"description"`
 	Disabled       bool       `json:"disabled"`
@@ -47,17 +47,17 @@ type RobotResponse struct {
 	CreatedAt      time.Time  `json:"createdAt"`
 }
 
-// RobotListResponse is the body of GET /api/v1/robots. MCPEnabled reports
+// MCPClientListResponse is the body of GET /api/v1/mcp-clients. MCPEnabled reports
 // whether the operator's MCP endpoint is currently mounted, so the console
-// can tell admins whether issued robot tokens are usable.
-type RobotListResponse struct {
-	Robots     []RobotResponse `json:"robots"`
-	Total      int             `json:"total"`
-	MCPEnabled bool            `json:"mcpEnabled"`
+// can tell admins whether issued mcpClient tokens are usable.
+type MCPClientListResponse struct {
+	MCPClients []MCPClientResponse `json:"mcpClients"`
+	Total      int                 `json:"total"`
+	MCPEnabled bool                `json:"mcpEnabled"`
 }
 
-// IssueRobotTokenResponse is the one-time response of POST /api/v1/robots/{name}/token.
-type IssueRobotTokenResponse struct {
+// IssueMCPClientTokenResponse is the one-time response of POST /api/v1/mcp-clients/{name}/token.
+type IssueMCPClientTokenResponse struct {
 	Token     string    `json:"token"`
 	TokenID   string    `json:"tokenId"`
 	ExpiresAt time.Time `json:"expiresAt"`
