@@ -345,6 +345,10 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(AgentFilesUploadPath, http.HandlerFunc(handler.AgentUploadFile))
 	mux.Handle(AgentFilesDeletePath, http.HandlerFunc(handler.AgentDeleteFile))
 
+	// Report download and graph run config.
+	mux.Handle(AgentScenarioRunReportPath, http.HandlerFunc(handler.AgentDownloadReport))
+	mux.Handle(AgentGraphRunConfigPath, http.HandlerFunc(handler.AgentGetGraphRunConfig))
+
 	// MCP endpoint - opt-in, mcpClient bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {
 		mux.Handle(MCPPath, handler.newMCPHTTPHandler())

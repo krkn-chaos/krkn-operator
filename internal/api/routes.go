@@ -178,6 +178,10 @@ const (
 	AgentFilesUploadPath = AgentBasePath + "/files/upload"
 	// AgentFilesDeletePath serves krkn_delete_file.
 	AgentFilesDeletePath = AgentBasePath + "/files/delete"
+	// AgentScenarioRunReportPath serves krkn_download_report.
+	AgentScenarioRunReportPath = AgentBasePath + "/scenario-runs/report"
+	// AgentGraphRunConfigPath serves krkn_get_graph_run_config.
+	AgentGraphRunConfigPath = AgentBasePath + "/graph-runs/config"
 )
 
 // Registry management endpoints

@@ -805,3 +805,97 @@ type AgentDeleteFileRequest struct {
 type AgentDeleteFileResponse struct {
 	Message string `json:"message"`
 }
+
+// ---------------------------------------------------------------------------
+// krkn_download_report — POST /api/v1/agent/scenario-runs/report
+// ---------------------------------------------------------------------------
+
+// AgentDownloadReportRequest downloads the actual report artifact of a
+// scenario run. Format is "html" (default when omitted) or "pdf". NOT-ready
+// reports render not_found; failed generation renders unavailable (typed,
+// never the operator's raw 500); unauthorized sources render forbidden.
+type AgentDownloadReportRequest struct {
+	ScenarioRunName string `json:"scenarioRunName"`
+	Format          string `json:"format,omitempty"`
+}
+
+// AgentDownloadReportResponse carries the authenticated artifact inline.
+// Supported formats and limits:
+//   - format "html": contentType "text/html; charset=utf-8", the UTF-8 HTML
+//     document delivered as ContentBase64;
+//   - format "pdf": contentType "application/pdf", the raw PDF bytes
+//     delivered as ContentBase64;
+//   - ContentBase64 is ALWAYS standard (padding-preserving) base64 of the
+//     exact artifact bytes; no public or bearer-bearing links are ever
+//     returned;
+//   - the delivered artifact is capped at 8 MiB (prechecked against
+//     ReportStatus.FileSize, then against the delivered byte count);
+//     larger reports render budget_exceeded and are never truncated.
+type AgentDownloadReportResponse struct {
+	ScenarioRunName string `json:"scenarioRunName"`
+	Format          string `json:"format"`
+	ContentType     string `json:"contentType"`
+	SizeBytes       int    `json:"sizeBytes"`
+	ContentBase64   string `json:"contentBase64"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_get_graph_run_config — POST /api/v1/agent/graph-runs/config
+// ---------------------------------------------------------------------------
+
+// AgentGraphRunConfigRequest identifies the graph run whose replay-safe
+// creation payload is requested.
+type AgentGraphRunConfigRequest struct {
+	GraphRunName string `json:"graphRunName"`
+}
+
+// AgentGraphConfigScenarioRef mirrors the scenario identity of a node
+// (allowlisted field-for-field; the executable image is resolved by the
+// operator from this identity and is never part of the payload).
+type AgentGraphConfigScenarioRef struct {
+	Name         string `json:"name"`
+	Private      *bool  `json:"private"`
+	RegistryName string `json:"registryName,omitempty"`
+}
+
+// AgentGraphConfigWorkspaceRef mirrors a node's published-PVC workspace
+// reference (nil when the workspace is no longer available — that case
+// renders conflict before a response is built).
+type AgentGraphConfigWorkspaceRef struct {
+	Name         string `json:"name"`
+	WorkspaceUID string `json:"workspaceUid"`
+	ClaimName    string `json:"claimName,omitempty"`
+	ClaimUID     string `json:"claimUid"`
+}
+
+// AgentGraphConfigNodeOutput is the allowlisted projection of one graph
+// node. The legacy ignored Image field is deliberately absent; every other
+// GraphScenarioNode field is mirrored with its exact JSON tag so the payload
+// round-trips into graph run creation.
+type AgentGraphConfigNodeOutput struct {
+	Comment            string                        `json:"_comment,omitempty"`
+	Scenario           AgentGraphConfigScenarioRef   `json:"scenario"`
+	Name               string                        `json:"name,omitempty"`
+	RegistryName       string                        `json:"registryName,omitempty"`
+	Env                map[string]string             `json:"env,omitempty"`
+	Volumes            map[string]string             `json:"volumes,omitempty"`
+	Workspace          *AgentGraphConfigWorkspaceRef `json:"workspace,omitempty"`
+	RollbackEnabled    bool                          `json:"rollbackEnabled,omitempty"`
+	ResiliencyWeight   float64                       `json:"resiliencyWeight,omitempty"`
+	DependsOn          *string                       `json:"depends_on,omitempty"`
+	CloudCredentialRef string                        `json:"cloudCredentialRef,omitempty"`
+}
+
+// AgentGraphRunConfigResponse is the replay-safe creation payload rebuilt
+// from an explicit field allowlist (never a raw object dump of the stored
+// run): graph, target request and clusters, caller-visible categories, the
+// replayable cloud credential reference and maxRetries. Owner, status and
+// other stored fields are absent.
+type AgentGraphRunConfigResponse struct {
+	Graph              map[string]AgentGraphConfigNodeOutput `json:"graph"`
+	TargetRequestID    string                                `json:"targetRequestId"`
+	TargetClusters     map[string][]string                   `json:"targetClusters"`
+	Categories         []string                              `json:"categories,omitempty"`
+	CloudCredentialRef string                                `json:"cloudCredentialRef,omitempty"`
+	MaxRetries         *int                                  `json:"maxRetries,omitempty"`
+}
