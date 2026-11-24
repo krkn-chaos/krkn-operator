@@ -147,6 +147,16 @@ const (
 	AgentTargetsListPath = AgentBasePath + "/targets/list"
 	// AgentProvidersConfigPath serves krkn_get_provider_config.
 	AgentProvidersConfigPath = AgentBasePath + "/providers/config"
+	// AgentElasticsearchConfigsListPath serves
+	// krkn_list_elasticsearch_configs (access-filtered; config CREATE is
+	// deliberately not exposed).
+	AgentElasticsearchConfigsListPath = AgentBasePath + "/elasticsearch/configs/list"
+	// AgentElasticsearchQueryPath serves krkn_query_elasticsearch
+	// (allowlisted typed query shape; enforces access parity).
+	AgentElasticsearchQueryPath = AgentBasePath + "/elasticsearch/query"
+	// AgentActiveRunsPath serves krkn_get_active_runs
+	// (visibility-scoped, not the operator's global dashboard endpoint).
+	AgentActiveRunsPath = AgentBasePath + "/active-runs"
 )
 
 // Registry management endpoints

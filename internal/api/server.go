@@ -325,6 +325,13 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(AgentTargetsListPath, http.HandlerFunc(handler.AgentListRegisteredTargets))
 	mux.Handle(AgentProvidersConfigPath, http.HandlerFunc(handler.AgentGetProviderConfig))
 
+	// Elasticsearch reads and active-run summary: access-filtered
+	// config list, scoped typed queries and a visibility-scoped (not
+	// global) active-run overview.
+	mux.Handle(AgentElasticsearchConfigsListPath, http.HandlerFunc(handler.AgentListElasticsearchConfigs))
+	mux.Handle(AgentElasticsearchQueryPath, http.HandlerFunc(handler.AgentQueryElasticsearch))
+	mux.Handle(AgentActiveRunsPath, http.HandlerFunc(handler.AgentGetActiveRuns))
+
 	// MCP endpoint - opt-in, mcpClient bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {
 		mux.Handle(MCPPath, handler.newMCPHTTPHandler())
