@@ -1,6 +1,6 @@
 # Agent Facade Route Table
 
-Authoritative route table for the typed robot agent facade (`/api/v1/agent/*`),
+Authoritative route table for the typed MCP-client agent facade (`/api/v1/agent/*`),
 kept in lockstep with the route constants and server registrations
 (21 operations). Verified 2026-11-19: 21/21
 exact path match between `internal/api/routes.go` constants, the
@@ -48,11 +48,11 @@ Every handler authenticates before any other work:
 
 1. `agentRequirePost` enforces the POST method contract.
 2. `agentAuthenticate` (agent_discovery.go) calls `Handler.AuthenticateAgent`
-   (agent_auth.go), which resolves the robot exclusively from a single
+   (agent_auth.go), which resolves the MCP client exclusively from a single
    well-formed `Authorization: Bearer <opaque-token>` header
-   (`robotTokens.Verify`, re-verified on every call, never cached).
+   (`mcpClientTokens.Verify`, re-verified on every call, never cached).
 3. No handler reads identity from the request body or any other header.
-   `robotName` appears only in response DTOs (whoami output), never as request
+   `mcpClientName` appears only in response DTOs (whoami output), never as request
    input. Failures are closed and mapped to 401/403/500 envelopes that never
    echo token material.
 
@@ -62,7 +62,7 @@ the same in-process path used by the MCP mount, never the MCP wire protocol.
 
 ## Standalone MCP endpoint preservation
 
-The standalone robot-token MCP server is untouched by the facade:
+The standalone mcp-client-token MCP server is untouched by the facade:
 
 - `MCPPath` (`/api/mcp`) is registered unchanged in `internal/api/server.go`,
   gated by `KRKN_MCP_ENABLED` (see `internal/api/mcp_mount.go`).

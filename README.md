@@ -251,7 +251,7 @@ the full operator API reference.
 
 ## MCP Server
 
-The operator ships an opt-in MCP endpoint for AI agents operating as robot accounts. See
+The operator ships an opt-in MCP endpoint for AI agents operating as MCP client accounts. See
 [docs/mcp-server.md](docs/mcp-server.md) for the security model, admin workflow and tool
 reference.
 
