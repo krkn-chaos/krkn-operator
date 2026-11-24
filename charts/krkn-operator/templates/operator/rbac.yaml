@@ -91,7 +91,7 @@ rules:
   - krknworkspaces
   - krknusergroups
   - krknusers
-  - krknrobots
+  - krknmcpclients
   verbs:
   - create
   - delete
@@ -164,7 +164,7 @@ rules:
   - krknworkspaces/status
   - krknusergroups/status
   - krknusers/status
-  - krknrobots/status
+  - krknmcpclients/status
   verbs:
   - get
   - patch
@@ -319,7 +319,7 @@ rules:
   - krknworkspaces
   - krknusergroups
   - krknusers
-  - krknrobots
+  - krknmcpclients
   verbs:
   - create
   - delete
@@ -340,7 +340,7 @@ rules:
   - krknworkspaces/status
   - krknusergroups/status
   - krknusers/status
-  - krknrobots/status
+  - krknmcpclients/status
   verbs:
   - get
   - patch

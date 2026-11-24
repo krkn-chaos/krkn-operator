@@ -21,32 +21,32 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// Labels applied to KrknRobot resources and their token Secrets.
+// Labels applied to KrknMCPClient resources and their token Secrets.
 const (
-	// RobotAccountLabel marks a KrknRobot resource.
-	RobotAccountLabel = "krkn.krkn-chaos.dev/robot-account"
-	// RobotNameLabel identifies the robot a token Secret belongs to.
-	RobotNameLabel = "krkn.krkn-chaos.dev/robot"
-	// RobotTokenLabel marks a Secret holding a robot token hash.
-	RobotTokenLabel = "krkn.krkn-chaos.dev/robot-token" // #nosec G101 -- Kubernetes label key, not a credential value
+	// MCPClientAccountLabel marks a KrknMCPClient resource.
+	MCPClientAccountLabel = "krkn.krkn-chaos.dev/mcp-client-account"
+	// MCPClientNameLabel identifies the mcpClient a token Secret belongs to.
+	MCPClientNameLabel = "krkn.krkn-chaos.dev/mcp-client"
+	// MCPClientTokenLabel marks a Secret holding a mcpClient token hash.
+	MCPClientTokenLabel = "krkn.krkn-chaos.dev/mcp-client-token" // #nosec G101 -- Kubernetes label key, not a credential value
 )
 
-// KrknRobotSpec defines the desired state of KrknRobot.
-// A KrknRobot is a machine identity used by AI agents to access the MCP
+// KrknMCPClientSpec defines the desired state of KrknMCPClient.
+// A KrknMCPClient is a machine identity used by AI agents to access the MCP
 // endpoint. Group membership is expressed via group labels on the resource.
-type KrknRobotSpec struct {
-	// Description is a human-readable description of the robot's purpose
+type KrknMCPClientSpec struct {
+	// Description is a human-readable description of the MCP client's purpose
 	// +kubebuilder:validation:MaxLength=256
 	// +optional
 	Description string `json:"description,omitempty"`
 
-	// Disabled disables the robot: token verification fails immediately
+	// Disabled disables the MCP client: token verification fails immediately
 	// +optional
 	Disabled bool `json:"disabled,omitempty"`
 }
 
-// KrknRobotStatus defines the observed state of KrknRobot.
-type KrknRobotStatus struct {
+// KrknMCPClientStatus defines the observed state of KrknMCPClient.
+type KrknMCPClientStatus struct {
 	// TokenID identifies the currently active token
 	// +optional
 	TokenID string `json:"tokenId,omitempty"`
@@ -59,7 +59,7 @@ type KrknRobotStatus struct {
 	// +optional
 	TokenExpiresAt *metav1.Time `json:"tokenExpiresAt,omitempty"`
 
-	// LastUsedAt is the timestamp of the robot's last authenticated request
+	// LastUsedAt is the timestamp of the MCP client's last authenticated request
 	// +optional
 	LastUsedAt *metav1.Time `json:"lastUsedAt,omitempty"`
 }
@@ -70,36 +70,36 @@ type KrknRobotStatus struct {
 // +kubebuilder:printcolumn:name="TokenExpires",type="date",JSONPath=`.status.tokenExpiresAt`
 // +kubebuilder:printcolumn:name="LastUsed",type="date",JSONPath=`.status.lastUsedAt`
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
-// +kubebuilder:resource:shortName=kr
+// +kubebuilder:resource:shortName=krmcpclient
 // +kubebuilder:metadata:labels=app.kubernetes.io/name=krkn-operator
 
-// KrknRobot is the Schema for the krknrobots API.
+// KrknMCPClient is the Schema for the krknmcpclients API.
 // It represents a machine identity for the krkn-operator MCP endpoint.
 //
-// The KrknRobot CRD must be labeled with:
-//   - krkn.krkn-chaos.dev/robot-account: "true"
-//   - group.krkn.krkn-chaos.dev/<group>: "true" for each group the robot
+// The KrknMCPClient CRD must be labeled with:
+//   - krkn.krkn-chaos.dev/mcp-client-account: "true"
+//   - group.krkn.krkn-chaos.dev/<group>: "true" for each group the mcpClient
 //     belongs to (see groupauth.GroupLabelPrefix)
-type KrknRobot struct {
+type KrknMCPClient struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	Spec   KrknRobotSpec   `json:"spec,omitempty"`
-	Status KrknRobotStatus `json:"status,omitempty"`
+	Spec   KrknMCPClientSpec   `json:"spec,omitempty"`
+	Status KrknMCPClientStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true
 
-// KrknRobotList contains a list of KrknRobot.
-type KrknRobotList struct {
+// KrknMCPClientList contains a list of KrknMCPClient.
+type KrknMCPClientList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []KrknRobot `json:"items"`
+	Items           []KrknMCPClient `json:"items"`
 }
 
 func init() {
 	SchemeBuilder.Register(func(s *runtime.Scheme) error {
-		s.AddKnownTypes(GroupVersion, &KrknRobot{}, &KrknRobotList{})
+		s.AddKnownTypes(GroupVersion, &KrknMCPClient{}, &KrknMCPClientList{})
 		return nil
 	})
 }

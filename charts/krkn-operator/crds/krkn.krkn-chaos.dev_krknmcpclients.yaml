@@ -6,16 +6,16 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.18.0
   labels:
     app.kubernetes.io/name: krkn-operator
-  name: krknrobots.krkn.krkn-chaos.dev
+  name: krknmcpclients.krkn.krkn-chaos.dev
 spec:
   group: krkn.krkn-chaos.dev
   names:
-    kind: KrknRobot
-    listKind: KrknRobotList
-    plural: krknrobots
+    kind: KrknMCPClient
+    listKind: KrknMCPClientList
+    plural: krknmcpclients
     shortNames:
-    - kr
-    singular: krknrobot
+    - krmcpclient
+    singular: krknmcpclient
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
@@ -35,12 +35,12 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          KrknRobot is the Schema for the krknrobots API.
+          KrknMCPClient is the Schema for the krknmcpclients API.
           It represents a machine identity for the krkn-operator MCP endpoint.
 
-          The KrknRobot CRD must be labeled with:
-            - krkn.krkn-chaos.dev/robot-account: "true"
-            - group.krkn.krkn-chaos.dev/<group>: "true" for each group the robot
+          The KrknMCPClient CRD must be labeled with:
+            - krkn.krkn-chaos.dev/mcp-client-account: "true"
+            - group.krkn.krkn-chaos.dev/<group>: "true" for each group the mcpClient
               belongs to (see groupauth.GroupLabelPrefix)
         properties:
           apiVersion:
@@ -62,25 +62,25 @@ spec:
             type: object
           spec:
             description: |-
-              KrknRobotSpec defines the desired state of KrknRobot.
-              A KrknRobot is a machine identity used by AI agents to access the MCP
+              KrknMCPClientSpec defines the desired state of KrknMCPClient.
+              A KrknMCPClient is a machine identity used by AI agents to access the MCP
               endpoint. Group membership is expressed via group labels on the resource.
             properties:
               description:
-                description: Description is a human-readable description of the robot's
+                description: Description is a human-readable description of the mcpClient's
                   purpose
                 maxLength: 256
                 type: string
               disabled:
-                description: 'Disabled disables the robot: token verification fails
-                  immediately'
+                description: 'Disabled disables the mcpClient: token verification
+                  fails immediately'
                 type: boolean
             type: object
           status:
-            description: KrknRobotStatus defines the observed state of KrknRobot.
+            description: KrknMCPClientStatus defines the observed state of KrknMCPClient.
             properties:
               lastUsedAt:
-                description: LastUsedAt is the timestamp of the robot's last authenticated
+                description: LastUsedAt is the timestamp of the mcpClient's last authenticated
                   request
                 format: date-time
                 type: string

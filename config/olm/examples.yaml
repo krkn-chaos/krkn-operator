@@ -88,10 +88,10 @@
     role: admin
     passwordSecretRef: example-password
 - apiVersion: krkn.krkn-chaos.dev/v1alpha1
-  kind: KrknRobot
+  kind: KrknMCPClient
   metadata:
-    name: example-robot
+    name: example-mcpClient
     labels:
-      krkn.krkn-chaos.dev/robot-account: 'true'
+      krkn.krkn-chaos.dev/mcp-client-account: 'true'
   spec:
-    description: Example automation robot
+    description: Example automation mcpClient
