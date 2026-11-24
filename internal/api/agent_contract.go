@@ -875,22 +875,11 @@ type AgentGraphConfigWorkspaceRef struct {
 type AgentGraphConfigNodeOutput struct {
 	Comment            string                        `json:"_comment,omitempty"`
 	Scenario           AgentGraphConfigScenarioRef   `json:"scenario"`
-// krkn_create_workflow — POST /api/v1/agent/workflows/create
-// ---------------------------------------------------------------------------
-
-// AgentGraphScenarioNodeInput is one node of a workflow or graph definition
-// (mirror of krknv1alpha1.GraphScenarioNode, identical JSON tags). All field
-// requiredness is UNVERIFIED-FROM-DECLARATIONS.
-type AgentGraphScenarioNodeInput struct {
-	Comment            string                        `json:"_comment,omitempty"`
-	Scenario           AgentScenarioReferenceInput   `json:"scenario"`
-	Image              string                        `json:"image,omitempty"`
 	Name               string                        `json:"name,omitempty"`
 	RegistryName       string                        `json:"registryName,omitempty"`
 	Env                map[string]string             `json:"env,omitempty"`
 	Volumes            map[string]string             `json:"volumes,omitempty"`
 	Workspace          *AgentGraphConfigWorkspaceRef `json:"workspace,omitempty"`
-	Workspace          *AgentWorkspaceReferenceInput `json:"workspace,omitempty"`
 	RollbackEnabled    bool                          `json:"rollbackEnabled,omitempty"`
 	ResiliencyWeight   float64                       `json:"resiliencyWeight,omitempty"`
 	DependsOn          *string                       `json:"depends_on,omitempty"`
@@ -909,6 +898,30 @@ type AgentGraphRunConfigResponse struct {
 	Categories         []string                              `json:"categories,omitempty"`
 	CloudCredentialRef string                                `json:"cloudCredentialRef,omitempty"`
 	MaxRetries         *int                                  `json:"maxRetries,omitempty"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_create_workflow — POST /api/v1/agent/workflows/create
+// ---------------------------------------------------------------------------
+
+// AgentGraphScenarioNodeInput is one node of a workflow or graph definition
+// (mirror of krknv1alpha1.GraphScenarioNode, identical JSON tags). All field
+// requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentGraphScenarioNodeInput struct {
+	Comment            string                        `json:"_comment,omitempty"`
+	Scenario           AgentScenarioReferenceInput   `json:"scenario"`
+	Image              string                        `json:"image,omitempty"`
+	Name               string                        `json:"name,omitempty"`
+	RegistryName       string                        `json:"registryName,omitempty"`
+	Env                map[string]string             `json:"env,omitempty"`
+	Volumes            map[string]string             `json:"volumes,omitempty"`
+	Workspace          *AgentWorkspaceReferenceInput `json:"workspace,omitempty"`
+	RollbackEnabled    bool                          `json:"rollbackEnabled,omitempty"`
+	ResiliencyWeight   float64                       `json:"resiliencyWeight,omitempty"`
+	DependsOn          *string                       `json:"depends_on,omitempty"`
+	CloudCredentialRef string                        `json:"cloudCredentialRef,omitempty"`
+}
+
 // AgentScenarioReferenceInput identifies a scenario for a graph node (mirror
 // of krknv1alpha1.ScenarioReference). All field requiredness is
 // UNVERIFIED-FROM-DECLARATIONS.
