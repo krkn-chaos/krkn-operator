@@ -139,6 +139,14 @@ const (
 	AgentWorkflowsListPath = AgentBasePath + "/workflows/list"
 	// AgentWorkflowGetPath serves krkn_get_workflow.
 	AgentWorkflowGetPath = AgentBasePath + "/workflows/get"
+	// AgentRegistriesListPath serves krkn_list_registries (read-only
+	// registry listing; registry CREATE is deliberately not exposed).
+	AgentRegistriesListPath = AgentBasePath + "/registries/list"
+	// AgentTargetsListPath serves krkn_list_registered_targets
+	// (metadata-only; distinct from the mutating cluster discovery route).
+	AgentTargetsListPath = AgentBasePath + "/targets/list"
+	// AgentProvidersConfigPath serves krkn_get_provider_config.
+	AgentProvidersConfigPath = AgentBasePath + "/providers/config"
 )
 
 // Registry management endpoints

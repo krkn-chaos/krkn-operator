@@ -319,6 +319,12 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(AgentWorkflowsListPath, http.HandlerFunc(handler.AgentListWorkflows))
 	mux.Handle(AgentWorkflowGetPath, http.HandlerFunc(handler.AgentGetWorkflow))
 
+	// Platform resource reads: registries, registered targets and
+	// provider config — read-only metadata, never credentials.
+	mux.Handle(AgentRegistriesListPath, http.HandlerFunc(handler.AgentListRegistries))
+	mux.Handle(AgentTargetsListPath, http.HandlerFunc(handler.AgentListRegisteredTargets))
+	mux.Handle(AgentProvidersConfigPath, http.HandlerFunc(handler.AgentGetProviderConfig))
+
 	// MCP endpoint - opt-in, mcpClient bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {
 		mux.Handle(MCPPath, handler.newMCPHTTPHandler())
