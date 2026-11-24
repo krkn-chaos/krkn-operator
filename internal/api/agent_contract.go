@@ -659,3 +659,44 @@ type AgentDeleteGraphRunRequest struct {
 
 // AgentDeleteGraphRunResponse reports the delete result.
 type AgentDeleteGraphRunResponse = AgentActionOutput
+
+// ---------------------------------------------------------------------------
+// krkn_get_rollback_eligibility — POST /api/v1/agent/scenario-runs/rollback-availability
+// ---------------------------------------------------------------------------
+
+// AgentRollbackAvailabilityRequest identifies one job attempt of a scenario
+// run the caller can view. All field requiredness is
+// UNVERIFIED-FROM-DECLARATIONS.
+type AgentRollbackAvailabilityRequest struct {
+	ScenarioRunName string `json:"scenarioRunName"`
+	JobID           string `json:"jobId"`
+}
+
+// AgentRollbackAvailabilityResponse mirrors the operator's
+// RollbackAvailability projection (allowlisted fields only: jobId, state,
+// canExecute, rollbackRunName, message). State is one of checking, available,
+// absent, unavailable, running, succeeded, failed, error.
+type AgentRollbackAvailabilityResponse struct {
+	JobID           string `json:"jobId"`
+	State           string `json:"state"`
+	CanExecute      bool   `json:"canExecute"`
+	RollbackRunName string `json:"rollbackRunName,omitempty"`
+	Message         string `json:"message,omitempty"`
+}
+
+// ---------------------------------------------------------------------------
+// krkn_trigger_rollback — POST /api/v1/agent/scenario-runs/rollback
+// ---------------------------------------------------------------------------
+
+// AgentTriggerRollbackRequest triggers a job-scoped rollback attempt for one
+// attempt of a run the caller can view. Eligibility is rechecked at
+// execution. All field requiredness is UNVERIFIED-FROM-DECLARATIONS.
+type AgentTriggerRollbackRequest struct {
+	ScenarioRunName string `json:"scenarioRunName"`
+	JobID           string `json:"jobId"`
+}
+
+// AgentTriggerRollbackResponse is the trackable outcome of the trigger: the
+// rollbackRunName of the created (or already active) rollback run, usable by
+// the existing run get/list tools.
+type AgentTriggerRollbackResponse = AgentRollbackAvailabilityResponse

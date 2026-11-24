@@ -331,6 +331,10 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(AgentElasticsearchConfigsListPath, http.HandlerFunc(handler.AgentListElasticsearchConfigs))
 	mux.Handle(AgentElasticsearchQueryPath, http.HandlerFunc(handler.AgentQueryElasticsearch))
 	mux.Handle(AgentActiveRunsPath, http.HandlerFunc(handler.AgentGetActiveRuns))
+	// Run-scoped rollback eligibility + trigger, both bound to a run
+	// the mcpClient can view; the trigger rechecks eligibility at execution.
+	mux.Handle(AgentScenarioRunRollbackAvailabilityPath, http.HandlerFunc(handler.AgentGetRollbackAvailability))
+	mux.Handle(AgentScenarioRunRollbackPath, http.HandlerFunc(handler.AgentTriggerRollback))
 
 	// MCP endpoint - opt-in, mcpClient bearer tokens only
 	if os.Getenv(MCPEnabledEnv) == "true" {

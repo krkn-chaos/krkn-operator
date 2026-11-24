@@ -157,6 +157,13 @@ const (
 	// AgentActiveRunsPath serves krkn_get_active_runs
 	// (visibility-scoped, not the operator's global dashboard endpoint).
 	AgentActiveRunsPath = AgentBasePath + "/active-runs"
+	// AgentScenarioRunRollbackAvailabilityPath serves
+	// krkn_get_rollback_eligibility (read-only eligibility probe bound to a
+	// run the caller can view).
+	AgentScenarioRunRollbackAvailabilityPath = AgentBasePath + "/scenario-runs/rollback-availability"
+	// AgentScenarioRunRollbackPath serves krkn_trigger_rollback
+	// (job-scoped rollback attempt; never an admin-wide restore).
+	AgentScenarioRunRollbackPath = AgentBasePath + "/scenario-runs/rollback"
 )
 
 // Registry management endpoints
