@@ -39,8 +39,12 @@ func TestCleanupOldTargetRequestsWithoutTheKrknAICRD(t *testing.T) {
 		Status: krknv1alpha1.KrknTargetRequestStatus{Status: "Completed"},
 	}
 	scheme := runtime.NewScheme()
-	_ = krknv1alpha1.AddToScheme(scheme)
-	_ = corev1.AddToScheme(scheme)
+	if err := krknv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	reconciler := &KrknTargetRequestReconciler{
 		Client:            fake.NewClientBuilder().WithScheme(scheme).WithObjects(target).WithInterceptorFuncs(withoutKrknAICRD).Build(),
 		Scheme:            scheme,

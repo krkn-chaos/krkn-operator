@@ -26,8 +26,12 @@ import (
 func newHandlerWithoutKrknAICRD(t *testing.T, objects ...client.Object) (*Handler, client.Client) {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	_ = krknv1alpha1.AddToScheme(scheme)
-	_ = corev1.AddToScheme(scheme)
+	if err := krknv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	k8sClient := fakeclient.NewClientBuilder().WithScheme(scheme).
 		WithObjects(append(objects, TestJWTSecret("default"))...).
 		WithInterceptorFuncs(interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
