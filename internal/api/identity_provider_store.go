@@ -208,7 +208,7 @@ func validateProviderConfig(c identityProviderConfig) error {
 		return fmt.Errorf("groupDiscoveryMode must be manual or native")
 	}
 	if c.Type == "dex" && mode != groupDiscoveryManual {
-		return fmt.Errorf("Dex supports manual group mapping only")
+		return fmt.Errorf("manual group mapping is required for this provider")
 	}
 	if mode == groupDiscoveryNative {
 		if c.Type != "keycloak" {
