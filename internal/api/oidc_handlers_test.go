@@ -134,7 +134,7 @@ func TestKeycloakCallbackProvisionsUserAndRejectsBadNonce(t *testing.T) {
 	defer h.Shutdown()
 	login := func() (*http.Cookie, string) {
 		w := httptest.NewRecorder()
-		h.OIDCRouter(w, httptest.NewRequest(http.MethodGet, loginPath, nil))
+		h.OIDCRouter(w, httptest.NewRequest(http.MethodGet, "https://operator.example"+loginPath, nil))
 		if w.Code != http.StatusFound {
 			t.Fatalf("start status=%d body=%s", w.Code, w.Body.String())
 		}

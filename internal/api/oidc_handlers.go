@@ -110,7 +110,7 @@ func (h *Handler) startOIDCLogin(w http.ResponseWriter, r *http.Request, id stri
 	}
 	provider, config, err := h.oidcLoginConfig(r.Context(), id)
 	if err != nil {
-		log.FromContext(r.Context()).Error(err, "OIDC login configuration unavailable", "provider", id)
+		log.FromContext(r.Context()).Info("OIDC login configuration unavailable", "provider", id, "cause", err.Error())
 		http.Error(w, "Identity provider login unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -204,7 +204,7 @@ func (h *Handler) completeOIDCLogin(w http.ResponseWriter, r *http.Request, id s
 	}
 	provider, _, err := h.oidcLoginConfig(r.Context(), id)
 	if err != nil {
-		log.FromContext(r.Context()).Error(err, "OIDC callback configuration unavailable", "provider", id)
+		log.FromContext(r.Context()).Info("OIDC callback configuration unavailable", "provider", id, "cause", err.Error())
 		http.Error(w, "Identity provider login unavailable", http.StatusServiceUnavailable)
 		return
 	}
