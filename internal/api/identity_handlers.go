@@ -47,6 +47,13 @@ func (h *Handler) ListExternalGroups(w http.ResponseWriter, r *http.Request) {
 	}
 	directory, exists := h.groupDirectories[parts[0]]
 	logger := log.FromContext(r.Context()).WithName("api")
+	if exists && h.providerStore != nil {
+		if config, err := h.providerStore.get(r.Context(), parts[0]); err == nil &&
+			(config.Type != "keycloak" || configuredGroupDiscoveryMode(config) != groupDiscoveryNative) {
+			writeJSON(w, http.StatusConflict, ErrorResponse{Error: "group_discovery_disabled", Message: "This provider uses manual group mapping; remote group browsing is unavailable"})
+			return
+		}
+	}
 	if !exists {
 		config, err := h.providerStore.get(r.Context(), parts[0])
 		if err != nil {
@@ -58,9 +65,8 @@ func (h *Handler) ListExternalGroups(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		if config.AdminClientID == "" || config.AdminClientSecret == "" {
-			logger.Info("Group discovery credentials are not configured", "provider", parts[0])
-			writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: "provider_unavailable", Message: "Group discovery credentials are not configured"})
+		if config.Type != "keycloak" || configuredGroupDiscoveryMode(config) != groupDiscoveryNative {
+			writeJSON(w, http.StatusConflict, ErrorResponse{Error: "group_discovery_disabled", Message: "This provider uses manual group mapping; remote group browsing is unavailable"})
 			return
 		}
 		httpClient, err := identity.NewHTTPClient(config.CACert, config.SkipTLSVerify)

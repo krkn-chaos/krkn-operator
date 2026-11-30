@@ -1,0 +1,32 @@
+dn: ou=People,dc=example,dc=org
+objectClass: top
+objectClass: organizationalUnit
+ou: People
+
+dn: ou=Groups,dc=example,dc=org
+objectClass: top
+objectClass: organizationalUnit
+ou: Groups
+
+dn: uid=alice,ou=People,dc=example,dc=org
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+cn: Alice Operator
+sn: Operator
+uid: alice
+mail: alice@example.org
+userPassword: alice-password
+
+dn: cn=krkn-ops,ou=Groups,dc=example,dc=org
+objectClass: top
+objectClass: groupOfNames
+cn: krkn-ops
+member: uid=alice,ou=People,dc=example,dc=org
+
+dn: cn=krkn-observability,ou=Groups,dc=example,dc=org
+objectClass: top
+objectClass: groupOfNames
+cn: krkn-observability
+member: uid=alice,ou=People,dc=example,dc=org

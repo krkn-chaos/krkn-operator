@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -22,7 +23,25 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
-const oidcStateCookie = "krkn_oidc_state"
+const (
+	oidcStateCookie   = "krkn_oidc_state"
+	oidcConsoleURLEnv = "KRKN_CONSOLE_URL"
+)
+
+// oidcPostLoginRedirectURL returns the configured console URL, or the operator
+// root when the console is served from the same origin. The configured URL is
+// trusted deployment configuration, but still validated to avoid malformed or
+// unsafe redirects.
+func oidcPostLoginRedirectURL() (string, error) {
+	target := strings.TrimSpace(os.Getenv(oidcConsoleURLEnv))
+	if target == "" {
+		return "/", nil
+	}
+	if !validIdentityURL(target) {
+		return "/", fmt.Errorf("%s must be an HTTPS URL (HTTP loopback is allowed for local development)", oidcConsoleURLEnv)
+	}
+	return target, nil
+}
 
 // oidcLoginConfig reads the current provider Secret on each login. This keeps
 // enable/disable and credential rotation consistent across operator replicas.
@@ -38,7 +57,12 @@ func (h *Handler) oidcLoginConfig(ctx context.Context, id string) (identity.OIDC
 	if err != nil {
 		return nil, identityProviderConfig{}, err
 	}
-	provider, err := identity.NewOIDCClient(config.ID, config.Issuer, config.ClientID, config.ClientSecret, config.RedirectURL, httpClient)
+	extraScopes := []string(nil)
+	if config.Type == "dex" {
+		// Dex exposes the groups claim through its optional groups scope.
+		extraScopes = append(extraScopes, "groups")
+	}
+	provider, err := identity.NewOIDCClient(config.ID, config.Issuer, config.ClientID, config.ClientSecret, config.RedirectURL, httpClient, extraScopes...)
 	return provider, config, err
 }
 
@@ -80,7 +104,7 @@ func (h *Handler) startOIDCLogin(w http.ResponseWriter, r *http.Request, id stri
 	provider, config, err := h.oidcLoginConfig(r.Context(), id)
 	if err != nil {
 		log.FromContext(r.Context()).Info("OIDC login configuration unavailable", "provider", id, "cause", err.Error())
-		http.Error(w, "Keycloak login unavailable", http.StatusServiceUnavailable)
+		http.Error(w, "Identity provider login unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	state, err := randomURLValue()
@@ -109,11 +133,11 @@ func (h *Handler) startOIDCLogin(w http.ResponseWriter, r *http.Request, id stri
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: 300})
 	authURL, err := provider.AuthCodeURL(r.Context(), state, nonce, verifier)
 	if err != nil {
-		http.Error(w, "Keycloak login unavailable", http.StatusServiceUnavailable)
+		http.Error(w, "Identity provider login unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	if !sameOIDCOrigin(config.Issuer, authURL) {
-		http.Error(w, "Keycloak authorization endpoint unavailable", http.StatusServiceUnavailable)
+		http.Error(w, "Identity provider authorization endpoint unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Location", authURL)
@@ -161,7 +185,7 @@ func (h *Handler) completeOIDCLogin(w http.ResponseWriter, r *http.Request, id s
 	provider, _, err := h.oidcLoginConfig(r.Context(), id)
 	if err != nil {
 		log.FromContext(r.Context()).Info("OIDC callback configuration unavailable", "provider", id, "cause", err.Error())
-		http.Error(w, "Keycloak login unavailable", http.StatusServiceUnavailable)
+		http.Error(w, "Identity provider login unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -198,7 +222,11 @@ func (h *Handler) completeOIDCLogin(w http.ResponseWriter, r *http.Request, id s
 	}
 	http.SetCookie(w, &http.Cookie{Name: auth.SessionCookieName, Value: session, Path: "/",
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: int((8 * time.Hour).Seconds())})
-	http.Redirect(w, r, "/", http.StatusFound)
+	redirectURL, err := oidcPostLoginRedirectURL()
+	if err != nil {
+		log.FromContext(r.Context()).Info("Invalid OIDC post-login console URL; redirecting to operator root", "cause", err.Error())
+	}
+	http.Redirect(w, r, redirectURL, http.StatusFound)
 }
 
 func (h *Handler) recordExternalLastLogin(ctx context.Context, user *krknv1alpha1.KrknUser) error {
@@ -270,6 +298,39 @@ func (h *Handler) ensureExternalUser(ctx context.Context, key identity.ExternalI
 		return nil, err
 	} else if block != nil {
 		return nil, fmt.Errorf("OIDC identity is blocked")
+	}
+	// Fill missing display-name fields on accounts created before their provider
+	// emitted standard given_name/family_name or name claims. Never replace a
+	// name that an administrator has already set locally.
+	if (user.Spec.Name == "" && claims.GivenName != "") || (user.Spec.Surname == "" && claims.FamilyName != "") {
+		updateErr := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			var current krknv1alpha1.KrknUser
+			if err := h.identityReader.Get(ctx, client.ObjectKeyFromObject(&user), &current); err != nil {
+				return err
+			}
+			if current.UID != user.UID || current.Spec.ExternalIssuer != key.Issuer || current.Spec.ExternalSubject != key.Subject {
+				return fmt.Errorf("OIDC account changed while updating its display name")
+			}
+			changed := false
+			if current.Spec.Name == "" && claims.GivenName != "" {
+				current.Spec.Name = claims.GivenName
+				changed = true
+			}
+			if current.Spec.Surname == "" && claims.FamilyName != "" {
+				current.Spec.Surname = claims.FamilyName
+				changed = true
+			}
+			if changed {
+				if err := h.client.Update(ctx, &current); err != nil {
+					return err
+				}
+			}
+			user = current
+			return nil
+		})
+		if updateErr != nil {
+			log.FromContext(ctx).Info("Could not persist OIDC display name; continuing login", "provider", key.Provider, "userId", userID, "cause", updateErr.Error())
+		}
 	}
 	return &user, nil
 }

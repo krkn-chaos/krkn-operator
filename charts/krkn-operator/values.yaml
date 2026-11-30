@@ -102,6 +102,11 @@ auth:
   # Passed to operator as JWT_EXPIRY_HOURS environment variable
   jwtExpiryHours: 24
 
+  # Optional post-login destination when the console is served from a different
+  # origin than the operator API. Empty preserves the same-origin root redirect.
+  # Passed to the operator as KRKN_CONSOLE_URL.
+  consoleURL: ""
+
   # Trusted reverse-proxy / load-balancer networks (comma-separated CIDRs).
   # Passed to the operator as the TRUSTED_PROXY_CIDRS environment variable.
   #

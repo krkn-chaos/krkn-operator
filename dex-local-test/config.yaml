@@ -1,0 +1,44 @@
+issuer: http://127.0.0.1:5556/dex
+
+storage:
+  type: sqlite3
+  config:
+    file: /var/dex/dex.db
+
+web:
+  http: 0.0.0.0:5556
+
+oauth2:
+  skipApprovalScreen: true
+
+connectors:
+  - type: ldap
+    id: ldap
+    name: Local OpenLDAP
+    config:
+      host: ldap:389
+      insecureNoSSL: true
+      bindDN: cn=admin,dc=example,dc=org
+      bindPW: admin
+      usernamePrompt: Email address
+      userSearch:
+        baseDN: ou=People,dc=example,dc=org
+        filter: "(objectClass=inetOrgPerson)"
+        username: mail
+        idAttr: DN
+        emailAttr: mail
+        nameAttr: cn
+      groupSearch:
+        baseDN: ou=Groups,dc=example,dc=org
+        filter: "(objectClass=groupOfNames)"
+        userMatchers:
+          - userAttr: DN
+            groupAttr: member
+        nameAttr: cn
+
+staticClients:
+  - id: krkn-operator-dex
+    name: Krkn Operator local test
+    secret: krkn-operator-dex-local-secret
+    redirectURIs:
+      - http://localhost:8080/api/v1/auth/oidc/dex-local/callback

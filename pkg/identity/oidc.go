@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -35,19 +36,22 @@ type OIDCAuthenticator interface {
 type OIDCClient struct {
 	name, issuer, clientID, clientSecret, redirectURL string
 	httpClient                                        *http.Client
+	extraScopes                                       []string
 }
 
 // NewOIDCClient configures a provider without making a network request.
 // clientSecret may be empty for a public PKCE client; confidential deployments
-// should supply it from a Kubernetes Secret.
-func NewOIDCClient(name, issuer, clientID, clientSecret, redirectURL string, client *http.Client) (*OIDCClient, error) {
+// should supply it from a Kubernetes Secret. extraScopes adds provider-specific
+// OIDC scopes, such as Dex's "groups" scope, without changing the shared flow.
+func NewOIDCClient(name, issuer, clientID, clientSecret, redirectURL string, client *http.Client, extraScopes ...string) (*OIDCClient, error) {
 	if name == "" || issuer == "" || clientID == "" || redirectURL == "" {
 		return nil, fmt.Errorf("incomplete OIDC provider configuration")
 	}
 	if client == nil {
 		client = http.DefaultClient
 	}
-	return &OIDCClient{name: name, issuer: issuer, clientID: clientID, clientSecret: clientSecret, redirectURL: redirectURL, httpClient: client}, nil
+	return &OIDCClient{name: name, issuer: issuer, clientID: clientID, clientSecret: clientSecret, redirectURL: redirectURL,
+		httpClient: client, extraScopes: append([]string(nil), extraScopes...)}, nil
 }
 
 // Name returns the provider alias used in external group mappings.
@@ -60,8 +64,20 @@ func (c *OIDCClient) config(ctx context.Context) (*oidc.Provider, *oauth2.Config
 	if err != nil {
 		return nil, nil, fmt.Errorf("discover OIDC issuer: %w", err)
 	}
+	scopes := []string{oidc.ScopeOpenID, "profile", "email"}
+	seen := map[string]struct{}{oidc.ScopeOpenID: {}, "profile": {}, "email": {}}
+	for _, scope := range c.extraScopes {
+		if scope == "" {
+			continue
+		}
+		if _, exists := seen[scope]; exists {
+			continue
+		}
+		seen[scope] = struct{}{}
+		scopes = append(scopes, scope)
+	}
 	return provider, &oauth2.Config{ClientID: c.clientID, ClientSecret: c.clientSecret,
-		RedirectURL: c.redirectURL, Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile", "email"}}, nil
+		RedirectURL: c.redirectURL, Endpoint: provider.Endpoint(), Scopes: scopes}, nil
 }
 
 // AuthCodeURL starts Authorization Code + PKCE using caller-generated state,
@@ -78,6 +94,7 @@ func (c *OIDCClient) AuthCodeURL(ctx context.Context, state, nonce, verifier str
 }
 
 type oidcClaims struct {
+	Name       string   `json:"name"`
 	Username   string   `json:"preferred_username"`
 	Email      string   `json:"email"`
 	GivenName  string   `json:"given_name"`
@@ -120,7 +137,28 @@ func (c *OIDCClient) VerifyCode(ctx context.Context, code, verifier, expectedNon
 	if username == "" {
 		username = id.Subject
 	}
+	givenName, familyName := oidcProfileNames(claims.GivenName, claims.FamilyName, claims.Name)
 	return &OIDCPrincipal{Identity: ExternalIdentity{Provider: c.name, Issuer: id.Issuer, Subject: id.Subject},
-		Username: username, Email: claims.Email, GivenName: claims.GivenName,
-		FamilyName: claims.FamilyName, Groups: claims.Groups}, nil
+		Username: username, Email: claims.Email, GivenName: givenName,
+		FamilyName: familyName, Groups: claims.Groups}, nil
+}
+
+// oidcProfileNames prefers the structured OIDC profile claims. Some issuers,
+// including Dex LDAP connectors, only provide the standard full name claim;
+// in that case use the final whitespace-delimited token as the surname.
+func oidcProfileNames(givenName, familyName, fullName string) (string, string) {
+	givenName = strings.TrimSpace(givenName)
+	familyName = strings.TrimSpace(familyName)
+	parts := strings.Fields(fullName)
+	if givenName == "" && len(parts) > 0 {
+		if len(parts) == 1 {
+			givenName = parts[0]
+		} else {
+			givenName = strings.Join(parts[:len(parts)-1], " ")
+		}
+	}
+	if familyName == "" && len(parts) > 1 {
+		familyName = parts[len(parts)-1]
+	}
+	return givenName, familyName
 }
