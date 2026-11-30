@@ -1806,9 +1806,9 @@
     "semantic_hash": ""
   },
   ".github/workflows/pr-checks.yml": {
-    "mtime": 1795687377.4472911,
-    "seen": 1796033778.869635,
-    "ast_hash": "4ad72a304b5f011d32162791e8af40d4",
+    "mtime": 1796045531.1191773,
+    "seen": 1796045545.441878,
+    "ast_hash": "6d46473048192631df8698adc4ecdb8e",
     "semantic_hash": ""
   },
   ".github/workflows/release-chart.yml": {
@@ -2952,15 +2952,15 @@
     "semantic_hash": ""
   },
   "internal/api/oidc_handlers.go": {
-    "mtime": 1796035665.982463,
-    "seen": 1796035722.8724968,
-    "ast_hash": "587633406390ca61f471fd4c5e89febc",
+    "mtime": 1796045521.5411267,
+    "seen": 1796045545.4416919,
+    "ast_hash": "6bc0a5408268bc0eca49bdeac613db8f",
     "semantic_hash": ""
   },
   "internal/api/oidc_handlers_test.go": {
-    "mtime": 1795687377.468373,
-    "seen": 1796033778.8694751,
-    "ast_hash": "7d3dffd644fc1547c2966a0e702072bb",
+    "mtime": 1796045521.5417848,
+    "seen": 1796045545.4416928,
+    "ast_hash": "1cb65527c5fbaf8c2d9f3b7a75af7f77",
     "semantic_hash": ""
   },
   "internal/api/session_handlers.go": {
@@ -3291,6 +3291,12 @@
     "mtime": 1796035579.7670932,
     "seen": 1796035620.7150989,
     "ast_hash": "c9cf019594f858350b5d2aa77e8e1ce4",
+    "semantic_hash": ""
+  },
+  "internal/api/dex_integration_test.go": {
+    "mtime": 1796045581.118593,
+    "seen": 1796045600.968512,
+    "ast_hash": "224c06b892e7db718178e118ea1e1a27",
     "semantic_hash": ""
   }
 }

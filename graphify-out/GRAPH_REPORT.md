@@ -1,17 +1,17 @@
 # Graph Report - krkn-operator  (2026-11-30)
 
 ## Corpus Check
-- 437 files · ~556,718 words
+- 438 files · ~558,211 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 20 file(s) not represented in the graph (top: (none) 13, .jsonl 2, .toml 1)
 
 ## Summary
-- 6554 nodes · 22470 edges · 292 communities (249 shown, 43 thin omitted)
-- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 1778 edges (avg confidence: 0.85)
+- 6563 nodes · 22567 edges · 280 communities (238 shown, 42 thin omitted)
+- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 1783 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `2b8af3ef`
+- Built from commit: `ab1694c9`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -22,21 +22,21 @@
 - InjectCredentials
 - .createKrknAIRun
 - rollbackTestHandler
-- KrknWorkspace
-- scenario_catalog_cache_test.go
+- ResolveGraph
+- github.com/krkn-chaos/krknctl/pkg/verify.SignatureStatus
 - utils.go
-- KeycloakDirectory
+- TestKeycloakOIDCIntegration
 - handlers_test.go
 - Broadcaster
 - .checkRollbackImage
 - addAdminContext
-- .CreateRegistry
+- k8s.io/api/core/v1.Secret
 - GetClaimsFromContext
 - render-bundle.sh
 - server.py
 - category_run_configuration.go
 - ai.go
-- k8s.io/apimachinery/pkg/apis/meta/v1.TypeMeta
+- .DeepCopyInto
 - user_handlers_test.go
 - elasticsearch/client_test.go
 - scenarioRunConfigurationFixture
@@ -57,7 +57,7 @@
 - TokenGenerator
 - watcher_test.go
 - PROGRESS-MVP.md
-- categoryHistoryRun
+- rate_limiter_test.go
 - github.com/krkn-chaos/krknctl/pkg/provider/models.RegistryV2
 - wsorigin.go
 - WSUnifiedJobItem
@@ -67,7 +67,7 @@
 - ssrf.go
 - KrknScenarioRunSpec
 - Hub
-- NewTokenGenerator
+- ScenarioRunRequest
 - POST methods
 - captureLogSink
 - providerConfigTestScheme
@@ -75,8 +75,8 @@
 - cloudcreds/types.go
 - .CreateWorkflow
 - dataprovider_grpc.pb.go
-- TokenGenerator
-- .GetScenarioRunLogs
+- net/http.Handler
+- KrknScenarioRunSpec
 - k8s.io/apimachinery/pkg/apis/meta/v1.Time
 - identity_provider_store.go
 - scenario_catalog_cache_test.go
@@ -86,29 +86,29 @@
 - buildContainerImageFromReference
 - context.Context
 - Handler
-- ClusterJobStatus
+- encoding/json.RawMessage
 - category_run_configuration.go
 - files/validation_test.go
 - KrknUser
 - PROGRESS-MVP.md
-- KrknTargetRequest
+- Server
 - KrknOperatorTargetProvider
 - KrknScenarioRun
-- Handler
-- KrknScenarioRunSpec
+- BuildUnifiedJobList
+- HashPassword
 - ExecuteKubectlRequest
 - migration_test.go
 - aiLabels
 - .extractAndStoreReports
 - category_parameter_profile.go
 - GraphClusterScore
-- setupTestHandler
+- GenerateFromToken
 - InjectCredentials
 - ScenariosResponse
 - metadata_presence_test.go
-- newCategoryTestUser
+- ExternalGroupMapping
 - KrknOperatorTargetProviderConfig
-- .CreateVisualizeInstance
+- sortKrknAIScenarios
 - k8s.io/apimachinery/pkg/apis/meta/v1.Time
 - Moving from direct scenario creation to CRD approach
 - ProviderRegistration
@@ -116,14 +116,14 @@
 - .PostScenarioDetail
 - dataprovider.pb.go
 - TestKrknGraphRun_ValidateGraph
-- deleteIdentityProviderRequest
+- Scenario workspaces on a shared PVC
 - Authentication API Specification
 - .ListAvailableCloudCredentials
 - Publisher
 - setup-ocm-and-operator.sh
 - File Management API Specification
 - google.golang.org/protobuf/reflect/protoreflect.Message
-- UnifiedJobItem
+- time.Time
 - commands.go
 - Cluster Segregation Troubleshooting
 - channel-head.sh
@@ -132,14 +132,14 @@
 - api_workflow_test.sh
 - select-compatible-release.sh
 - test-open-kubernetes-operators-pr.sh
-- AIConfig
+- k8s.io/apimachinery/pkg/apis/meta/v1/unstructured.Unstructured
 - post-install.sh
 - newReportTestHandler
 - Hub
 - rate_limiter.go
 - test-chart-exposure.sh
 - test-select-compatible-release.sh
-- net/http.Response
+- .authorizeKrknAIRun
 - debug-cluster-permissions.sh
 - notify-operator-docs.sh
 - github.com/krkn-chaos/krkn-operator
@@ -151,7 +151,7 @@
 - Quick Start - Terminal API Local Testing
 - Resiliency Score Feature - Frontend Implementation Guide
 - AGENTS.md
-- sigs.k8s.io/controller-runtime/pkg/client.Object
+- POST methods
 - krkn-operator-data-provider
 - time.Duration
 - API Workflow Test
@@ -160,15 +160,15 @@
 - rate_limiter_test.go
 - SyncConfigMapToStore
 - 🔧 TODO: Pod Recreation and Retry Logic
-- Setup
-- newTestScheme
+- Frontend Implementation Flow
+- .executeKubectlViaGRPC
 - install-yq.sh
 - test-release-workflow-gates.sh
 - Deployment
 - Available Make Targets
 - Building Images
 - Troubleshooting
-- .loadCategoryResiliencyHistories
+- KrknUserGroup
 - ScenariosResponse
 - Troubleshooting
 - .GetScenarioRunLogs
@@ -177,7 +177,7 @@
 - ValidateQueryRequest
 - NewSecretManager
 - KrknUserGroupSpec
-- newCategoryRequestAs
+- Building Images
 - krkngraphrun_controller_sanitization_test.go
 - BuildUnifiedJobList
 - WorkflowResponse
@@ -194,6 +194,7 @@
 - slash-to-add-label.yml
 - ResolvePrivateTagDigest
 - API Workflow Test
+- .DeepCopy
 - captureLogSink
 - k8s.io/client-go/kubernetes.Interface
 - NewServerWithComponentNamespace
@@ -208,7 +209,7 @@
 - labels
 - metrics_auth_role.yaml
 - role.yaml
-- net/http.Client
+- Troubleshooting
 - publish-olm-bundles
 - entries
 - ai_test.go
@@ -217,7 +218,7 @@
 - metrics_reader_role.yaml
 - config.yaml
 - submit-operatorhub-catalog
-- newCancellationScenarioReconciler
+- Pushing Images
 - job.go
 - dataProviderServiceClient
 - Optional Krkn-AI with OLM on OpenShift
@@ -233,8 +234,8 @@
 - KrknAIRun
 - setup-ocm-and-operator.sh
 - updateStrategy
-- CreateBackup
-- TestKeycloakOIDCIntegration
+- countClustersFromTargetData
+- TestValidateValueAgainstSchema
 - .UpdateUserGroup
 - steps
 - steps
@@ -243,7 +244,6 @@
 - livenessProbe
 - readinessProbe
 - olm/kustomization.yaml
-- parseResiliencyHistoryQuery
 - .gosec.yaml
 - channel-head.sh
 - select-ai-release.sh
@@ -281,26 +281,15 @@
 - notify-operator-docs.sh
 - github.com/krkn-chaos/krkn-operator
 - TelemetryDocument
-- providerConfigTestScheme
-- .PostScenarioRun
-- Running Locally
+- GetUserGroups
 - krknairun_config_test.go
-- filterReportLines
 - README.md
 - inspect.go
 - contains
 - JobTracker
-- KrknUserGroupSpec
 - Available Make Targets
 - probeAITags
-- extractTarGz
-- .UpdateCategory
-- Deployment
-- mockAuthzChecker
-- Complete Workflow Examples
-- krkngraphrun_controller_sanitization_test.go
-- RouteURL
-- NewKeycloakDirectory
+- CategoryResponse
 - DataProviderServiceServer
 - OIDCState
 - scenarioImageResolutionError
@@ -326,73 +315,73 @@
   spec.orig/REQUIREMENTS.md → api/v1alpha1/krknoperatortarget_types.go
 - `Overview` --references--> `KrknOperatorTarget`  [INFERRED]
   spec.orig/REQUIREMENTS.md → api/v1alpha1/krknoperatortarget_types.go
-- `1. List Providers` --references--> `KrknOperatorTargetProvider`  [INFERRED]
-  docs/api-provider-config-spec.md → api/v1alpha1/krknoperatortargetprovider_types.go
+- `3. Create Provider Config Request` --references--> `KrknOperatorTargetProviderConfig`  [INFERRED]
+  docs/api-provider-config-spec.md → api/v1alpha1/krknoperatortargetproviderconfig_types.go
 
 ## Import Cycles
 - None detected.
 
-## Communities (292 total, 43 thin omitted)
+## Communities (280 total, 42 thin omitted)
 
 ### Community 0 - "main.go"
 Cohesion: 0.07
-Nodes (32): availableWorkspacePVC, CategoryEntityAssociationResponse, CreateCategoryRequest, createIdentityProviderRequest, krknAIScenarioKey, OIDCBlock, patchIdentityProviderRequest, ResiliencyHistoryQueryRequest (+24 more)
+Nodes (33): availableWorkspacePVC, CategoryEntityAssociationResponse, CreateCategoryRequest, createIdentityProviderRequest, krknAIScenarioKey, OIDCBlock, patchIdentityProviderRequest, ResiliencyHistoryQueryRequest (+25 more)
 
 ### Community 1 - "testing.T"
 Cohesion: 0.01
-Nodes (261): cancellationValidationObject(), TestRunCancellationValidation(), TestKrknUserCreation(), TestKrknUserList(), TestKrknUserRoles(), TestKrknUserStatus(), TestKrknUserValidation(), TestScenarioReferenceValidate() (+253 more)
+Nodes (272): cancellationValidationObject(), TestRunCancellationValidation(), TestKrknUserCreation(), TestKrknUserList(), TestKrknUserRoles(), TestKrknUserStatus(), TestKrknUserValidation(), TestScenarioReferenceValidate() (+264 more)
 
 ### Community 2 - "Handler"
-Cohesion: 0.05
-Nodes (43): ErrorResponse, krknAIArchiveManifest, krknAIArchiveManifestFile, krknAIScenarioQuery, workspaceInfo, Identity provider management, writeCategoryRunNotFoundOrInternalError(), buildCloudCredentialResponse() (+35 more)
+Cohesion: 0.06
+Nodes (24): Handler, buildCategoryResponse(), buildCategoryVisibilityLabels(), categoryErrorCode(), replaceCategoryVisibilityLabels(), validateCategoryColor(), validateCategoryName(), validateCategoryRequest() (+16 more)
 
 ### Community 3 - "InjectCredentials"
 Cohesion: 0.05
-Nodes (136): countingGetClient, esDoerFunc, TestCloudCredentialContract_ConsolePayloadToCRDToSecretKeyRef(), TestCloudCredentialContract_GraphRunStripsNodeEnv(), newAWSTestSecret(), newCloudCredScheme(), newGCPTestSecret(), newGroupedAWSSecret() (+128 more)
+Nodes (145): countingGetClient, esDoerFunc, TestCloudCredentialContract_ConsolePayloadToCRDToSecretKeyRef(), TestCloudCredentialContract_GraphRunStripsNodeEnv(), newAWSTestSecret(), newCloudCredScheme(), newGCPTestSecret(), newGroupedAWSSecret() (+137 more)
 
 ### Community 4 - ".createKrknAIRun"
-Cohesion: 0.07
-Nodes (30): deriveLogicalName(), extractLogicalName(), validateCreateFileRequest(), validateUpdateFileRequest(), decodeKrknAIRequest(), hasKrknAIRunOwnerUID(), krknAIRunLabelValue(), TestKrknAIConfigOwnerCanListAndReadSavedConfig() (+22 more)
+Cohesion: 0.11
+Nodes (15): deriveLogicalName(), decodeKrknAIRequest(), TestKrknAIConfigOwnerCanListAndReadSavedConfig(), validateKrknAIRegistrySelection(), validateKrknAIRunName(), validateKubernetesResourceName(), BuildFileAnnotations(), BuildFileLabels() (+7 more)
 
 ### Community 5 - "rollbackTestHandler"
 Cohesion: 0.18
 Nodes (31): RollbackAvailability, RollbackState, rollbackProbeName(), rollbackRunAttemptName(), rollbackRunName(), decodeRollbackResponse(), rollbackAvailableProbe(), rollbackRegistrySecret() (+23 more)
 
-### Community 6 - "KrknWorkspace"
-Cohesion: 0.11
-Nodes (7): CanAccess(), TestCanAccess(), KrknAIRunStatus, KrknComponent, KrknWorkspace, KrknWorkspaceSpec, KrknWorkspaceStatus
+### Community 6 - "ResolveGraph"
+Cohesion: 0.15
+Nodes (13): FromKrknctlScenarioSet(), publicScenarioReference(), publicScenario(), TestFromKrknctlScenarioSetCreatesPublicReferences(), TestToKrknctlScenarioSetUsesScenarioReference(), ToKrknctlScenarioSet(), MapScenarioNodeToScenarioRunSpec(), ResolveGraph() (+5 more)
 
-### Community 7 - "scenario_catalog_cache_test.go"
-Cohesion: 0.12
-Nodes (18): publicSignatureCache, publicSignatureCacheEntry, publicSignatureCachingProvider, InvalidImageSignatureError, isDefinitiveSignatureStatus(), digestPointer(), postScenariosForCacheTest(), TestFetchScenarioCatalogReturnsTimeoutInsteadOfPartialCatalog() (+10 more)
+### Community 7 - "github.com/krkn-chaos/krknctl/pkg/verify.SignatureStatus"
+Cohesion: 0.27
+Nodes (5): publicSignatureCache, publicSignatureCacheEntry, publicSignatureCachingProvider, InvalidImageSignatureError, isDefinitiveSignatureStatus()
 
 ### Community 8 - "utils.go"
 Cohesion: 0.24
 Nodes (12): GetNonEmptyLines(), GetProjectDir(), InstallCertManager(), InstallPrometheusOperator(), IsCertManagerCRDsInstalled(), IsPrometheusCRDsInstalled(), LoadImageToKindClusterWithName(), Run() (+4 more)
 
-### Community 9 - "KeycloakDirectory"
-Cohesion: 0.15
-Nodes (6): pagedTestDirectory, KeycloakDirectory, PagedGroupDirectory, Group, GroupDirectory, GroupPage
+### Community 9 - "TestKeycloakOIDCIntegration"
+Cohesion: 0.07
+Nodes (20): integrationKeycloakAdmin, pagedTestDirectory, KeycloakDirectory, OIDCClient, PagedGroupDirectory, newIntegrationKeycloakAdmin(), startIntegrationKeycloak(), TestKeycloakOIDCIntegration() (+12 more)
 
 ### Community 10 - "handlers_test.go"
 Cohesion: 0.04
-Nodes (64): TestLogin_InactiveUser(), TestLogin_InvalidCredentials(), TestLogin_Success(), contains(), containsMiddle(), publicScenarioReference(), TestCreateGraphRun_WithFileReferences(), TestCreateGraphRun_ResiliencyScore() (+56 more)
+Nodes (100): failingWorkspaceGetClient, newCategoryRequest(), newCategoryRequestAs(), newCategoryTestGroup(), newCategoryTestHandler(), newCategoryTestUser(), TestCategoriesRouterCRUD(), TestCategoriesRouterGroupCreationRequiresMembership() (+92 more)
 
 ### Community 11 - "Broadcaster"
-Cohesion: 0.04
-Nodes (66): Phase 12: Scenario Job Management - /scenarios/run Endpoints ✅, Phase 9: POST /scenarios Endpoint ✅, ActiveRunsOverviewResponse, AddGroupMemberRequest, AddGroupMemberResponse, ChangePasswordRequest, ChangePasswordResponse, ClusterJobStatusResponse (+58 more)
+Cohesion: 0.05
+Nodes (40): ActiveRunsOverviewResponse, AddGroupMemberRequest, AddGroupMemberResponse, ChangePasswordRequest, ChangePasswordResponse, ClusterResiliencyScoreResponse, CreateTargetResponse, CreateUserGroupResponse (+32 more)
 
 ### Community 12 - ".checkRollbackImage"
-Cohesion: 0.10
-Nodes (25): Publish and select a workspace, Replay and unavailable storage, Reuse from another operator, Rollback artifact persistence, Rollback history in Jobs, Scenario workspaces on a shared PVC, Storage validation, migrationPending() (+17 more)
+Cohesion: 0.12
+Nodes (21): workspaceInfo, Reuse from another operator, workspaceInfoFromCR(), migrationPending(), resolveManagedClusterKubeconfig(), Available(), Mount(), Resolve() (+13 more)
 
 ### Community 13 - "addAdminContext"
-Cohesion: 0.09
-Nodes (42): krknAIArchiveTestFile, krknAIRunReadHookClient, krknAIArchiveManifestJSON(), krknAIArchiveTestEntry(), newKrknAIArchiveTestHandler(), TestKrknAIRunArchiveDownloadContainsCommittedTextAndBinaryFiles(), TestKrknAIRunArchiveDownloadPropagatesMissingManifest(), TestKrknAIRunArchiveDownloadRejectsSnapshotMismatchWithoutZip() (+34 more)
+Cohesion: 0.08
+Nodes (46): krknAIArchiveTestFile, krknAIRunReadHookClient, krknAIScenarioIndexFixture, krknAIArchiveManifestJSON(), krknAIArchiveTestEntry(), newKrknAIArchiveTestHandler(), TestKrknAIRunArchiveDownloadContainsCommittedTextAndBinaryFiles(), TestKrknAIRunArchiveDownloadPropagatesMissingManifest() (+38 more)
 
-### Community 14 - ".CreateRegistry"
-Cohesion: 0.11
-Nodes (17): validateCreateRegistryRequest(), addAIRegistrySecret(), TestInspectAIImagesUsesPrivateAuthAndReturnsDigestPinnedRuntimeImages(), BuildRegistryAnnotations(), BuildRegistryLabels(), setAnnotation(), storeAITagMetadata(), TestBuildRegistryAnnotations() (+9 more)
+### Community 14 - "k8s.io/api/core/v1.Secret"
+Cohesion: 0.05
+Nodes (50): cloudCredentialAccessContext, updateCloudCredentialSecretData(), buildConnectionParams(), buildConnectionParamsForIndex(), buildElasticsearchConfigResponse(), canAccessElasticsearchConfig(), buildRegistryInfo(), buildRegistryResponse() (+42 more)
 
 ### Community 15 - "GetClaimsFromContext"
 Cohesion: 0.04
@@ -407,28 +396,28 @@ Cohesion: 0.06
 Nodes (6): add_DataProviderServiceServicer_to_server(), DataProviderService, DataProviderServiceServicer, DataProviderServiceStub, DataProviderServicer, serve()
 
 ### Community 18 - "category_run_configuration.go"
-Cohesion: 0.11
-Nodes (43): addAdminContext(), addUserContext(), createTestAdminUser(), setupFilesTestHandler(), TestCanAccessFile(), TestCreateFile(), TestCreateFile_DefaultFilePurpose(), TestCreateFile_DuplicateName() (+35 more)
+Cohesion: 0.07
+Nodes (56): addAdminContext(), addUserContext(), createTestAdminUser(), setupFilesTestHandler(), TestCanAccessFile(), TestCreateFile(), TestCreateFile_DefaultFilePurpose(), TestCreateFile_DuplicateName() (+48 more)
 
 ### Community 19 - "ai.go"
-Cohesion: 0.14
-Nodes (17): aiContainerMatches(), aiDeploymentFieldsMatch(), containsAccessMode(), hasExactlyOneAIContainer(), hasExactlyOneAIVolume(), hasExactlyOneNamedValue(), podSecurityContextMatches(), reconcileAIContainer() (+9 more)
+Cohesion: 0.09
+Nodes (33): krknAIPodOptions, KrknAIRunPodConfig, AIConfigFromEnv(), aiContainerMatches(), aiDeployment(), aiDeploymentFieldsMatch(), containsAccessMode(), decodeStrictJSON() (+25 more)
 
-### Community 20 - "k8s.io/apimachinery/pkg/apis/meta/v1.TypeMeta"
-Cohesion: 0.06
-Nodes (12): GraphScenario, KrknAIRunList, KrknCategoryList, KrknComponentList, KrknGraphRunList, KrknOperatorTargetList, KrknOperatorTargetProviderConfigList, KrknScenarioRunList (+4 more)
+### Community 20 - ".DeepCopyInto"
+Cohesion: 0.03
+Nodes (29): ClustersResponse, KrknTargetRequestReconciler, CanAccess(), TestCanAccess(), ClusterHealthStatus, ClusterTarget, GraphScenario, KrknAIRunList (+21 more)
 
 ### Community 21 - "user_handlers_test.go"
-Cohesion: 0.14
-Nodes (12): imageResolver, imageSignatureVerifier, KrknGraphRunReconciler, TestGraphRunReconcileSkipsPendingMigration(), TestGraphRunCancelledChildDoesNotLeaveGraphRunning(), TestLoadFileConfigMapByID(), TestTranslateVolumesToFileMounts(), sanitizeNodeID() (+4 more)
+Cohesion: 0.10
+Nodes (17): imageResolver, imageSignatureVerifier, KrknGraphRunReconciler, TestGraphRunReconcileSkipsPendingMigration(), TestGraphRunCancelledChildDoesNotLeaveGraphRunning(), TestLoadFileConfigMapByID(), TestTranslateVolumesToFileMounts(), isAlphanumeric() (+9 more)
 
 ### Community 22 - "elasticsearch/client_test.go"
-Cohesion: 0.04
-Nodes (59): doerFunc, rawTelemetrySource, roundTripperFunc, RemoveElasticsearchGrafanaURLAnnotations(), TestRemoveElasticsearchGrafanaURLAnnotations(), NewClient(), intPtr(), scenarioParametersSchema() (+51 more)
+Cohesion: 0.06
+Nodes (45): doerFunc, rawTelemetrySource, roundTripperFunc, NewClient(), intPtr(), scenarioParametersSchema(), TestBaseURL(), TestBuildSearchSortMappingsAndDefaults() (+37 more)
 
 ### Community 23 - "scenarioRunConfigurationFixture"
-Cohesion: 0.16
-Nodes (22): CategoryConfigurationGroup, CategoryResiliencyDataPoint, CategoryResiliencyHistoryResponse, ResiliencyHistoryQueryResponse, datapointForRunID(), datapointRunIDs(), graphHistoryRun(), TestBuildCategoryResiliencyHistoryGroupsTypedConfigurationsAndSortsPerCluster() (+14 more)
+Cohesion: 0.09
+Nodes (37): CategoryConfigurationGroup, categoryEnvironmentParameter, categoryHistoryRun, CategoryResiliencyDataPoint, CategoryResiliencyHistoryResponse, ResiliencyHistoryQueryResponse, categoryParameterProfileFingerprint(), categoryParameterProfileName() (+29 more)
 
 ### Community 24 - "elasticsearch/types.go"
 Cohesion: 0.05
@@ -439,8 +428,8 @@ Cohesion: 0.05
 Nodes (38): jsonPath, name, type, controller-gen.kubebuilder.io/version, apiVersion, kind, app.kubernetes.io/name, metadata (+30 more)
 
 ### Community 26 - "Middleware"
-Cohesion: 0.11
-Nodes (46): clusterJobImage, clusterJobProvider, clusterJobRetries, graphScenarioReferences, migrationBlockedError, migrationPlan, migrationResult, migrationStats (+38 more)
+Cohesion: 0.14
+Nodes (37): clusterJobImage, clusterJobProvider, clusterJobRetries, graphScenarioReferences, migrationBlockedError, migrationPlan, migrationStats, resiliencyScoreStatus (+29 more)
 
 ### Community 27 - "k8s.io/apimachinery/pkg/apis/meta/v1.Time"
 Cohesion: 0.05
@@ -451,20 +440,20 @@ Cohesion: 0.05
 Nodes (38): jsonPath, name, type, controller-gen.kubebuilder.io/version, apiVersion, kind, app.kubernetes.io/name, metadata (+30 more)
 
 ### Community 29 - "client.go"
-Cohesion: 0.11
-Nodes (28): esAlertSearchResponse, facetField, filterAggregation, Option, sortField, StatusError, termsAggregation, buildAlertsSearchBodyWithSort() (+20 more)
+Cohesion: 0.18
+Nodes (19): facetField, Option, sortField, StatusError, buildAlertsSearchBodyWithSort(), buildFacetAggs(), buildFilterClauses(), buildSearchBody() (+11 more)
 
 ### Community 30 - "backup_restore_handlers_test.go"
 Cohesion: 0.15
 Nodes (22): NewJobTracker(), createMultipartBody(), createTestHandler(), TestGetRestoreStatusAdminOnly(), TestGetRestoreStatusTrackedJob(), TestGetRestoreStatusUnknownJob(), TestHandlerShutdownCancelsContext(), TestJobTrackerEviction() (+14 more)
 
 ### Community 31 - "ScenarioReference"
-Cohesion: 0.07
-Nodes (33): FromKrknctlScenarioSet(), publicScenarioReference(), publicScenario(), TestFromKrknctlScenarioSetCreatesPublicReferences(), TestToKrknctlScenarioSetUsesScenarioReference(), ToKrknctlScenarioSet(), KrknScenarioRunSpec, TestLegacyScenarioIdentityRemainsDecodable() (+25 more)
+Cohesion: 0.14
+Nodes (17): TestLegacyScenarioIdentityRemainsDecodable(), TestResolveScenarioReferenceMigratesOnlyLegacyIdentity(), publicScenarioReference(), TestCreateScenarioRun_ResiliencyScore(), buildContainerImage(), buildContainerImageFromReference(), getTestConfig(), privateReference() (+9 more)
 
 ### Community 32 - "Server"
-Cohesion: 0.13
-Nodes (29): NewHandler(), NewBroadcaster(), TestBroadcastDashboardUpdate(), TestBroadcastGraphRunDeleted(), TestBroadcastGraphRunUpdate(), TestBroadcastOnlyToSubscribedClients(), TestBroadcastScenarioRunDeleted(), TestBroadcastScenarioRunUpdate() (+21 more)
+Cohesion: 0.08
+Nodes (41): NewHandler(), NewBroadcaster(), TestBroadcastDashboardUpdate(), TestBroadcastGraphRunDeleted(), TestBroadcastGraphRunUpdate(), TestBroadcastOnlyToSubscribedClients(), TestBroadcastScenarioRunDeleted(), TestBroadcastScenarioRunUpdate() (+33 more)
 
 ### Community 33 - ".QueryTelemetryPage"
 Cohesion: 0.05
@@ -475,8 +464,8 @@ Cohesion: 0.05
 Nodes (37): jsonPath, name, type, controller-gen.kubebuilder.io/version, apiVersion, kind, app.kubernetes.io/name, metadata (+29 more)
 
 ### Community 35 - "github.com/krkn-chaos/krknctl/pkg/provider/models.RegistryV2"
-Cohesion: 0.10
-Nodes (21): POST methods, refactoring, /scenarios ✅ COMPLETED, /scenarios/detail/{scenario_name} ✅ COMPLETED, /scenarios/globals/{scenario_name} ✅ COMPLETED, /scenarios/run/{UUID}, /targets ✅ COMPLETED, mockScenarioProvider (+13 more)
+Cohesion: 0.14
+Nodes (14): mockScenarioProvider, registryImagesResult, scenarioDetailResult, ScenarioTag, createScenarioProvider(), fetchScenarioCatalog(), filterScenariosByIsAScenario(), filterScenariosByIsAScenarioComplete() (+6 more)
 
 ### Community 36 - ".DeepCopy"
 Cohesion: 0.05
@@ -498,9 +487,9 @@ Nodes (37): jsonPath, name, type, controller-gen.kubebuilder.io/version, apiVers
 Cohesion: 0.05
 Nodes (37): jsonPath, name, type, controller-gen.kubebuilder.io/version, apiVersion, kind, app.kubernetes.io/name, metadata (+29 more)
 
-### Community 41 - "categoryHistoryRun"
-Cohesion: 0.16
-Nodes (15): categoryEnvironmentParameter, categoryHistoryRun, categoryParameterProfileFingerprint(), categoryParameterProfileName(), TestCategoryParameterProfileFingerprintForEmptyEnvironment(), TestCategoryParameterProfileFingerprintGraphEnvironmentMultiset(), TestCategoryParameterProfileFingerprintIgnoresRunType(), TestCategoryParameterProfileFingerprintScenarioEnvironment() (+7 more)
+### Community 41 - "rate_limiter_test.go"
+Cohesion: 0.25
+Nodes (11): newIPRateLimiter(), rateLimitMiddleware(), TestIPRateLimiter_AllowsUnderLimit(), TestIPRateLimiter_BlocksOverLimit(), TestIPRateLimiter_Cleanup(), TestIPRateLimiter_CleanupPreservesFresh(), TestIPRateLimiter_EvictsOldestWhenAtCapacity(), TestIPRateLimiter_SeparateLimitersPerIP() (+3 more)
 
 ### Community 42 - "github.com/krkn-chaos/krknctl/pkg/provider/models.RegistryV2"
 Cohesion: 0.05
@@ -527,8 +516,8 @@ Cohesion: 0.05
 Nodes (37): jsonPath, name, type, controller-gen.kubebuilder.io/version, apiVersion, kind, app.kubernetes.io/name, metadata (+29 more)
 
 ### Community 48 - "ssrf.go"
-Cohesion: 0.17
-Nodes (14): configMapClient, crdManifest, deploymentClient, createMissingCRDs(), ensureMigrationGuard(), logStaleMigrationGuard(), markMigrationStarted(), readCRDManifests() (+6 more)
+Cohesion: 0.09
+Nodes (27): bootstrapOLMResources(), main(), resolveKrknAIEnabled(), resolveMigrationNamespace(), runCRDMigrationMode(), TestResolveKrknAIEnabledPrecedence(), TestResolveMigrationNamespacePrefersHookNamespace(), TestRunCRDMigrationMode() (+19 more)
 
 ### Community 49 - "KrknScenarioRunSpec"
 Cohesion: 0.05
@@ -538,9 +527,9 @@ Nodes (36): jsonPath, name, type, controller-gen.kubebuilder.io/version, apiVers
 Cohesion: 0.05
 Nodes (36): jsonPath, name, type, controller-gen.kubebuilder.io/version, apiVersion, kind, metadata, annotations (+28 more)
 
-### Community 51 - "NewTokenGenerator"
-Cohesion: 0.05
-Nodes (43): externalCheckerFunc, setupAuthTestHandler(), TestIsRegistered_MethodNotAllowed(), TestIsRegistered_NoAdmins(), TestIsRegistered_WithAdmin(), TestRegister_FirstAdmin_Success(), TestRegister_FirstUser_MustBeAdmin(), TestRegister_Validation() (+35 more)
+### Community 51 - "ScenarioRunRequest"
+Cohesion: 0.18
+Nodes (12): Phase 12: Scenario Job Management - /scenarios/run Endpoints ✅, Phase 9: POST /scenarios Endpoint ✅, FileMount, GlobalsRequest, JobsListResponse, JobStatusResponse, ScenarioRunRequest, ScenariosRequest (+4 more)
 
 ### Community 52 - "POST methods"
 Cohesion: 0.06
@@ -559,32 +548,32 @@ Cohesion: 0.06
 Nodes (35): jsonPath, name, type, controller-gen.kubebuilder.io/version, apiVersion, kind, app.kubernetes.io/name, metadata (+27 more)
 
 ### Community 56 - "cloudcreds/types.go"
-Cohesion: 0.08
-Nodes (52): TestGroupDiscoveryLogsUpstreamStatusWithoutStackTrace(), TestIdentityProviderLifecycleAndSessionRevocation(), TestLegacyKeycloakEnvironmentProviderRemainsAvailable(), TestListUsersFiltersOIDCProvider(), TestSessionExposesMappedGroupsForOIDCEmptyState(), oidcTestAccount(), TestOIDCAdminDisableSurvivesIncompleteProvisioning(), TestOIDCBlacklistCollisionKeepsAccount() (+44 more)
+Cohesion: 0.07
+Nodes (64): clearLegacyKeycloakEnvironment(), createTestGroup(), createTestIdentityProvider(), deleteIdentityProviderRequest(), getTestGroup(), postTestIdentityProviderRequest(), TestDeleteIdentityProviderIsRecoverableAfterGroupCleanupFailure(), TestDeleteIdentityProviderIsRecoverableAfterTombstoneUpdateFailure() (+56 more)
 
 ### Community 57 - ".CreateWorkflow"
-Cohesion: 0.10
-Nodes (24): AvailableFilesResponse, ListFilesResponse, buildFileInfo(), buildFileResponse(), convertConfigMapToWorkflowInfo(), convertFileResponseToWorkflow(), extractIDFromPath(), filterVisibleWorkflowCategories() (+16 more)
+Cohesion: 0.08
+Nodes (30): AvailableFilesResponse, ListFilesResponse, buildFileInfo(), buildFileResponse(), extractLogicalName(), convertConfigMapToWorkflowInfo(), convertFileResponseToWorkflow(), extractIDFromPath() (+22 more)
 
 ### Community 58 - "dataprovider_grpc.pb.go"
 Cohesion: 0.16
 Nodes (5): UnimplementedDataProviderServiceServer, UnsafeDataProviderServiceServer, _DataProviderService_ExecuteKubectl_Handler(), _DataProviderService_GetNodes_Handler(), RegisterDataProviderServiceServer()
 
-### Community 59 - "TokenGenerator"
-Cohesion: 0.10
-Nodes (14): Role, discoveryResponseDeadlineMiddleware(), loggingMiddleware(), maxBodySizeMiddleware(), requestQueryForLog(), TestDiscoveryResponseDeadlineIsRouteSpecific(), TestMaxBodySizeMiddleware(), TestRequestQueryForLogRedactsOIDCCallback() (+6 more)
+### Community 59 - "net/http.Handler"
+Cohesion: 0.14
+Nodes (11): Role, discoveryResponseDeadlineMiddleware(), loggingMiddleware(), maxBodySizeMiddleware(), requestQueryForLog(), TestDiscoveryResponseDeadlineIsRouteSpecific(), TestMaxBodySizeMiddleware(), TestRequestQueryForLogRedactsOIDCCallback() (+3 more)
 
-### Community 60 - ".GetScenarioRunLogs"
+### Community 60 - "KrknScenarioRunSpec"
 Cohesion: 0.18
-Nodes (12): isWebSocketDisconnectError(), maskToken(), podLogOptions(), preStartFailureReason(), sanitizeHeaders(), startLogWebSocketPings(), streamPodLogs(), TestMaskToken() (+4 more)
+Nodes (8): KrknScenarioRunSpec, compareScenarioRunConfigurations(), compareStringMaps(), optionalBoolValue(), sameScenarioFiles(), sameScenarioReference(), FileMount, RollbackSource
 
 ### Community 61 - "k8s.io/apimachinery/pkg/apis/meta/v1.Time"
 Cohesion: 0.06
 Nodes (34): capabilities, categories, containerImage, description, repository, support, apiVersion, supported (+26 more)
 
 ### Community 62 - "identity_provider_store.go"
-Cohesion: 0.07
-Nodes (32): identityProviderConfig, IdentityProviderResponse, identityProviderStore, invalidIdentityProvider, k8sUserStatusChecker, Adding another OIDC provider, sanitizeResourceName(), decodeProviderJSON() (+24 more)
+Cohesion: 0.06
+Nodes (32): identityProviderConfig, IdentityProviderResponse, identityProviderStore, invalidIdentityProvider, k8sUserStatusChecker, Adding another OIDC provider, decodeProviderJSON(), providerResponse() (+24 more)
 
 ### Community 63 - "scenario_catalog_cache_test.go"
 Cohesion: 0.06
@@ -607,64 +596,60 @@ Cohesion: 0.07
 Nodes (29): apiVersion, image, imagePullPolicy, livenessProbe, name, ports, readinessProbe, resources (+21 more)
 
 ### Community 68 - "context.Context"
-Cohesion: 0.03
-Nodes (65): assigningUIDClient, cloudCredentialAccessContext, completeAIRunOnCancelClient, historyQueryCountingClient, logSocketChecker, TerminalRequest, TerminalResponse, mockUserStatusChecker (+57 more)
+Cohesion: 0.02
+Nodes (77): assigningUIDClient, blockingGroupUpdateClient, completeAIRunOnCancelClient, ErrorResponse, failOnceGroupUpdateClient, failOnceTombstoneUpdateClient, historyQueryCountingClient, logSocketChecker (+69 more)
 
 ### Community 69 - "Handler"
 Cohesion: 0.07
 Nodes (29): env, CHART_REPO, GH_TOKEN, IMAGE_REGISTRY, REGISTRY, jobs, notify-website, release-chart (+21 more)
 
-### Community 70 - "ClusterJobStatus"
-Cohesion: 0.07
-Nodes (23): containerStatusHasStarted(), podHasStartedContainer(), backfillLegacyMaxRetries(), extractDelimitedContent(), TestExtractAndStoreReportsRejectsMultiClusterRun(), TestExtractDelimitedContent(), TestTargetClusterCount(), TestValidateReportPayloadSize() (+15 more)
+### Community 70 - "encoding/json.RawMessage"
+Cohesion: 0.18
+Nodes (10): esAlertSearchResponse, filterAggregation, termsAggregation, findNamespace(), isSensitiveKey(), namespaceFromParameters(), redactSensitiveParameters(), redactValueWithTracking() (+2 more)
 
 ### Community 71 - "category_run_configuration.go"
 Cohesion: 0.12
-Nodes (30): GraphRunCreateRequest, scenarioFileBehavior, GraphScenarioNode, appendGraphSignaturePart(), compareCategoryRunConfigurations(), compareGraphConfigurations(), compareGraphConfigurationsWithStableNodeIDs(), compareGraphNodeConfigurations() (+22 more)
+Nodes (22): GraphRunCreateRequest, GraphScenarioNode, appendGraphSignaturePart(), compareGraphConfigurations(), compareGraphConfigurationsWithStableNodeIDs(), compareGraphNodeConfigurations(), compareGraphRunConfigurations(), graphConfigurationSignature() (+14 more)
 
 ### Community 72 - "files/validation_test.go"
 Cohesion: 0.07
 Nodes (28): MIN_KUBE_VERSION, VERSION, version, jobs, render-and-validate, profile, name, on (+20 more)
 
 ### Community 73 - "KrknUser"
-Cohesion: 0.12
-Nodes (12): Configuration, Containerized integration test, Current POC limits, Groups and permissions, Login and sessions, Optional Keycloak OIDC authentication (operator POC), Per-user controls and blacklist, Rollout order (+4 more)
+Cohesion: 0.11
+Nodes (14): Configuration, Containerized integration test, Current POC limits, Groups and permissions, Identity provider management, Login and sessions, Optional Keycloak OIDC authentication (operator POC), Per-user controls and blacklist (+6 more)
 
 ### Community 74 - "PROGRESS-MVP.md"
 Cohesion: 0.04
 Nodes (41): Architecture Decisions, Data Provider Architecture, Environment Variables, Future Work (Not in Current Scope), GET /clusters, GET /nodes, GET /targets/{UUID}, Implementation Files (+33 more)
-
-### Community 75 - "KrknTargetRequest"
-Cohesion: 0.10
-Nodes (9): ClustersResponse, KrknTargetRequestReconciler, ClusterHealthStatus, ClusterTarget, KrknOperatorTarget, KrknOperatorTargetSpec, KrknTargetRequest, KrknTargetRequestSpec (+1 more)
 
 ### Community 76 - "KrknOperatorTargetProvider"
 Cohesion: 0.16
 Nodes (6): hashBytes(), AuthorizationCheckFunc, Broadcaster, BroadcastViewFunc, graphRunEventHandler, scenarioRunEventHandler
 
 ### Community 77 - "KrknScenarioRun"
-Cohesion: 0.11
-Nodes (18): KrknScenarioRunReconciler, TestScenarioRunReconcileSkipsPendingMigration(), countJobPhaseChanges(), effectiveScenarioMaxRetries(), TestCalculateOverallStatus_CreatingReservationIsRunning(), getOwnerLabel(), TestSubmitScenarioPodCopiesAIRunLabels(), rollbackConfigTemplateCheck() (+10 more)
+Cohesion: 0.05
+Nodes (44): KrknScenarioRunReconciler, TestScenarioRunReconcileSkipsPendingMigration(), containerStatusHasStarted(), podHasStartedContainer(), backfillLegacyMaxRetries(), countJobPhaseChanges(), decodeReportPayloads(), effectiveScenarioMaxRetries() (+36 more)
 
-### Community 78 - "Handler"
-Cohesion: 0.06
-Nodes (19): Handler, scenarioRunWithVisibleJobs(), convertClusterResiliencyScores(), averageResiliencyScore(), convertMetaTime(), scenarioReferenceForResponse(), BuildUnifiedJobList(), getDefaultPageSize() (+11 more)
+### Community 78 - "BuildUnifiedJobList"
+Cohesion: 0.13
+Nodes (13): convertClusterResiliencyScores(), convertGraphClusterScores(), averageResiliencyScore(), convertMetaTime(), scenarioReferenceForResponse(), BuildUnifiedJobList(), getDefaultPageSize(), runCategoryNames() (+5 more)
 
-### Community 79 - "KrknScenarioRunSpec"
-Cohesion: 0.22
-Nodes (9): Configuration, Current Behavior, Implementation Plan (TODO), Option A: Cancellation Field in Status (Recommended), Option B: Finalizers for Cancellation Tracking, Option C: Separate CancellationRequest CR, Proposed Solution Options, Requirements (+1 more)
+### Community 79 - "HashPassword"
+Cohesion: 0.24
+Nodes (10): TestLogin_InactiveUser(), TestLogin_InvalidCredentials(), TestLogin_Success(), HashPassword(), TestHashAndVerify_Integration(), TestHashPassword(), TestHashPassword_Uniqueness(), TestVerifyPassword() (+2 more)
 
 ### Community 80 - "ExecuteKubectlRequest"
 Cohesion: 0.08
 Nodes (25): description, required, type, BUNDLE_IMAGE, OLM_NAMESPACE, UPGRADE_BUNDLE_IMAGE, bundle_image, upgrade_bundle_image (+17 more)
 
 ### Community 81 - "migration_test.go"
-Cohesion: 0.21
-Nodes (25): Complete(), Stage(), containsSubstring(), countPatchActions(), jsonMarshal(), migrationTestLogger(), newMigrationClient(), scenarioRunFixture() (+17 more)
+Cohesion: 0.18
+Nodes (28): migrationResult, Complete(), forEachResource(), patchMigrationResourceWithRetry(), Stage(), containsSubstring(), countPatchActions(), jsonMarshal() (+20 more)
 
 ### Community 82 - "aiLabels"
-Cohesion: 0.21
-Nodes (19): aiCreateRace(), aiLabels(), aiOrchestratorSCCBindingName(), aiPodLabels(), applyLabels(), ensureAINetworkPolicy(), ensureAIOrchestratorRole(), ensureAIOrchestratorRoleBinding() (+11 more)
+Cohesion: 0.31
+Nodes (16): RemoveElasticsearchGrafanaURLAnnotations(), TestRemoveElasticsearchGrafanaURLAnnotations(), aiCreateRace(), aiLabels(), aiPodLabels(), applyLabels(), ensureAINetworkPolicy(), ensureAIOrchestratorRole() (+8 more)
 
 ### Community 83 - ".extractAndStoreReports"
 Cohesion: 0.08
@@ -678,13 +663,13 @@ Nodes (24): 1. List Available Providers (Optional), 2. Create Config Request, 3.
 Cohesion: 0.14
 Nodes (6): convertNodeStatusesWithScores(), convertNodeStatusesWithScores(), GraphClusterScore, GraphRunSummary, KrknGraphRunStatus, NodeStatus
 
-### Community 86 - "setupTestHandler"
-Cohesion: 0.08
-Nodes (32): CreateTargetRequest, UpdateTargetRequest, generateKubeconfigFromCredentialsType(), generateKubeconfigFromKubeconfigType(), generateKubeconfigFromRequest(), generateKubeconfigFromTokenType(), setupTestHandler(), TestCreateTarget_DuplicateClusterName() (+24 more)
+### Community 86 - "GenerateFromToken"
+Cohesion: 0.18
+Nodes (16): CreateTargetRequest, UpdateTargetRequest, generateKubeconfigFromCredentialsType(), generateKubeconfigFromKubeconfigType(), generateKubeconfigFromRequest(), generateKubeconfigFromTokenType(), TestCreateTarget_DuplicateClusterName(), TestCreateTarget_WithKubeconfig() (+8 more)
 
 ### Community 87 - "InjectCredentials"
-Cohesion: 0.19
-Nodes (22): preparedJobResources, TestAppendCloudCredentialInjection_EmptyRefNoop(), TestAppendCloudCredentialInjection_UsesSecretKeyRef(), injectAWS(), injectAzure(), injectBaremetal(), InjectCredentials(), injectGCP() (+14 more)
+Cohesion: 0.20
+Nodes (21): preparedJobResources, TestAppendCloudCredentialInjection_EmptyRefNoop(), injectAWS(), injectAzure(), injectBaremetal(), InjectCredentials(), injectGCP(), injectIBMCloud() (+13 more)
 
 ### Community 88 - "ScenariosResponse"
 Cohesion: 0.09
@@ -694,29 +679,29 @@ Nodes (24): console, affinity, enabled, extraEnv, ingress, nodeSelector, replica
 Cohesion: 0.08
 Nodes (23): concurrency, cancel-in-progress, group, COLOR, jobs, test, name, on (+15 more)
 
-### Community 90 - "newCategoryTestUser"
-Cohesion: 0.19
-Nodes (21): newCategoryRequest(), newCategoryTestGroup(), newCategoryTestHandler(), newCategoryTestUser(), TestCategoriesRouterCRUD(), TestCategoriesRouterGroupCreationRequiresMembership(), TestCategoriesRouterGroupVisibility(), TestCategoriesRouterNameMaximumLength() (+13 more)
+### Community 90 - "ExternalGroupMapping"
+Cohesion: 0.28
+Nodes (7): ClusterPermissionSet, CreateUserGroupRequest, ListUserGroupsResponse, UpdateUserGroupRequest, UpdateUserGroupResponse, UserGroupResponse, ExternalGroupMapping
 
 ### Community 91 - "KrknOperatorTargetProviderConfig"
-Cohesion: 0.10
-Nodes (17): KrknOperatorTargetProviderConfigReconciler, 1. List Providers, 2. Get Provider Config Status, 2. Update Provider Status, 3. Create Provider Config Request, 3. Update Provider Configuration, API Endpoints, isConflictError() (+9 more)
+Cohesion: 0.09
+Nodes (14): KrknOperatorTargetProviderConfigReconciler, getProviderNames(), isConflictError(), countActiveProviders(), UpdateProviderConfig(), Configuration Workflow, Provider Configuration, Usage in Controllers (+6 more)
 
-### Community 92 - ".CreateVisualizeInstance"
-Cohesion: 0.14
-Nodes (7): VisualizeJobController, EnableGrafanaEmbedding(), BuildAnnotations(), BuildLabels(), ParseInstanceResponse(), UpdateAnnotations(), GetRouteURL()
+### Community 92 - "sortKrknAIScenarios"
+Cohesion: 0.36
+Nodes (9): KrknAIScenarioIndexItem, compareInt(), compareKrknAIScenarioIdentity(), compareKrknAIScenarioIDs(), compareKrknAIScenarioMeasurements(), compareKrknAIScenarioStrings(), isKrknAIScenarioNumericID(), krknAIScenarioStatus() (+1 more)
 
 ### Community 93 - "k8s.io/apimachinery/pkg/apis/meta/v1.Time"
-Cohesion: 0.08
-Nodes (12): GraphRunListItem, GraphRunListResponse, GraphRunStatusResponse, getProviderNames(), timeEqual(), KrknOperatorTargetProviderConfigStatus, KrknOperatorTargetProviderStatus, KrknOperatorTargetStatus (+4 more)
+Cohesion: 0.10
+Nodes (18): GraphRunDetailResponse, GraphRunListItem, GraphRunListResponse, GraphRunSpecResponse, GraphRunStatusResponse, 1.1 Resiliency weight per graph node, 1. Request - Create GraphRun (POST /api/v1/graphruns), 2. Response - List GraphRuns (GET /api/v1/graphruns) (+10 more)
 
 ### Community 94 - "Moving from direct scenario creation to CRD approach"
-Cohesion: 0.17
-Nodes (12): API and operator refactoring to support multiple clusters, API Endpoints Structure (Nested Approach), BREAKING CHANGES, Implementation Details, ✅ Implemented, KrknTargetRequest controller in operator, Moving from direct scenario creation to CRD approach, Overview (+4 more)
+Cohesion: 0.10
+Nodes (21): API and operator refactoring to support multiple clusters, API Endpoints Structure (Nested Approach), BREAKING CHANGES, Configuration, Current Behavior, Implementation Details, Implementation Plan (TODO), ✅ Implemented (+13 more)
 
 ### Community 95 - "ProviderRegistration"
-Cohesion: 0.09
-Nodes (22): 1. Check Admin Registration, 1. Initial Load, 2. First Admin Registration, 2. Register User, 3. Login, 3. Login, 4. Authenticated Requests, 5. Role-Based UI (+14 more)
+Cohesion: 0.12
+Nodes (15): 1. Check Admin Registration, 2. Register User, 3. Login, Admin-Only Operations, Authenticated Endpoints (User + Admin), Authentication API Specification, Authorization Rules, Endpoints (+7 more)
 
 ### Community 96 - "Provider Configuration API Specification"
 Cohesion: 0.09
@@ -734,9 +719,9 @@ Nodes (3): file_proto_dataprovider_proto_init(), file_proto_dataprovider_proto_r
 Cohesion: 0.09
 Nodes (22): name, runs-on, steps, timeout-minutes, concurrency, cancel-in-progress, group, jobs (+14 more)
 
-### Community 100 - "deleteIdentityProviderRequest"
-Cohesion: 0.21
-Nodes (16): krknAIScenarioIndexFixture, clearLegacyKeycloakEnvironment(), createTestGroup(), createTestIdentityProvider(), deleteIdentityProviderRequest(), getTestGroup(), postTestIdentityProviderRequest(), TestDeleteIdentityProviderIsRecoverableAfterGroupCleanupFailure() (+8 more)
+### Community 100 - "Scenario workspaces on a shared PVC"
+Cohesion: 0.22
+Nodes (6): Publish and select a workspace, Replay and unavailable storage, Rollback artifact persistence, Rollback history in Jobs, Scenario workspaces on a shared PVC, Storage validation
 
 ### Community 101 - "Authentication API Specification"
 Cohesion: 0.09
@@ -748,7 +733,7 @@ Nodes (21): apiVersion, bearerTokenFile, path, port, scheme, tlsConfig, kind, ap
 
 ### Community 103 - "Publisher"
 Cohesion: 0.06
-Nodes (28): Completed, Current Status, In Progress, Pending, API Reference, Basic Usage (Default Configuration), CleanupOldResources, Config Struct (+20 more)
+Nodes (27): Completed, Current Status, In Progress, Pending, 1. List Providers, 2. Get Provider Config Status, 2. Update Provider Status, 3. Create Provider Config Request (+19 more)
 
 ### Community 104 - "setup-ocm-and-operator.sh"
 Cohesion: 0.10
@@ -762,9 +747,9 @@ Nodes (20): acm, enabled, console, enabled, gateway, ingress, route, enabled (+1
 Cohesion: 0.10
 Nodes (20): apiVersion, kind, app.kubernetes.io/component, app.kubernetes.io/managed-by, app.kubernetes.io/name, control-plane, metadata, labels (+12 more)
 
-### Community 107 - "UnifiedJobItem"
-Cohesion: 0.13
-Nodes (6): RollbackRunSummary, UnifiedJobItem, ComputeJobStats(), GroupRollbackJobs(), TestComputeJobStats(), TestGroupRollbackJobs_UsesSourceUIDAndKeepsOrphans()
+### Community 107 - "time.Time"
+Cohesion: 0.08
+Nodes (16): ClusterJobStatusResponse, NodeStatusResponse, PaginationMeta, RestoreResponse, RollbackRunSummary, ScenarioRunListItem, ScenarioRunListResponse, ScenarioRunStatusResponse (+8 more)
 
 ### Community 108 - "commands.go"
 Cohesion: 0.10
@@ -791,32 +776,32 @@ Cohesion: 0.11
 Nodes (18): apiVersion, kind, app.kubernetes.io/managed-by, app.kubernetes.io/name, control-plane, metadata, labels, name (+10 more)
 
 ### Community 115 - "select-compatible-release.sh"
-Cohesion: 0.09
-Nodes (21): After (Multi-Active API), API Server Concurrent Operations, API Server Startup Wait, Architecture Decision, Before (Single Leader), Components Requiring Leader Election (Leader-Only), Components Running on All Replicas (Multi-Active), Concurrency Safety (+13 more)
+Cohesion: 0.11
+Nodes (18): After (Multi-Active API), API Server Concurrent Operations, API Server Startup Wait, Before (Single Leader), Concurrency Safety, Controller Safety with Leader Election, Deployment Considerations, Expected Startup Logs (+10 more)
 
 ### Community 116 - "test-open-kubernetes-operators-pr.sh"
 Cohesion: 0.14
 Nodes (22): AffectedPods, AlertFieldFilter, ClusterMetadata, CreateElasticsearchConfigResponse, DeleteElasticsearchConfigResponse, ListElasticsearchConfigsResponse, NodeSummaryInfo, QueryAlertsRequest (+14 more)
 
-### Community 117 - "AIConfig"
-Cohesion: 0.14
-Nodes (17): aiRunRegistryImages, krknAIPodOptions, KrknAIRunPodConfig, defaultPullPolicy(), AIConfigFromEnv(), aiDeployment(), decodeStrictJSON(), defaultAIServiceResources() (+9 more)
+### Community 117 - "k8s.io/apimachinery/pkg/apis/meta/v1/unstructured.Unstructured"
+Cohesion: 0.29
+Nodes (6): resourceDefinition, checkAnnotationSize(), writeMigrationAnnotation(), TestRestoreRejectsUnrelatedSecretWithOIDCLabel(), isKrknCRD(), isOperatorManagedSecret()
 
 ### Community 118 - "post-install.sh"
-Cohesion: 0.11
-Nodes (19): Alerts Query API, API compatibility notes, Backup and Restore, Documentation, Ecosystem, Graph node resiliency weights, Krkn-AI Operator API, krkn-operator (+11 more)
+Cohesion: 0.08
+Nodes (26): 1. Start the gRPC data provider, 2. Run the operator, 3. Create an admin user and log in, 4. (Optional) Run the web console, Alerts Query API, API compatibility notes, Architecture overview, Backup and Restore (+18 more)
 
 ### Community 119 - "newReportTestHandler"
 Cohesion: 0.27
 Nodes (11): newReportTestHandler(), reportRequest(), TestDownloadReportDeniesUserWithoutReportClusterAccess(), TestDownloadReportHTMLThroughV2Router(), TestDownloadReportPDF(), TestDownloadReportRejectsMalformedPath(), TestDownloadReportUnavailable(), TestGetReportStatusMultiClusterUnsupported() (+3 more)
 
 ### Community 120 - "Hub"
-Cohesion: 0.30
-Nodes (3): BroadcastMessage, Client, Hub
+Cohesion: 0.20
+Nodes (7): validateJobsSubscriptionFilters(), BroadcastMessage, Client, ClientMessage, Hub, JobsSubscriptionFilters, PaginationClientState
 
 ### Community 121 - "rate_limiter.go"
-Cohesion: 0.14
-Nodes (20): ipRateLimiter, rateLimiterEntry, clientIPFromHeaders(), extractClientIP(), hostFromRemoteAddr(), isTrustedProxy(), newIPRateLimiter(), parseTrustedProxyCIDRs() (+12 more)
+Cohesion: 0.23
+Nodes (9): ipRateLimiter, rateLimiterEntry, clientIPFromHeaders(), extractClientIP(), hostFromRemoteAddr(), isTrustedProxy(), parseTrustedProxyCIDRs(), TestExtractClientIP() (+1 more)
 
 ### Community 122 - "test-chart-exposure.sh"
 Cohesion: 0.11
@@ -826,17 +811,17 @@ Nodes (17): concurrency, cancel-in-progress, group, jobs, security-and-quality, 
 Cohesion: 0.11
 Nodes (17): concurrency, cancel-in-progress, group, jobs, test-e2e, name, on, pull_request (+9 more)
 
-### Community 124 - "net/http.Response"
-Cohesion: 0.21
-Nodes (4): krknAIArchiveServiceError, ImageRequirements, Client, ReadBody()
+### Community 124 - ".authorizeKrknAIRun"
+Cohesion: 0.08
+Nodes (16): krknAIArchiveManifest, krknAIArchiveManifestFile, krknAIArchiveServiceError, copyKrknAIArchiveServiceError(), safeKrknAIArchivePath(), writeKrknAIArchiveCorrupt(), copyKrknAIResponse(), hasKrknAIRunOwnerUID() (+8 more)
 
 ### Community 125 - "debug-cluster-permissions.sh"
-Cohesion: 0.09
-Nodes (28): KrknAIArtifactSummary, KrknAIConfigRequest, KrknAIConfigValidationError, KrknAIConfigValidationRequest, KrknAIConfigValidationResponse, KrknAIDiscoveryRequest, KrknAIFitnessProgression, KrknAIRunRequest (+20 more)
+Cohesion: 0.17
+Nodes (16): KrknAIArtifactSummary, KrknAIConfigRequest, KrknAIConfigValidationError, KrknAIConfigValidationRequest, KrknAIConfigValidationResponse, KrknAIDiscoveryRequest, KrknAIFitnessProgression, KrknAIRunRequest (+8 more)
 
 ### Community 126 - "notify-operator-docs.sh"
 Cohesion: 0.09
-Nodes (22): Architecture, Build Both Images, Build Individual Images, Build Installer Bundle, Building Images, Custom Push, Custom Registry/Images, Deployment Guide (+14 more)
+Nodes (23): Architecture, Build Installer Bundle, Complete Workflow Examples, Custom Images, Custom Namespace, Custom Registry, Deployment, Deployment Guide (+15 more)
 
 ### Community 127 - "github.com/krkn-chaos/krkn-operator"
 Cohesion: 0.12
@@ -848,11 +833,11 @@ Nodes (16): Code Refactoring: getKubeconfigFromTarget() Helper ✅, Implementati
 
 ### Community 129 - "newAIRunFixture"
 Cohesion: 0.09
-Nodes (28): clientContainsFinalizer(), setAIRunPodOwner(), TestKrknAIRunCancellationBeforeProvisioningRetainsRun(), TestKrknAIRunCancellationDeletesNeverStartedPendingPod(), TestKrknAIRunCancellationDoesNotTrustForeignSameNamePod(), TestKrknAIRunCancellationSettlesLostUploaderAttempt(), TestKrknAIRunCancellationWaitsForUploaderAfterExecutionStops(), TestKrknAIRunCancellationWithMissingOrchestratorRemainsUnknown() (+20 more)
+Nodes (42): cancellationScenario(), clientContainsFinalizer(), newCancellationScenarioReconciler(), setAIRunPodOwner(), setScenarioPodOwner(), TestCancellationCleanupReceiptParsesCoreDecision(), TestCancellationCleanupReceiptRecognizesForcedStop(), TestKrknAIRunCancellationBeforeProvisioningRetainsRun() (+34 more)
 
 ### Community 130 - "ProviderRegistration"
-Cohesion: 0.21
-Nodes (8): AlertDocument, Doer, decodeAlerts(), executeSearch(), Client, ConnectionParams, newSearchRequest(), transportKey()
+Cohesion: 0.19
+Nodes (10): AlertDocument, Doer, QueryAlertsResponse, decodeAlerts(), executeSearch(), Client, ConnectionParams, newSearchRequest() (+2 more)
 
 ### Community 131 - "krkn-operator"
 Cohesion: 0.15
@@ -874,17 +859,17 @@ Nodes (15): apiVersion, kind, app.kubernetes.io/managed-by, app.kubernetes.io/na
 Cohesion: 0.15
 Nodes (3): DataProviderServiceClient, GetNodesRequest, GetNodesResponse
 
-### Community 136 - "sigs.k8s.io/controller-runtime/pkg/client.Object"
-Cohesion: 0.17
-Nodes (7): blockingGroupUpdateClient, failOnceGroupUpdateClient, failOnceTombstoneUpdateClient, rollbackImageCache, rollbackImageCheck, signalTombstoneUpdateClient, removeCategoryLabel()
+### Community 136 - "POST methods"
+Cohesion: 0.29
+Nodes (7): POST methods, refactoring, /scenarios ✅ COMPLETED, /scenarios/detail/{scenario_name} ✅ COMPLETED, /scenarios/globals/{scenario_name} ✅ COMPLETED, /scenarios/run/{UUID}, /targets ✅ COMPLETED
 
 ### Community 137 - "krkn-operator-data-provider"
-Cohesion: 0.09
-Nodes (22): GraphRunDetailResponse, GraphRunSpecResponse, 1.1 Resiliency weight per graph node, 1. Request - Create GraphRun (POST /api/v1/graphruns), 2. Response - List GraphRuns (GET /api/v1/graphruns), 3. Response - Get GraphRun Detail (GET /api/v1/graphruns/:name), API Changes, Backend Implementation Details (+14 more)
+Cohesion: 0.12
+Nodes (15): Backend Implementation Details, Backend Status: ✅ Completato, Example: Resiliency Score Badge Component, Expected Behavior, Frontend Implementation Guidelines, Manual Testing Steps, Overview, Phase 1: Display Score in List View (+7 more)
 
 ### Community 138 - "time.Duration"
-Cohesion: 0.21
-Nodes (7): addKnownTypes(), getTokenDuration(), TestGetTokenDuration(), newResiliencyTestScheme(), newTestClientsetWithLogs(), TestCalculateResiliencyScores(), TestReconcile_ResiliencyScoreFailure_DoesNotBlockTerminalPhase()
+Cohesion: 0.07
+Nodes (31): addKnownTypes(), Architecture Decision, Components Requiring Leader Election (Leader-Only), Components Running on All Replicas (Multi-Active), getTokenDuration(), TestGetTokenDuration(), newTargetRequest(), newTestScheme() (+23 more)
 
 ### Community 139 - "API Workflow Test"
 Cohesion: 0.12
@@ -892,11 +877,11 @@ Nodes (15): concurrency, cancel-in-progress, group, jobs, stale, name, on, sched
 
 ### Community 140 - "response_helpers.go"
 Cohesion: 0.06
-Nodes (44): TestBuildUnifiedJobList_SkipsGraphRunChildren(), TestFilterJobsByCategoriesMatchesAnySelectedCategory(), TestFilterJobsBySubscriptionFiltersMatchesRunNamesCaseInsensitively(), TestPaginateJobItems(), averageResiliencyScore(), buildGraphRunResponse(), buildScenarioRunDetailResponse(), buildScenarioRunResponse() (+36 more)
+Nodes (39): TestBuildUnifiedJobList_SkipsGraphRunChildren(), TestFilterJobsByCategoriesMatchesAnySelectedCategory(), TestFilterJobsBySubscriptionFiltersMatchesRunNamesCaseInsensitively(), TestPaginateJobItems(), averageResiliencyScore(), buildGraphRunResponse(), buildScenarioRunDetailResponse(), buildScenarioRunResponse() (+31 more)
 
 ### Community 141 - "sync_test.go"
 Cohesion: 0.10
-Nodes (21): 1. Login and Get JWT Token, 2. Create KrknTargetRequest (or use existing UUID), 3. Test Terminal Command, Cleanup, Configure Operator to Use Local gRPC Server, Debug gRPC Server in PyCharm, Development Workflow, Error: "Command not found: kubectl" (+13 more)
+Nodes (21): 1. Create Virtual Environment (Python 3.11), 1. Login and Get JWT Token, 2. Create KrknTargetRequest (or use existing UUID), 2. Install Dependencies, 3. Test Terminal Command, 3. Verify Generated Stubs, 4. Start gRPC Server, Cleanup (+13 more)
 
 ### Community 142 - "rate_limiter_test.go"
 Cohesion: 0.13
@@ -910,13 +895,13 @@ Nodes (6): SyncConfigMapToStore(), TestRoundTrip(), TestSyncConfigMapToStore(), 
 Cohesion: 0.15
 Nodes (15): securityContext, securityContext, operator, affinity, enabled, extraEnv, nodeSelector, olmBootstrap (+7 more)
 
-### Community 145 - "Setup"
-Cohesion: 0.40
-Nodes (5): 1. Create Virtual Environment (Python 3.11), 2. Install Dependencies, 3. Verify Generated Stubs, 4. Start gRPC Server, Setup
+### Community 145 - "Frontend Implementation Flow"
+Cohesion: 0.29
+Nodes (7): 1. Initial Load, 2. First Admin Registration, 3. Login, 4. Authenticated Requests, 5. Role-Based UI, 6. Logout, Frontend Implementation Flow
 
-### Community 146 - "newTestScheme"
-Cohesion: 0.36
-Nodes (9): newTargetRequest(), newTestScheme(), TestGetClusterAPIURL_ClusterNotFound(), TestGetClusterAPIURL_Found(), TestGetClusterAPIURL_ProviderNotFound(), TestGetClusterAPIURL_TargetRequestNotFound(), TestReconcile_FailedJobStatus_IncludesClusterAPIURL(), TestReconcile_ImageResolutionFailureHasSafeDiagnostic() (+1 more)
+### Community 146 - ".executeKubectlViaGRPC"
+Cohesion: 0.33
+Nodes (3): TerminalRequest, TerminalResponse, NewDataProviderServiceClient()
 
 ### Community 147 - "install-yq.sh"
 Cohesion: 0.16
@@ -938,9 +923,9 @@ Nodes (13): jobs, rebase, name, on, pull_request_target, push, permissions, cont
 Cohesion: 0.14
 Nodes (14): with, build-args, cache-from, cache-to, context, if-no-files-found, name, password (+6 more)
 
-### Community 153 - ".loadCategoryResiliencyHistories"
-Cohesion: 0.31
-Nodes (9): categoryHistoryScore, containsString(), filterCategoryHistoryScoresByCluster(), filterGraphHistoryScoresByPermission(), filterScenarioHistoryScoresByPermission(), graphHistoryScores(), runHasAnyCategory(), scenarioHistoryScores() (+1 more)
+### Community 153 - "KrknUserGroup"
+Cohesion: 0.13
+Nodes (14): categoryHistoryScore, containsString(), filterCategoryHistoryScoresByCluster(), filterGraphHistoryScoresByPermission(), filterScenarioHistoryScoresByPermission(), graphHistoryScores(), runHasAnyCategory(), scenarioHistoryScores() (+6 more)
 
 ### Community 154 - "ScenariosResponse"
 Cohesion: 0.60
@@ -951,8 +936,8 @@ Cohesion: 0.15
 Nodes (12): apiVersion, appVersion, description, home, keywords, maintainers, name, url (+4 more)
 
 ### Community 156 - ".GetScenarioRunLogs"
-Cohesion: 0.18
-Nodes (8): validateJobsSubscriptionFilters(), visibleCategoryNames(), AuthorizationChecker, categoryVisibilityChecker, ClientMessage, Handler, JobsSubscriptionFilters, PaginationClientState
+Cohesion: 0.23
+Nodes (4): visibleCategoryNames(), AuthorizationChecker, categoryVisibilityChecker, Handler
 
 ### Community 157 - "assets/README.md"
 Cohesion: 0.15
@@ -963,8 +948,8 @@ Cohesion: 0.24
 Nodes (13): makeGraphRun(), makeScenarioRun(), TestListJobs_GroupedRollbacksBeforePagination(), TestListJobs_IncludesStats(), TestListJobs_LimitOnlyReturnsAll(), TestListJobs_NoPagination(), TestListJobs_Paginated(), TestListJobs_SkipsGraphRunChildren() (+5 more)
 
 ### Community 159 - "ValidateQueryRequest"
-Cohesion: 0.31
-Nodes (7): CreateElasticsearchConfigRequest, UpdateElasticsearchConfigRequest, validateAccess(), ValidateCreateRequest(), ValidateMergedConnection(), validateTLSSettings(), ValidateUpdateRequest()
+Cohesion: 0.25
+Nodes (9): CreateElasticsearchConfigRequest, UpdateElasticsearchConfigRequest, strPtr(), TestValidateUpdateRequest(), validateAccess(), ValidateCreateRequest(), ValidateMergedConnection(), validateTLSSettings() (+1 more)
 
 ### Community 160 - "NewSecretManager"
 Cohesion: 0.41
@@ -974,9 +959,9 @@ Nodes (12): build_operator(), check_prerequisites(), cleanup(), create_service_a
 Cohesion: 0.13
 Nodes (19): AvailableCommandsResponse, TestExecuteTerminal_CommandParsing(), TestExecuteTerminal_ValidationLogic(), GetAllowedCommands(), GetBlockedFlags(), CommandSpec, IsCommandAllowed(), IsSubcommandAllowed() (+11 more)
 
-### Community 162 - "newCategoryRequestAs"
-Cohesion: 0.24
-Nodes (17): failingWorkspaceGetClient, newCategoryRequestAs(), setupScenarioRunTestHandler(), TestPostScenarioRun_CategoriesArePersistedOnCreatedCR(), TestPostScenarioRun_RejectsInvalidCategoryNameBeforeCreatingCR(), readyWorkspace(), TestAvailableWorkspacesTrailingSlashStillFiltersUnavailable(), TestGraphRunPinsNodeWorkspace() (+9 more)
+### Community 162 - "Building Images"
+Cohesion: 0.40
+Nodes (5): Build Both Images, Build Individual Images, Building Images, Custom Registry/Images, Using Podman
 
 ### Community 163 - "krkngraphrun_controller_sanitization_test.go"
 Cohesion: 0.17
@@ -1015,8 +1000,8 @@ Cohesion: 0.18
 Nodes (10): apiVersion, kind, patches, path, target, resources, group, kind (+2 more)
 
 ### Community 173 - "Middleware"
-Cohesion: 0.16
-Nodes (10): CachedUserStatusChecker, countingUserStatusChecker, userStatusCacheEntry, UserStatusChecker, NewCachedUserStatusChecker(), TestCachedUserStatusChecker(), TestCachedUserStatusChecker_EvictsExpiredEntries(), TestCachedUserStatusChecker_Invalidation() (+2 more)
+Cohesion: 0.09
+Nodes (16): CachedUserStatusChecker, countingUserStatusChecker, userStatusCacheEntry, mockTokenGen(), mockTokenGenInvalid(), TokenGenerator, ExternalIdentityChecker, Middleware (+8 more)
 
 ### Community 174 - "DataProviderServiceServer"
 Cohesion: 0.18
@@ -1039,12 +1024,12 @@ Cohesion: 0.18
 Nodes (10): API Workflow Test, Configuration, Error Handling, krkn-operator Test Scripts, Output, Overview, Prerequisites, Testing Against Production (+2 more)
 
 ### Community 181 - "k8s.io/client-go/kubernetes.Interface"
-Cohesion: 0.22
+Cohesion: 0.21
 Nodes (11): ensureJWTSecret(), EnsureResources(), ensureSCCBinding(), ensureScenarioRunnerRBAC(), ensureServiceAccount(), ensureServices(), intstrFromInt(), namespaceHash() (+3 more)
 
 ### Community 182 - "NewServerWithComponentNamespace"
-Cohesion: 0.10
-Nodes (13): KrknAIServiceConfig, Server, NewHandler(), TestKrknAIOrchestratorLogsWebSocketAuthorizationAndContainers(), TestKeycloakCallbackProvisionsUserAndRejectsBadNonce(), NewServer(), NewServerWithComponentNamespace(), Handler (+5 more)
+Cohesion: 0.19
+Nodes (8): KrknAIServiceConfig, NewHandler(), NewServer(), NewServerWithComponentNamespace(), generateRandomSecret(), getSecretKeys(), SecretManager, TestGenerateRandomSecret()
 
 ### Community 183 - "e2e_test.go"
 Cohesion: 0.17
@@ -1090,9 +1075,9 @@ Nodes (8): apiVersion, kind, metadata, name, rules, apiGroups, resources, verbs
 Cohesion: 0.22
 Nodes (8): apiVersion, kind, metadata, name, rules, apiGroups, resources, verbs
 
-### Community 194 - "net/http.Client"
-Cohesion: 0.18
-Nodes (7): OIDCClient, equalNameParts(), NewOIDCClient(), oidcProfileNames(), Configuration Functions, CreateProviderConfigRequest, UpdateProviderConfig
+### Community 194 - "Troubleshooting"
+Cohesion: 0.40
+Nodes (5): Error: "Command not found: kubectl", Error: "failed to connect to gRPC server", Error: "Failed to get kubeconfig", Error: "no module named 'krkn_lib'", Troubleshooting
 
 ### Community 195 - "publish-olm-bundles"
 Cohesion: 0.22
@@ -1103,8 +1088,8 @@ Cohesion: 0.25
 Nodes (8): entries, defaultChannel, entries, name, package, replaces, schema, schema
 
 ### Community 197 - "ai_test.go"
-Cohesion: 0.28
-Nodes (8): testAIConfig(), TestAIResourcesLeavesUserPVCUnchanged(), TestAIResourcesPreservesDefaultedDeploymentFields(), TestAIResourcesReconcilesNetworkPolicyDrift(), TestAIResourcesRefusesForeignObjectsAndPropagatesAPIErrors(), TestAIResourcesRejectsManagedClaimConflictsWithoutMutation(), TestAIResourcesStableTokenAndReconcilesDeploymentDrift(), TestAIResourcesUsesNondefaultNamespaceAndNamespaceScopedSCCBindings()
+Cohesion: 0.18
+Nodes (12): aiOrchestratorSCCBindingName(), newAITokenSecret(), requireOwnedLabels(), testAIConfig(), TestAIResourcesLeavesUserPVCUnchanged(), TestAIResourcesPreservesDefaultedDeploymentFields(), TestAIResourcesReconcilesNetworkPolicyDrift(), TestAIResourcesRefusesForeignObjectsAndPropagatesAPIErrors() (+4 more)
 
 ### Community 198 - "manager/kustomization.yaml"
 Cohesion: 0.25
@@ -1126,12 +1111,12 @@ Nodes (7): apiVersion, kind, metadata, name, stages, parallel, tests
 Cohesion: 0.22
 Nodes (9): RELEASE_TAG, submit-operatorhub-catalog, env, env, if, name, needs, permissions (+1 more)
 
-### Community 203 - "newCancellationScenarioReconciler"
-Cohesion: 0.28
-Nodes (13): cancellationScenario(), newCancellationScenarioReconciler(), setScenarioPodOwner(), TestKrknAIRunCancellationPropagationUsesOwnerUID(), TestScenarioCancellationDoesNotTrustForeignSameNamePod(), TestScenarioPodProjectsCancellationAnnotationAndForwardsSignal(), TestScenarioRunCancellationDeletesNeverStartedPendingPod(), TestScenarioRunCancellationPreservesCompletedJobs() (+5 more)
+### Community 203 - "Pushing Images"
+Cohesion: 0.50
+Nodes (4): Custom Push, Push Both Images, Push Individual Images, Pushing Images
 
 ### Community 204 - "job.go"
-Cohesion: 0.27
+Cohesion: 0.22
 Nodes (8): BuildCleanupJob(), BuildDeployImageJob(), BuildDeploymentJob(), joinArgs(), secretKeyRef(), TestBuildCleanupJobQuotesTargetNamespace(), TestBuildDeployImageJobSetsGrafanaImage(), TestJoinArgsShellQuotesEveryArgument()
 
 ### Community 206 - "Optional Krkn-AI with OLM on OpenShift"
@@ -1143,8 +1128,8 @@ Cohesion: 0.29
 Nodes (7): volumes, sizeLimit, sizeLimit, sizeLimit, output, tmp, uploadState
 
 ### Community 208 - "sync_test.go"
-Cohesion: 0.10
-Nodes (16): ConfigStoreInitializer, bootstrapOLMResources(), main(), NewConfigStoreInitializer(), resolveKrknAIEnabled(), resolveMigrationNamespace(), runCRDMigrationMode(), TestConfigStoreInitializer_NeedLeaderElection() (+8 more)
+Cohesion: 0.14
+Nodes (10): ConfigStoreInitializer, NewConfigStoreInitializer(), TestConfigStoreInitializer_NeedLeaderElection(), TestConfigStoreInitializer_Start_ConfigMapNotFound(), TestConfigStoreInitializer_Start_Success(), Store, Get(), BackfillLegacyProviderConfigLabel() (+2 more)
 
 ### Community 209 - "entries"
 Cohesion: 0.33
@@ -1162,6 +1147,10 @@ Nodes (6): Krkn-Operator Roadmap, Ongoing (not release-blocked), Release 1 — 2
 Cohesion: 0.33
 Nodes (5): SanitizeNodeIDForKubernetes(), stringPtr(), TestCollisionDetection(), TestKrknGraphRun_ValidateGraph(), TestSanitizeNodeIDForKubernetes()
 
+### Community 213 - "GrafanaDeployer"
+Cohesion: 0.27
+Nodes (7): TestGetVisualizeInstanceLogs(), DeploymentConfig, ResourceName(), CreateGrafanaRoute(), TestCreateGrafanaRoute(), TestGetRouteURL(), GrafanaDeployer
+
 ### Community 214 - "submit-community-catalog"
 Cohesion: 0.33
 Nodes (6): submit-community-catalog, if, name, needs, runs-on, steps
@@ -1172,7 +1161,7 @@ Nodes (5): Compute(), TestCompute(), JobCounter, mockJob, Summary
 
 ### Community 216 - "KrknAIRun"
 Cohesion: 0.07
-Nodes (37): holdChildPodDeleteClient, KrknAIRunReconciler, indexChildRun(), aiOrchestratorPodName(), aiResourceName(), aiRunLabelValue(), artifactsFinalizationPending(), buildOrchestratorPod() (+29 more)
+Nodes (41): aiRunRegistryImages, holdChildPodDeleteClient, KrknAIRunReconciler, indexChildRun(), aiOrchestratorPodName(), aiResourceName(), aiRunLabelValue(), artifactsFinalizationPending() (+33 more)
 
 ### Community 217 - "setup-ocm-and-operator.sh"
 Cohesion: 0.67
@@ -1182,13 +1171,9 @@ Nodes (5): log_error(), log_info(), log_warn(), setup-ocm-and-operator.sh script
 Cohesion: 0.40
 Nodes (5): maxSurge, maxUnavailable, updateStrategy, rollingUpdate, type
 
-### Community 219 - "CreateBackup"
-Cohesion: 0.20
-Nodes (7): BackupConfig, resourceType, backupResourceType(), CreateBackup(), TestCreateBackupExcludesProviderResources(), TestValidateBackupName(), validateBackupName()
-
-### Community 220 - "TestKeycloakOIDCIntegration"
-Cohesion: 0.44
-Nodes (4): integrationKeycloakAdmin, newIntegrationKeycloakAdmin(), startIntegrationKeycloak(), TestKeycloakOIDCIntegration()
+### Community 219 - "countClustersFromTargetData"
+Cohesion: 0.67
+Nodes (3): countClustersFromTargetData(), TestCountClustersFromTargetData(), TestFilterClustersByPermission()
 
 ### Community 221 - ".UpdateUserGroup"
 Cohesion: 0.36
@@ -1203,8 +1188,8 @@ Cohesion: 0.40
 Nodes (5): name, permissions, runs-on, steps, build-operator-arm64
 
 ### Community 224 - "grafana_test.go"
-Cohesion: 0.27
-Nodes (14): TestGetVisualizeInstanceLogs(), NewGrafanaDeployer(), routeWithHost(), TestCreateDatasourcesSecret(), TestCreateGrafanaDeploymentIncludesDashboardSyncer(), TestCreateGrafanaRenderer(), TestCreateGrafanaSecretAddsRendererTokenToExistingSecret(), TestDeleteGrafana() (+6 more)
+Cohesion: 0.22
+Nodes (11): NewGrafanaDeployer(), routeWithHost(), TestCreateDatasourcesSecret(), TestCreateGrafanaDeploymentIncludesDashboardSyncer(), TestCreateGrafanaRenderer(), TestCreateGrafanaSecretAddsRendererTokenToExistingSecret(), TestDeleteGrafana(), TestDeleteNamespace() (+3 more)
 
 ### Community 225 - "buildClusterAPIURLMap"
 Cohesion: 0.25
@@ -1221,10 +1206,6 @@ Nodes (4): readinessProbe, httpGet, initialDelaySeconds, periodSeconds
 ### Community 228 - "olm/kustomization.yaml"
 Cohesion: 0.50
 Nodes (3): apiVersion, kind, resources
-
-### Community 229 - "parseResiliencyHistoryQuery"
-Cohesion: 0.29
-Nodes (6): resiliencyHistoryQuerySelections, keycloakLoginAction(), normalizeResiliencyHistoryProviders(), normalizeResiliencyHistorySelections(), parseResiliencyHistoryQuery(), extractFile()
 
 ### Community 230 - ".gosec.yaml"
 Cohesion: 0.50
@@ -1251,43 +1232,31 @@ Cohesion: 0.67
 Nodes (3): securityContext, allowPrivilegeEscalation, capabilities
 
 ### Community 244 - "installer_test.go"
-Cohesion: 0.15
-Nodes (14): crdClient, applyCRD(), applyCRDs(), TestApplyCRDsCreatesMissingAndUpdatesChangedSpecs(), TestApplyCRDsDoesNotPatchUnchangedSpecs(), TestApplyCRDsLabelsExistingCRDsWithoutChangingOtherLabels(), TestApplyCRDsRejectsNonCRDManifest(), testCRD() (+6 more)
+Cohesion: 0.29
+Nodes (10): applyCRDs(), TestApplyCRDsCreatesMissingAndUpdatesChangedSpecs(), TestApplyCRDsDoesNotPatchUnchangedSpecs(), TestApplyCRDsLabelsExistingCRDsWithoutChangingOtherLabels(), TestApplyCRDsRejectsNonCRDManifest(), testCRD(), TestCreateMissingCRDsBeforeRolloutLeavesExistingSpecsUntouched(), TestWaitForEstablished() (+2 more)
 
 ### Community 245 - "validateInlineDestination"
-Cohesion: 0.23
-Nodes (6): responseWriter, guardedCheckRedirect(), guardedDialContext(), validateDestinationIP(), validateDestinationURL(), validateInlineDestination()
+Cohesion: 0.25
+Nodes (4): responseWriter, guardedDialContext(), TestValidateDestinationIP(), validateDestinationIP()
 
 ### Community 261 - "wsorigin.go"
-Cohesion: 0.23
-Nodes (16): checkWebSocketOriginV2(), TestCheckWebSocketOriginV2(), checkWebSocketOrigin(), TestCheckWebSocketOrigin(), canonicalOrigin(), defaultPort(), IsAllowedCookieOrigin(), IsAllowedOrigin() (+8 more)
+Cohesion: 0.05
+Nodes (49): krknAIScenarioQuery, resiliencyHistoryQuerySelections, dexLoginForm(), parseDexHTMLAttributes(), filterReportLines(), isReportMarkerEnd(), isReportMarkerStart(), isWebSocketDisconnectError() (+41 more)
 
 ### Community 266 - "TelemetryDocument"
-Cohesion: 0.42
+Cohesion: 0.40
 Nodes (8): esSearchResponse, FacetOption, QueryTelemetryResponse, TelemetryDocument, TelemetryStats, decodeTelemetry(), facetsFromBuckets(), statsFromBuckets()
 
-### Community 267 - "providerConfigTestScheme"
-Cohesion: 0.32
-Nodes (8): decodeErrorResponse(), providerConfigTestScheme(), TestGetProviderConfigByUUID_CompletedReturnsConfigData(), TestGetProviderConfigByUUID_InternalErrorReturnsSanitized500(), TestGetProviderConfigByUUID_NotFoundReturns404(), TestGetProviderConfigByUUID_PendingReturnsAccepted(), TestPostProviderConfig_FailureReturnsSanitizedError(), TestPostProviderConfig_ReturnsAcceptedWithUUID()
-
-### Community 268 - ".PostScenarioRun"
-Cohesion: 0.38
-Nodes (5): Code References, writeScenarioRunAccessError(), sanitizeRunNameLabel(), resolveMaxRetries(), ConflictsWithMount()
-
-### Community 269 - "Running Locally"
-Cohesion: 0.29
-Nodes (7): 1. Start the gRPC data provider, 2. Run the operator, 3. Create an admin user and log in, 4. (Optional) Run the web console, Architecture overview, Prerequisites, Running Locally
+### Community 268 - "GetUserGroups"
+Cohesion: 0.09
+Nodes (25): Code References, scenarioRunWithVisibleJobs(), writeScenarioRunAccessError(), integrationContainsString(), TestDexOIDCIntegration(), parseBoolHeader(), TestParseBoolHeader(), sanitizeResourceName() (+17 more)
 
 ### Community 270 - "krknairun_config_test.go"
 Cohesion: 0.47
 Nodes (4): KrknAIRunPodConfigFromEnv(), TestKrknAIRunPodConfigPreservesBoundsWithPartialOverrides(), TestKrknAIRunPodConfigRejectsInvalidResources(), TestKrknAIRunPodConfigRejectsInvalidVolumeBounds()
 
-### Community 271 - "filterReportLines"
-Cohesion: 0.33
-Nodes (6): filterReportLines(), isReportMarkerEnd(), isReportMarkerStart(), TestFilterReportLines(), TestIsReportMarkerEnd(), TestIsReportMarkerStart()
-
 ### Community 272 - "README.md"
-Cohesion: 0.11
+Cohesion: 0.14
 Nodes (8): Configure the operator, Run Dex locally for an operator login test, Sign in and map a group, Start and stop, Dex, Group mapping methods, Keycloak, OIDC identity providers
 
 ### Community 273 - "inspect.go"
@@ -1306,49 +1275,25 @@ Nodes (5): Available Make Targets, Build Targets, Deployment Targets, Other Targ
 Cohesion: 0.40
 Nodes (3): classifyImageProbeError(), probeAITags(), imageProbeResult
 
-### Community 279 - "extractTarGz"
-Cohesion: 0.40
-Nodes (5): createTarGz(), TestCreateAndExtractTarGz(), TestCreateTarGzFlushErrors(), TestExtractTarGzPathTraversal(), extractTarGz()
-
-### Community 280 - ".UpdateCategory"
-Cohesion: 0.20
-Nodes (9): CategoryListResponse, CategoryResponse, buildCategoryResponse(), buildCategoryVisibilityLabels(), categoryErrorCode(), replaceCategoryVisibilityLabels(), validateCategoryColor(), validateCategoryName() (+1 more)
-
-### Community 281 - "Deployment"
-Cohesion: 0.33
-Nodes (6): Custom Images, Custom Namespace, Deployment, Install CRDs Only, OpenShift Deployment, Quick Deploy
-
-### Community 283 - "Complete Workflow Examples"
-Cohesion: 0.50
-Nodes (4): Complete Workflow Examples, Custom Registry, Development (Local), Production (With Git Tag)
-
-### Community 284 - "krkngraphrun_controller_sanitization_test.go"
-Cohesion: 0.83
-Nodes (3): isAlphanumeric(), isValidLabelChar(), TestSanitizeNodeID()
-
-### Community 287 - "NewKeycloakDirectory"
-Cohesion: 0.67
-Nodes (3): NewKeycloakDirectory(), TestKeycloakDirectoryListsGroupsWithClaimPaths(), TestKeycloakDirectoryPagesByRootGroups()
-
 ## Knowledge Gaps
 - **21 isolated node(s):** `github.com/krkn-chaos/krkn-operator`, `OLM_PACKAGE_NAME`, `OLM_CHANNEL_NAME`, `ICON_BASE64`, `ICON_MEDIATYPE` (+16 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2042 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **43 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2039 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **42 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Handler` connect `Handler` to `main.go`, `Handler`, `ProviderRegistration`, `.createKrknAIRun`, `scenario_catalog_cache_test.go`, `sigs.k8s.io/controller-runtime/pkg/client.Object`, `KeycloakDirectory`, `.PostScenarioRun`, `.checkRollbackImage`, `.CreateRegistry`, `JobTracker`, `.UpdateCategory`, `.loadCategoryResiliencyHistories`, `ScenariosResponse`, `github.com/krkn-chaos/krknctl/pkg/provider/models.RegistryV2`, `Middleware`, `k8s.io/client-go/kubernetes.Interface`, `NewServerWithComponentNamespace`, `.CreateWorkflow`, `TokenGenerator`, `.GetScenarioRunLogs`, `identity_provider_store.go`, `context.Context`, `CreateBackup`, `.CreateVisualizeInstance`, `.UpdateUserGroup`, `net/http.Response`?**
-  _High betweenness centrality (0.027) - this node is a cross-community bridge._
+- **Why does `Handler` connect `Handler` to `main.go`, `ProviderRegistration`, `.createKrknAIRun`, `wsorigin.go`, `github.com/krkn-chaos/krknctl/pkg/verify.SignatureStatus`, `TestKeycloakOIDCIntegration`, `GetUserGroups`, `.checkRollbackImage`, `k8s.io/api/core/v1.Secret`, `.executeKubectlViaGRPC`, `JobTracker`, `KrknUserGroup`, `ScenariosResponse`, `github.com/krkn-chaos/krknctl/pkg/provider/models.RegistryV2`, `Middleware`, `NewServerWithComponentNamespace`, `.CreateWorkflow`, `identity_provider_store.go`, `context.Context`, `Server`, `BuildUnifiedJobList`, `aiLabels`, `.UpdateUserGroup`, `.authorizeKrknAIRun`?**
+  _High betweenness centrality (0.035) - this node is a cross-community bridge._
 - **What connects `github.com/krkn-chaos/krkn-operator`, `OLM_PACKAGE_NAME`, `OLM_CHANNEL_NAME` to the rest of the system?**
   _21 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `main.go` be split into smaller, more focused modules?**
-  _Cohesion score 0.0715733636449749 - nodes in this community are weakly interconnected._
-- **Why does `KrknScenarioRun` connect `KrknScenarioRun` to `main.go`, `testing.T`, `Handler`, `KrknWorkspace`, `sigs.k8s.io/controller-runtime/pkg/client.Object`, `.checkRollbackImage`, `response_helpers.go`, `newTestScheme`, `k8s.io/apimachinery/pkg/apis/meta/v1.TypeMeta`, `user_handlers_test.go`, `scenarioRunConfigurationFixture`, `.loadCategoryResiliencyHistories`, `mockAuthzChecker`, `.GetScenarioRunLogs`, `GenerateFromToken`, `ScenarioReference`, `categoryHistoryRun`, `.DeepCopy`, `context.Context`, `ClusterJobStatus`, `newCancellationScenarioReconciler`, `KrknOperatorTargetProvider`, `Handler`, `KrknAIRun`, `Moving from direct scenario creation to CRD approach`, `UnifiedJobItem`?**
-  _High betweenness centrality (0.013) - this node is a cross-community bridge._
+  _Cohesion score 0.06858101176617515 - nodes in this community are weakly interconnected._
+- **Why does `KrknScenarioRun` connect `KrknScenarioRun` to `main.go`, `testing.T`, `Handler`, `newAIRunFixture`, `time.Duration`, `.checkRollbackImage`, `GetUserGroups`, `response_helpers.go`, `.DeepCopyInto`, `user_handlers_test.go`, `scenarioRunConfigurationFixture`, `KrknUserGroup`, `.GetScenarioRunLogs`, `GenerateFromToken`, `.DeepCopy`, `KrknScenarioRunSpec`, `context.Context`, `KrknOperatorTargetProvider`, `BuildUnifiedJobList`, `KrknAIRun`, `Moving from direct scenario creation to CRD approach`, `Scenario workspaces on a shared PVC`, `time.Time`?**
+  _High betweenness centrality (0.014) - this node is a cross-community bridge._
 - **Should `testing.T` be split into smaller, more focused modules?**
-  _Cohesion score 0.010216164119509845 - nodes in this community are weakly interconnected._
-- **Why does `Code References` connect `.PostScenarioRun` to `.PostScenarioDetail`, `context.Context`?**
+  _Cohesion score 0.01095378713308599 - nodes in this community are weakly interconnected._
+- **Why does `Components Requiring Leader Election (Leader-Only)` connect `time.Duration` to `KrknOperatorTargetProviderConfig`, `.DeepCopyInto`, `KrknScenarioRun`?**
   _High betweenness centrality (0.009) - this node is a cross-community bridge._
 - **Should `Handler` be split into smaller, more focused modules?**
-  _Cohesion score 0.04695562435500516 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.055876685934489405 - nodes in this community are weakly interconnected._
