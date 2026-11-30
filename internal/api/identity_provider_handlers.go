@@ -160,6 +160,9 @@ func (h *Handler) IdentityProviders(w http.ResponseWriter, r *http.Request) {
 				RedirectURL: req.RedirectURL, AdminClientID: req.AdminClientID,
 				AdminClientSecret: req.AdminClientSecret, CACert: req.CACert,
 				SkipTLSVerify: req.SkipTLSVerify, Enabled: req.Enabled, Source: "secret"}
+			if c.GroupDiscoveryMode == "" {
+				c.GroupDiscoveryMode = groupDiscoveryManual
+			}
 			epoch, err := randomURLValue()
 			if err != nil {
 				writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Cannot create session epoch"})

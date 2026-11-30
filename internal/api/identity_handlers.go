@@ -48,8 +48,17 @@ func (h *Handler) ListExternalGroups(w http.ResponseWriter, r *http.Request) {
 	directory, exists := h.groupDirectories[parts[0]]
 	logger := log.FromContext(r.Context()).WithName("api")
 	if exists && h.providerStore != nil {
-		if config, err := h.providerStore.get(r.Context(), parts[0]); err == nil &&
-			(config.Type != "keycloak" || configuredGroupDiscoveryMode(config) != groupDiscoveryNative) {
+		config, err := h.providerStore.get(r.Context(), parts[0])
+		if err != nil {
+			if errors.Is(err, errIdentityProviderNotFound) {
+				http.NotFound(w, r)
+			} else {
+				logger.Error(err, "Cannot read identity provider for group discovery", "provider", parts[0])
+				writeJSON(w, http.StatusBadGateway, ErrorResponse{Error: "provider_unavailable", Message: "Cannot read identity provider"})
+			}
+			return
+		}
+		if config.Type != "keycloak" || configuredGroupDiscoveryMode(config) != groupDiscoveryNative {
 			writeJSON(w, http.StatusConflict, ErrorResponse{Error: "group_discovery_disabled", Message: "This provider uses manual group mapping; remote group browsing is unavailable"})
 			return
 		}

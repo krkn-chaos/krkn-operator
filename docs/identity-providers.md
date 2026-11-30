@@ -5,15 +5,29 @@ session flow. Provider instances are configured independently with an issuer,
 client credentials, a callback URL, and optional TLS settings. The operator
 validates the issuer metadata and ID token, then issues its own browser session
 cookie. Provider access tokens are not used as operator API credentials. The
-operator uses `given_name` and `family_name` when supplied; if the provider only
-returns the OIDC `name` claim, it treats the last word as the surname for display.
-The stable OIDC subject-derived user ID remains the authorization identifier.
+operator prefers `given_name` and `family_name`. If only one is supplied, it
+fills the other from `name` only when the structured value matches the beginning
+or end of that full name; if neither is supplied, it uses a best-effort split
+at the last word. The stable OIDC subject-derived user ID remains the
+authorization identifier.
 
-After successful login, the callback redirects to the operator root by default,
-which is appropriate when the console is served from the same origin. If the
-console is served separately, set `KRKN_CONSOLE_URL` to its HTTPS base URL. In a
-local VS Code run, the launch configuration points this to `http://localhost:3000`.
-The Helm chart exposes the setting as `auth.consoleURL`.
+The browser must use one public origin for the console, OIDC login initiation,
+callback, and operator API requests. In production, serve the console and reverse-proxy
+`/api/` to the operator under the same host, preserving the browser-facing
+`Host` header when proxying. Set the OIDC callback URL to that
+browser-facing host, for example
+`https://krkn.example.com/api/v1/auth/oidc/<provider-id>/callback`. Do not use an
+internal operator service URL as the browser callback. This keeps the state and
+session cookies available to the callback and subsequent console API requests
+without cross-origin cookies or CORS configuration.
+
+After successful login, the callback redirects to `/` on its browser-facing
+origin by default. If the console is served under a distinct public origin that
+proxies `/api/` to the operator, set `KRKN_CONSOLE_URL` to the console base URL;
+the operator requires it to share an origin with the provider callback URL.
+The Helm chart exposes this setting as `auth.consoleURL`. For local Vite
+development, set `KRKN_CONSOLE_URL=http://localhost:3000` yourself; the Vite
+server proxies `/api/` to the local operator.
 
 Each provider has an immutable operator ID. External group mappings use this ID
 alongside the exact value of the OIDC `groups` claim, so groups with the same
@@ -37,13 +51,14 @@ default to manual mapping.
 
 Dex is an OIDC identity provider and connector broker. Configure the operator
 with the issuer URL published by Dex, the client ID and secret registered in
-Dex, and this exact callback URL:
+Dex, and a callback URL on the same browser-facing origin as the console:
 
 ```text
-https://<operator-host>/api/v1/auth/oidc/<provider-id>/callback
+https://<console-host>/api/v1/auth/oidc/<provider-id>/callback
 ```
 
-The Dex client must allow that callback URI. During login the operator requests
+Reverse-proxy this callback path to the operator API. The Dex client must allow
+that exact callback URI. During login the operator requests
 the OIDC `groups` scope in addition to `openid`, `profile`, and `email`; Dex
 returns the authenticated user's group values in the ID token when the selected
 connector can supply them. The operator uses those claim values for access

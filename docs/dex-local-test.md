@@ -48,15 +48,17 @@ In **Admin → Users & Groups → Identity management → Add provider**, enter:
 | Issuer URL | `http://127.0.0.1:5556/dex` |
 | Client ID | `krkn-operator-dex` |
 | Client secret | `krkn-operator-dex-local-secret` |
-| Callback URL | `http://localhost:8080/api/v1/auth/oidc/dex-local/callback` |
+| Callback URL | `http://localhost:3000/api/v1/auth/oidc/dex-local/callback` |
 | Group mapping method | Manual entry |
 | Enabled | On |
 
-The callback must match the operator's API address and is already registered
-in the Dex client configuration. If your local operator listens on another
-port or hostname, change the callback in both `dex-local-test/config.yaml` and
-the provider form. Keep the issuer hostname as `127.0.0.1` so the browser and
-the local operator resolve the same issuer URL.
+Before starting the operator, set `KRKN_CONSOLE_URL=http://localhost:3000` in
+its environment. The callback uses the browser-facing Vite development server,
+which proxies `/api/` to the operator at `http://localhost:8080`. It is already
+registered in the Dex client configuration. If the console uses another port
+or hostname, use that same origin for `KRKN_CONSOLE_URL`, the callback in
+`dex-local-test/config.yaml`, and the provider form. Keep the issuer hostname as
+`127.0.0.1` so the browser and the local operator resolve the same issuer URL.
 
 This sample assumes the operator backend runs on the same host as Podman. If
 the operator runs inside a Kubernetes cluster, `localhost` will refer to the
@@ -65,7 +67,8 @@ then update the issuer and client callback accordingly.
 
 ## Sign in and map a group
 
-1. Open the console login page and choose **Dex local test**.
+1. Start the console on `http://localhost:3000`, then open its login page and
+   choose **Dex local test**.
 2. On the Dex login page, use `alice@example.org` / `alice-password`.
 3. In **Identity management → Group mapping**, select `dex-local`.
 4. Enter `krkn-ops` as the exact OIDC `groups` claim value, click **Map**, and

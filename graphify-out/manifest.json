@@ -1890,9 +1890,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1795687377.4478338,
-    "seen": 1796033778.869644,
-    "ast_hash": "14d8fd11c70cfbbf6aee1ea2c64f27ef",
+    "mtime": 1796035579.6312306,
+    "seen": 1796035620.715043,
+    "ast_hash": "1dadde3253f59ba410f8b9775378272c",
     "semantic_hash": ""
   },
   "ROADMAP.md": {
@@ -2928,9 +2928,9 @@
     "semantic_hash": ""
   },
   "internal/api/identity_handlers.go": {
-    "mtime": 1796033000.9445465,
-    "seen": 1796033778.8694558,
-    "ast_hash": "27729e95eef72c0a493b90035e4ea48a",
+    "mtime": 1796035579.3296733,
+    "seen": 1796035620.7148511,
+    "ast_hash": "8b89435193819234572effeab1f0c83c",
     "semantic_hash": ""
   },
   "internal/api/logout_handler.go": {
@@ -2952,9 +2952,9 @@
     "semantic_hash": ""
   },
   "internal/api/oidc_handlers.go": {
-    "mtime": 1796033826.0864418,
-    "seen": 1796033828.277531,
-    "ast_hash": "9228ae9a57278737a64fae87fa12691e",
+    "mtime": 1796035665.982463,
+    "seen": 1796035722.8724968,
+    "ast_hash": "587633406390ca61f471fd4c5e89febc",
     "semantic_hash": ""
   },
   "internal/api/oidc_handlers_test.go": {
@@ -3012,9 +3012,9 @@
     "semantic_hash": ""
   },
   "pkg/identity/oidc.go": {
-    "mtime": 1796033756.7344258,
-    "seen": 1796033778.869594,
-    "ast_hash": "a5bb3946235274dc1df474b665f1f5d6",
+    "mtime": 1796035579.5675883,
+    "seen": 1796035620.714994,
+    "ast_hash": "db1d60a22edba7d406dd5b5972bf3546",
     "semantic_hash": ""
   },
   "pkg/identity/principal.go": {
@@ -3072,9 +3072,9 @@
     "semantic_hash": ""
   },
   "internal/api/identity_provider_handlers.go": {
-    "mtime": 1796033000.9643583,
-    "seen": 1796033778.869457,
-    "ast_hash": "618d56175f387d8af526101a68d6a841",
+    "mtime": 1796035579.4155796,
+    "seen": 1796035620.714853,
+    "ast_hash": "c4741f02d61dd8c76d18af8f43d0ddf9",
     "semantic_hash": ""
   },
   "internal/api/identity_provider_handlers_test.go": {
@@ -3270,9 +3270,9 @@
     "semantic_hash": ""
   },
   "docs/identity-providers.md": {
-    "mtime": 1796033756.7351625,
-    "seen": 1796033778.8697019,
-    "ast_hash": "07c6db5200599f72fbdca013b5c5f1c0",
+    "mtime": 1796035713.1932685,
+    "seen": 1796035722.872757,
+    "ast_hash": "d6edff372b029978f44d6ec135965aa6",
     "semantic_hash": ""
   },
   "compose.dex.yaml": {
@@ -3282,15 +3282,15 @@
     "semantic_hash": ""
   },
   "dex-local-test/config.yaml": {
-    "mtime": 1796033001.0965676,
-    "seen": 1796033778.869697,
-    "ast_hash": "f11c85b504ca6e7f8bfeb1f47ea1a73b",
+    "mtime": 1796035579.8305354,
+    "seen": 1796035620.715096,
+    "ast_hash": "8ed11129ca0df93ab0129bcd1e368a6c",
     "semantic_hash": ""
   },
   "docs/dex-local-test.md": {
-    "mtime": 1796033001.0629508,
-    "seen": 1796033778.8697002,
-    "ast_hash": "73a536311e0777b80c0be552aced662a",
+    "mtime": 1796035579.7670932,
+    "seen": 1796035620.7150989,
+    "ast_hash": "c9cf019594f858350b5d2aa77e8e1ce4",
     "semantic_hash": ""
   }
 }

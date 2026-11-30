@@ -143,22 +143,46 @@ func (c *OIDCClient) VerifyCode(ctx context.Context, code, verifier, expectedNon
 		FamilyName: familyName, Groups: claims.Groups}, nil
 }
 
-// oidcProfileNames prefers the structured OIDC profile claims. Some issuers,
-// including Dex LDAP connectors, only provide the standard full name claim;
-// in that case use the final whitespace-delimited token as the surname.
+// oidcProfileNames prefers structured OIDC profile claims. If only one
+// structured field is present, it derives the other only when that field is a
+// matching prefix or suffix of the full name. With neither field, it falls
+// back to splitting the full name at the last whitespace boundary.
 func oidcProfileNames(givenName, familyName, fullName string) (string, string) {
 	givenName = strings.TrimSpace(givenName)
 	familyName = strings.TrimSpace(familyName)
 	parts := strings.Fields(fullName)
-	if givenName == "" && len(parts) > 0 {
-		if len(parts) == 1 {
-			givenName = parts[0]
-		} else {
-			givenName = strings.Join(parts[:len(parts)-1], " ")
-		}
+	if len(parts) == 0 || (givenName != "" && familyName != "") {
+		return givenName, familyName
 	}
-	if familyName == "" && len(parts) > 1 {
+
+	givenParts := strings.Fields(givenName)
+	familyParts := strings.Fields(familyName)
+	switch {
+	case len(givenParts) > 0 && len(familyParts) == 0:
+		if len(parts) > len(givenParts) && equalNameParts(parts[:len(givenParts)], givenParts) {
+			familyName = strings.Join(parts[len(givenParts):], " ")
+		}
+	case len(familyParts) > 0 && len(givenParts) == 0:
+		if len(parts) > len(familyParts) && equalNameParts(parts[len(parts)-len(familyParts):], familyParts) {
+			givenName = strings.Join(parts[:len(parts)-len(familyParts)], " ")
+		}
+	case len(parts) == 1:
+		givenName = parts[0]
+	default:
+		givenName = strings.Join(parts[:len(parts)-1], " ")
 		familyName = parts[len(parts)-1]
 	}
 	return givenName, familyName
+}
+
+func equalNameParts(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
 }

@@ -53,6 +53,13 @@ func (h *Handler) oidcLoginConfig(ctx context.Context, id string) (identity.OIDC
 	if !config.Enabled {
 		return nil, identityProviderConfig{}, fmt.Errorf("identity provider is disabled")
 	}
+	consoleURL, err := oidcPostLoginRedirectURL()
+	if err != nil {
+		return nil, identityProviderConfig{}, err
+	}
+	if consoleURL != "/" && !sameOIDCOrigin(consoleURL, config.RedirectURL) {
+		return nil, identityProviderConfig{}, fmt.Errorf("OIDC callback URL must use the same browser-facing origin as %s", oidcConsoleURLEnv)
+	}
 	httpClient, err := identity.NewHTTPClient(config.CACert, config.SkipTLSVerify)
 	if err != nil {
 		return nil, identityProviderConfig{}, err
@@ -103,7 +110,13 @@ func (h *Handler) startOIDCLogin(w http.ResponseWriter, r *http.Request, id stri
 	}
 	provider, config, err := h.oidcLoginConfig(r.Context(), id)
 	if err != nil {
-		log.FromContext(r.Context()).Info("OIDC login configuration unavailable", "provider", id, "cause", err.Error())
+		log.FromContext(r.Context()).Error(err, "OIDC login configuration unavailable", "provider", id)
+		http.Error(w, "Identity provider login unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !sameOIDCHost(r.Host, config.RedirectURL) {
+		err := fmt.Errorf("OIDC login request host must match the provider callback host")
+		log.FromContext(r.Context()).Error(err, "OIDC login host does not match callback host", "provider", id, "requestHost", r.Host)
 		http.Error(w, "Identity provider login unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -154,6 +167,13 @@ func sameOIDCOrigin(issuer, authorizationURL string) bool {
 		strings.EqualFold(authURL.Host, issuerURL.Host)
 }
 
+// sameOIDCHost ensures login initiation and the registered callback share the
+// browser-facing host, so the host-only state cookie reaches the callback.
+func sameOIDCHost(requestHost, callbackURL string) bool {
+	parsedCallback, err := url.Parse(callbackURL)
+	return err == nil && parsedCallback.Host != "" && strings.EqualFold(requestHost, parsedCallback.Host)
+}
+
 // CompleteKeycloakLogin verifies Keycloak's ID token and issues only an
 // operator browser session. No Keycloak token is sent to the console.
 func (h *Handler) CompleteKeycloakLogin(w http.ResponseWriter, r *http.Request) {
@@ -184,7 +204,7 @@ func (h *Handler) completeOIDCLogin(w http.ResponseWriter, r *http.Request, id s
 	}
 	provider, _, err := h.oidcLoginConfig(r.Context(), id)
 	if err != nil {
-		log.FromContext(r.Context()).Info("OIDC callback configuration unavailable", "provider", id, "cause", err.Error())
+		log.FromContext(r.Context()).Error(err, "OIDC callback configuration unavailable", "provider", id)
 		http.Error(w, "Identity provider login unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -224,7 +244,7 @@ func (h *Handler) completeOIDCLogin(w http.ResponseWriter, r *http.Request, id s
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: int((8 * time.Hour).Seconds())})
 	redirectURL, err := oidcPostLoginRedirectURL()
 	if err != nil {
-		log.FromContext(r.Context()).Info("Invalid OIDC post-login console URL; redirecting to operator root", "cause", err.Error())
+		log.FromContext(r.Context()).Error(err, "Invalid OIDC post-login console URL; redirecting to operator root")
 	}
 	http.Redirect(w, r, redirectURL, http.StatusFound)
 }
@@ -329,7 +349,7 @@ func (h *Handler) ensureExternalUser(ctx context.Context, key identity.ExternalI
 			return nil
 		})
 		if updateErr != nil {
-			log.FromContext(ctx).Info("Could not persist OIDC display name; continuing login", "provider", key.Provider, "userId", userID, "cause", updateErr.Error())
+			log.FromContext(ctx).Error(updateErr, "Could not persist OIDC display name; continuing login", "provider", key.Provider, "userId", userID)
 		}
 	}
 	return &user, nil
