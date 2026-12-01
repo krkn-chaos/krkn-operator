@@ -52,6 +52,29 @@ func setupFilesTestHandler() *Handler {
 	}
 }
 
+func TestDisabledKrknAIConfigUsageCheckDoesNotListRuns(t *testing.T) {
+	handler := setupFilesTestHandler()
+	cachedClient := &krknAIRunCacheAccessCountingClient{Client: handler.client}
+	handler.client = cachedClient
+	handler.krknAIRunReader = cachedClient
+	handler.krknAIEnabled = false
+	configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Name: "ai-config", Namespace: "default",
+		Labels: map[string]string{files.FilePurposeLabel: files.FilePurposeKrknAIConfig},
+	}}
+
+	inUse, err := handler.krknAIConfigInUse(context.Background(), configMap)
+	if err != nil {
+		t.Fatalf("config usage check failed: %v", err)
+	}
+	if inUse {
+		t.Fatal("disabled Krkn-AI config usage check should not report an active run")
+	}
+	if cachedClient.krknAIRunLists != 0 {
+		t.Fatalf("KrknAIRun lists = %d, want 0 while Krkn-AI is disabled", cachedClient.krknAIRunLists)
+	}
+}
+
 // addAdminContext adds admin claims to request context
 func addAdminContext(req *http.Request) *http.Request {
 	claims := &auth.Claims{

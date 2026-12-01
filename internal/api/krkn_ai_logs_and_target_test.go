@@ -74,6 +74,30 @@ func TestDeleteTargetByUUIDRejectsKrknAIReferences(t *testing.T) {
 	}
 }
 
+func TestDisabledKrknAITargetReferenceCheckDoesNotListResources(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := krknv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	baseClient := fakeclient.NewClientBuilder().WithScheme(scheme).Build()
+	cachedClient := &krknAIRunCacheAccessCountingClient{Client: baseClient}
+	handler := &Handler{client: cachedClient, krknAIRunReader: cachedClient, namespace: "default"}
+
+	referenced, err := handler.krknAITargetReferenced(context.Background(), "target")
+	if err != nil {
+		t.Fatalf("reference check failed: %v", err)
+	}
+	if referenced {
+		t.Fatal("disabled Krkn-AI reference check should not report references")
+	}
+	if cachedClient.listCalls != 0 {
+		t.Fatalf("resource lists = %d, want 0 while Krkn-AI is disabled", cachedClient.listCalls)
+	}
+}
+
 func TestKrknAIOrchestratorLogsWebSocketAuthorizationAndContainers(t *testing.T) {
 	const namespace = "default"
 	var mu sync.Mutex

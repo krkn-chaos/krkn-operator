@@ -536,6 +536,7 @@ func main() {
 		grpcServerAddr, jwtSecretManager, aiAPIConfig,
 	)
 	apiServer.SetIdentityAPIReader(mgr.GetAPIReader())
+	apiServer.SetKrknAIRunAPIReader(mgr.GetAPIReader())
 	setupLog.Info("gRPC server address", "address", grpcServerAddr)
 	if err := mgr.Add(apiServer); err != nil {
 		setupLog.Error(err, "unable to add REST API server to manager")

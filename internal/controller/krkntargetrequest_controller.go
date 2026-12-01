@@ -177,17 +177,17 @@ func (r *KrknTargetRequestReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, err
 	}
 
-	// The optional KrknAIRun CRD is not available to this deployment when
-	// Krkn-AI is disabled, so do not run cleanup that reads it.
-	if !r.DisableKrknAI {
-		if _, err := r.cleanupOldTargetRequests(ctx); err != nil {
-			logger.Error(err, "Failed to clean old completed KrknTargetRequest resources")
-		}
+	if _, err := r.cleanupOldTargetRequests(ctx); err != nil {
+		logger.Error(err, "Failed to clean old completed KrknTargetRequest resources")
 	}
 	return ctrl.Result{}, nil
 }
 
 func (r *KrknTargetRequestReconciler) cleanupOldTargetRequests(ctx context.Context) (int, error) {
+	if r.DisableKrknAI {
+		return 0, nil
+	}
+
 	var runs krknv1alpha1.KrknAIRunList
 	if err := r.List(ctx, &runs, client.InNamespace(r.OperatorNamespace)); err != nil {
 		return 0, fmt.Errorf("failed to list KrknAIRuns before target cleanup: %w", err)

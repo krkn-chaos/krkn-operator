@@ -1433,6 +1433,54 @@ func TestKrknAIDisabledRejectsCreateEndpoints(t *testing.T) {
 	}
 }
 
+type krknAIRunCacheAccessCountingClient struct {
+	client.Client
+	listCalls      int
+	krknAIRunLists int
+	krknAIRunGets  int
+}
+
+func (c *krknAIRunCacheAccessCountingClient) List(ctx context.Context, list client.ObjectList, options ...client.ListOption) error {
+	c.listCalls++
+	if _, ok := list.(*krknv1alpha1.KrknAIRunList); ok {
+		c.krknAIRunLists++
+	}
+	return c.Client.List(ctx, list, options...)
+}
+
+func (c *krknAIRunCacheAccessCountingClient) Get(ctx context.Context, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
+	if _, ok := object.(*krknv1alpha1.KrknAIRun); ok {
+		c.krknAIRunGets++
+	}
+	return c.Client.Get(ctx, key, object, options...)
+}
+
+func TestKrknAIDisabledRunListReturnsDisabledWithoutListingCRD(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := krknv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	baseClient := fake.NewClientBuilder().WithScheme(scheme).Build()
+	handler := NewTestHandler(baseClient, nil, "default", "")
+	t.Cleanup(handler.Shutdown)
+	cachedClient := &krknAIRunCacheAccessCountingClient{Client: handler.client}
+	handler.client = cachedClient
+	handler.krknAIRunReader = cachedClient
+	handler.krknAIEnabled = false
+
+	response := httptest.NewRecorder()
+	handler.KrknAIRouter(response, adminKrknAIRequest(http.MethodGet, KrknAIPath+"/runs", ""))
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("list status = %d, want %d: %s", response.Code, http.StatusServiceUnavailable, response.Body.String())
+	}
+	if cachedClient.krknAIRunLists != 0 {
+		t.Fatalf("KrknAIRun lists = %d, want 0 while Krkn-AI is disabled", cachedClient.krknAIRunLists)
+	}
+}
+
 func TestKrknAIDisabledRetainsExistingRunArtifacts(t *testing.T) {
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/runs/retained-uid/results" ||
@@ -1445,9 +1493,11 @@ func TestKrknAIDisabledRetainsExistingRunArtifacts(t *testing.T) {
 	}))
 	defer service.Close()
 	fixture := newKrknAITestHandler(t, service.URL)
-	handler := NewHandler(fixture.client, nil, fixture.namespace, "", nil, KrknAIServiceConfig{
+	cachedClient := &krknAIRunCacheAccessCountingClient{Client: fixture.client}
+	handler := NewHandler(cachedClient, nil, fixture.namespace, "", nil, KrknAIServiceConfig{
 		URL: service.URL, Token: "retained-token",
 	})
+	handler.krknAIRunReader = fixture.client
 	defer handler.Shutdown()
 	run := &krknv1alpha1.KrknAIRun{ObjectMeta: metav1.ObjectMeta{
 		Name: "retained-run", Namespace: handler.namespace, UID: "retained-uid",
@@ -1459,6 +1509,9 @@ func TestKrknAIDisabledRetainsExistingRunArtifacts(t *testing.T) {
 	handler.KrknAIRouter(read, adminKrknAIRequest(http.MethodGet, KrknAIPath+"/runs/retained-run/results", ""))
 	if read.Code != http.StatusOK || read.Body.String() != `{"files":[]}` {
 		t.Fatalf("disabled installation lost artifact access: %d %s", read.Code, read.Body.String())
+	}
+	if cachedClient.krknAIRunGets != 0 || cachedClient.krknAIRunLists != 0 {
+		t.Fatalf("disabled artifact read used cached KrknAIRun access: gets=%d lists=%d", cachedClient.krknAIRunGets, cachedClient.krknAIRunLists)
 	}
 	create := httptest.NewRecorder()
 	handler.KrknAIRouter(create, adminKrknAIRequest(http.MethodPost, KrknAIPath+"/runs", `{}`))

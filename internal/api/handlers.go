@@ -319,6 +319,7 @@ func (e *scenarioCatalogError) Unwrap() error {
 // Handler contains the dependencies for API handlers
 type Handler struct {
 	client                     client.Client
+	krknAIRunReader            client.Reader
 	identityReader             client.Reader
 	providerStore              *identityProviderStore
 	identityProviderMutationMu sync.Mutex
@@ -371,6 +372,7 @@ func NewHandler(k8sClient client.Client, clientset kubernetes.Interface, namespa
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	return &Handler{
 		client:                       k8sClient,
+		krknAIRunReader:              k8sClient,
 		identityReader:               k8sClient,
 		providerStore:                newIdentityProviderStore(k8sClient, namespace),
 		clientset:                    clientset,

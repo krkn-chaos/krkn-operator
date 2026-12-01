@@ -917,11 +917,16 @@ func krknAIRunCancellationRequested(run *krknv1alpha1.KrknAIRun) bool {
 }
 
 func (h *Handler) authorizeKrknAIRun(w http.ResponseWriter, r *http.Request, name string, action groupauth.Action) (*krknv1alpha1.KrknAIRun, bool) {
-	if h.writeKrknAIDisabled(w) {
+	if !h.krknAIEnabled && action != groupauth.ActionView {
+		h.writeKrknAIDisabled(w)
 		return nil, false
 	}
 	var run krknv1alpha1.KrknAIRun
-	if err := h.client.Get(r.Context(), client.ObjectKey{Name: name, Namespace: h.namespace}, &run); err != nil {
+	reader := h.krknAIRunReader
+	if reader == nil {
+		reader = h.client
+	}
+	if err := reader.Get(r.Context(), client.ObjectKey{Name: name, Namespace: h.namespace}, &run); err != nil {
 		writeJSONError(w, http.StatusNotFound, ErrorResponse{Error: "not_found", Message: "run not found"})
 		return nil, false
 	}

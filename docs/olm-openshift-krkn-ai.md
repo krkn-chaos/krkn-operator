@@ -211,12 +211,12 @@ Its status endpoint reports configured enablement, not service/storage readiness
 
 ## Disable, upgrade, and remove
 
-- **Disable:** set `KRKNAI_ENABLED=false` in the Subscription. Krkn-AI API
-  operations and run reconciliation stop, and the operator does not read
-  `KrknAIRun` resources. Let active runs finish before disabling; existing run
-  resources and artifacts remain stored but are not managed or accessible through
-  the Krkn-AI API until the feature is enabled again. The AI service, token, and
-  PVC remain installed.
+- **Disable:** set `KRKNAI_ENABLED=false` in the Subscription. Run creation,
+  listing, mutation, and reconciliation stop, and the operator does not list or
+  read `KrknAIRun` resources through its cache. Let active runs finish before
+  disabling; existing runs are not managed until the feature is enabled again.
+  Individual run details and artifacts remain accessible where RBAC allows
+  direct reads. The AI service, token, and PVC remain installed.
 - **Upgrade:** build a newer bundle and run
   `operator-sdk run bundle-upgrade "$NEW_BUNDLE_IMAGE" --namespace "$NS" --timeout 10m`.
   Verify existing results and storage remain accessible. The singleton RWO service
