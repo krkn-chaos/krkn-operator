@@ -412,10 +412,11 @@ func main() {
 	}
 
 	if err = (&controller.KrknScenarioRunReconciler{
-		Client:    mgr.GetClient(),
-		Scheme:    mgr.GetScheme(),
-		Clientset: clientset,
-		Namespace: krknNamespace,
+		Client:        mgr.GetClient(),
+		Scheme:        mgr.GetScheme(),
+		Clientset:     clientset,
+		Namespace:     krknNamespace,
+		DisableKrknAI: !enableKrknAI,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "KrknScenarioRun")
 		os.Exit(1)
@@ -442,6 +443,7 @@ func main() {
 		Scheme:            mgr.GetScheme(),
 		OperatorName:      "krkn-operator",
 		OperatorNamespace: krknNamespace,
+		DisableKrknAI:     !enableKrknAI,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "KrknTargetRequest")
 		os.Exit(1)
@@ -456,7 +458,7 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "KrknOperatorTargetProviderConfig")
 		os.Exit(1)
 	}
-	if enableKrknAI || olmManagedAI {
+	if enableKrknAI {
 		runPodConfig, err := controller.KrknAIRunPodConfigFromEnv(os.Getenv)
 		if err != nil {
 			setupLog.Error(err, "invalid Krkn-AI run configuration")

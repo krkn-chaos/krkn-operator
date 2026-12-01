@@ -881,6 +881,10 @@ func (h *Handler) DeleteTargetByUUID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) krknAITargetReferenced(ctx context.Context, requestID string) (bool, error) {
+	if !h.krknAIEnabled {
+		return false, nil
+	}
+
 	var configMaps corev1.ConfigMapList
 	if err := h.client.List(ctx, &configMaps, client.InNamespace(h.namespace)); err != nil {
 		return false, err

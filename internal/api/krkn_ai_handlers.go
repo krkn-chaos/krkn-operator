@@ -806,6 +806,9 @@ func (h *Handler) fileIsAccessible(ctx context.Context, configMap *corev1.Config
 // @Security BearerAuth
 // @Router /krkn-ai/runs [get]
 func (h *Handler) listKrknAIRuns(w http.ResponseWriter, r *http.Request) {
+	if h.writeKrknAIDisabled(w) {
+		return
+	}
 	var runs krknv1alpha1.KrknAIRunList
 	if err := h.client.List(r.Context(), &runs, client.InNamespace(h.namespace)); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "failed to list runs"})
@@ -914,6 +917,9 @@ func krknAIRunCancellationRequested(run *krknv1alpha1.KrknAIRun) bool {
 }
 
 func (h *Handler) authorizeKrknAIRun(w http.ResponseWriter, r *http.Request, name string, action groupauth.Action) (*krknv1alpha1.KrknAIRun, bool) {
+	if h.writeKrknAIDisabled(w) {
+		return nil, false
+	}
 	var run krknv1alpha1.KrknAIRun
 	if err := h.client.Get(r.Context(), client.ObjectKey{Name: name, Namespace: h.namespace}, &run); err != nil {
 		writeJSONError(w, http.StatusNotFound, ErrorResponse{Error: "not_found", Message: "run not found"})

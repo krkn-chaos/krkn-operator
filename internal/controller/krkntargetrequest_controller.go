@@ -46,6 +46,7 @@ type KrknTargetRequestReconciler struct {
 	Scheme            *runtime.Scheme
 	OperatorName      string
 	OperatorNamespace string
+	DisableKrknAI     bool
 }
 
 // +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krkntargetrequests,verbs=get;list;watch;update;patch;delete
@@ -176,9 +177,12 @@ func (r *KrknTargetRequestReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, err
 	}
 
-	// Clean up old completed requests unless an active KrknAIRun still needs their kubeconfig.
-	if _, err := r.cleanupOldTargetRequests(ctx); err != nil {
-		logger.Error(err, "Failed to clean old completed KrknTargetRequest resources")
+	// The optional KrknAIRun CRD is not available to this deployment when
+	// Krkn-AI is disabled, so do not run cleanup that reads it.
+	if !r.DisableKrknAI {
+		if _, err := r.cleanupOldTargetRequests(ctx); err != nil {
+			logger.Error(err, "Failed to clean old completed KrknTargetRequest resources")
+		}
 	}
 	return ctrl.Result{}, nil
 }

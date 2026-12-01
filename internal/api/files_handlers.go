@@ -819,6 +819,9 @@ func (h *Handler) loadFileConfigMapByID(ctx context.Context, fileID string) (*co
 
 // krknAIConfigInUse reports whether a Krkn-AI configuration has a nonterminal run.
 func (h *Handler) krknAIConfigInUse(ctx context.Context, configMap *corev1.ConfigMap) (bool, error) {
+	if !h.krknAIEnabled {
+		return false, nil
+	}
 	if files.ExtractFilePurposeFromLabels(configMap.Labels) != files.FilePurposeKrknAIConfig {
 		return false, nil
 	}
