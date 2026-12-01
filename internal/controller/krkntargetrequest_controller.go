@@ -43,10 +43,11 @@ import (
 // KrknTargetRequestReconciler reconciles a KrknTargetRequest object
 type KrknTargetRequestReconciler struct {
 	client.Client
-	Scheme            *runtime.Scheme
-	OperatorName      string
-	OperatorNamespace string
-	DisableKrknAI     bool
+	Scheme                                     *runtime.Scheme
+	OperatorName                               string
+	OperatorNamespace                          string
+	DisableKrknAI                              bool
+	CleanupOldTargetRequestsWhenKrknAIDisabled bool
 }
 
 // +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krkntargetrequests,verbs=get;list;watch;update;patch;delete
@@ -184,23 +185,25 @@ func (r *KrknTargetRequestReconciler) Reconcile(ctx context.Context, req ctrl.Re
 }
 
 func (r *KrknTargetRequestReconciler) cleanupOldTargetRequests(ctx context.Context) (int, error) {
-	if r.DisableKrknAI {
+	if r.DisableKrknAI && !r.CleanupOldTargetRequestsWhenKrknAIDisabled {
 		return 0, nil
 	}
 
-	var runs krknv1alpha1.KrknAIRunList
-	if err := r.List(ctx, &runs, client.InNamespace(r.OperatorNamespace)); err != nil {
-		return 0, fmt.Errorf("failed to list KrknAIRuns before target cleanup: %w", err)
-	}
 	activeTargetRequests := make(map[string]struct{})
-	for i := range runs.Items {
-		run := &runs.Items[i]
-		switch run.Status.Phase {
-		case aiRunPhaseSucceeded, aiRunPhaseFailed, aiRunPhaseCancelled:
-			continue
+	if !r.DisableKrknAI {
+		var runs krknv1alpha1.KrknAIRunList
+		if err := r.List(ctx, &runs, client.InNamespace(r.OperatorNamespace)); err != nil {
+			return 0, fmt.Errorf("failed to list KrknAIRuns before target cleanup: %w", err)
 		}
-		if run.Spec.TargetRequestID != "" {
-			activeTargetRequests[run.Spec.TargetRequestID] = struct{}{}
+		for i := range runs.Items {
+			run := &runs.Items[i]
+			switch run.Status.Phase {
+			case aiRunPhaseSucceeded, aiRunPhaseFailed, aiRunPhaseCancelled:
+				continue
+			}
+			if run.Spec.TargetRequestID != "" {
+				activeTargetRequests[run.Spec.TargetRequestID] = struct{}{}
+			}
 		}
 	}
 	return provider.CleanupOldResources(

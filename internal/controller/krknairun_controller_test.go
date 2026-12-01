@@ -133,41 +133,8 @@ func TestReconcileProvisionsPublicRunLifecycle(t *testing.T) {
 	}
 }
 
-func TestReconcileDisabledRejectsUnstartedRuns(t *testing.T) {
-	for _, phase := range []string{"", aiRunPhasePending} {
-		t.Run("phase="+phase, func(t *testing.T) {
-			reconciler, fakeClient, aiRun := newAIRunFixture(t)
-			reconciler.RejectNewRuns = true
-			aiRun.Status.Phase = phase
-			if err := fakeClient.Status().Update(context.Background(), aiRun); err != nil {
-				t.Fatal(err)
-			}
-			key := client.ObjectKeyFromObject(aiRun)
-			if _, err := reconciler.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
-				t.Fatal(err)
-			}
-			var persisted krknv1alpha1.KrknAIRun
-			if err := fakeClient.Get(context.Background(), key, &persisted); err != nil {
-				t.Fatal(err)
-			}
-			if persisted.Status.Phase != aiRunPhaseFailed || !strings.Contains(persisted.Status.FailureReason, "disabled") {
-				t.Fatalf("unstarted run was not rejected: %+v", persisted.Status)
-			}
-			assertAIRunTargetIdentity(t, &persisted, "https://api.self.example:6443")
-			var pods corev1.PodList
-			if err := fakeClient.List(context.Background(), &pods); err != nil {
-				t.Fatal(err)
-			}
-			if len(pods.Items) != 0 || persisted.Status.OrchestratorPodName != "" {
-				t.Fatal("disabled installation provisioned an orchestrator")
-			}
-		})
-	}
-}
-
-func TestReconcileDisabledCompletesExistingRun(t *testing.T) {
+func TestReconcileCompletesExistingRun(t *testing.T) {
 	reconciler, fakeClient, aiRun := newAIRunFixture(t)
-	reconciler.RejectNewRuns = true
 	controllerutil.AddFinalizer(aiRun, krknAIRunFinalizer)
 	if err := fakeClient.Update(context.Background(), aiRun); err != nil {
 		t.Fatal(err)

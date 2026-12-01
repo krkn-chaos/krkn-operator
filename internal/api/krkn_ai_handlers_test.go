@@ -1433,6 +1433,23 @@ func TestKrknAIDisabledRejectsCreateEndpoints(t *testing.T) {
 	}
 }
 
+func TestKrknAIDisabledRejectsRunDeletionWithoutLookup(t *testing.T) {
+	handler := newKrknAITestHandler(t, "http://unused")
+	handler.krknAIEnabled = false
+	trackingClient := &krknAIRunCacheAccessCountingClient{Client: handler.client}
+	handler.client = trackingClient
+	handler.krknAIRunReader = trackingClient
+
+	response := httptest.NewRecorder()
+	handler.KrknAIRouter(response, adminKrknAIRequest(http.MethodDelete, KrknAIPath+"/runs/old-run", ""))
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("delete status = %d, want %d: %s", response.Code, http.StatusServiceUnavailable, response.Body.String())
+	}
+	if trackingClient.krknAIRunLists != 0 || trackingClient.krknAIRunGets != 0 {
+		t.Fatalf("KrknAIRun cache accesses = gets:%d lists:%d, want none while disabled", trackingClient.krknAIRunGets, trackingClient.krknAIRunLists)
+	}
+}
+
 type krknAIRunCacheAccessCountingClient struct {
 	client.Client
 	listCalls      int

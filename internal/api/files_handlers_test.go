@@ -67,8 +67,8 @@ func TestDisabledKrknAIConfigUsageCheckDoesNotListRuns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config usage check failed: %v", err)
 	}
-	if inUse {
-		t.Fatal("disabled Krkn-AI config usage check should not report an active run")
+	if !inUse {
+		t.Fatal("disabled Krkn-AI config should be conservatively treated as in use")
 	}
 	if cachedClient.krknAIRunLists != 0 {
 		t.Fatalf("KrknAIRun lists = %d, want 0 while Krkn-AI is disabled", cachedClient.krknAIRunLists)

@@ -74,7 +74,36 @@ func TestDeleteTargetByUUIDRejectsKrknAIReferences(t *testing.T) {
 	}
 }
 
-func TestDisabledKrknAITargetReferenceCheckDoesNotListResources(t *testing.T) {
+func TestDisabledKrknAITargetReferenceCheckDoesNotListRuns(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := krknv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Name: "ai-config", Namespace: "default",
+		Labels:      map[string]string{files.FilePurposeLabel: files.FilePurposeKrknAIConfig},
+		Annotations: map[string]string{files.KrknAIConfigTargetRequestAnnotation: "target"},
+	}}
+	baseClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(configMap).Build()
+	cachedClient := &krknAIRunCacheAccessCountingClient{Client: baseClient}
+	handler := &Handler{client: cachedClient, krknAIRunReader: cachedClient, namespace: "default"}
+
+	referenced, err := handler.krknAITargetReferenced(context.Background(), "target")
+	if err != nil {
+		t.Fatalf("reference check failed: %v", err)
+	}
+	if !referenced {
+		t.Fatal("saved Krkn-AI config reference should prevent target deletion while disabled")
+	}
+	if cachedClient.krknAIRunLists != 0 {
+		t.Fatalf("KrknAIRun lists = %d, want 0 while Krkn-AI is disabled", cachedClient.krknAIRunLists)
+	}
+}
+
+func TestDisabledKrknAITargetReferenceCheckFailsClosedWithoutSavedConfig(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := krknv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -90,11 +119,11 @@ func TestDisabledKrknAITargetReferenceCheckDoesNotListResources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reference check failed: %v", err)
 	}
-	if referenced {
-		t.Fatal("disabled Krkn-AI reference check should not report references")
+	if !referenced {
+		t.Fatal("target deletion must be blocked when run references cannot be checked")
 	}
-	if cachedClient.listCalls != 0 {
-		t.Fatalf("resource lists = %d, want 0 while Krkn-AI is disabled", cachedClient.listCalls)
+	if cachedClient.krknAIRunLists != 0 {
+		t.Fatalf("KrknAIRun lists = %d, want 0 while Krkn-AI is disabled", cachedClient.krknAIRunLists)
 	}
 }
 

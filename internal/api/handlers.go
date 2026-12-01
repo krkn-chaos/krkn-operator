@@ -865,7 +865,7 @@ func (h *Handler) DeleteTargetByUUID(w http.ResponseWriter, r *http.Request) {
 	if referenced {
 		writeJSONError(w, http.StatusConflict, ErrorResponse{
 			Error:   "conflict",
-			Message: "Target request is referenced by a Krkn-AI config or run",
+			Message: "Target request is referenced by a Krkn-AI config or run, or its use cannot be verified while Krkn-AI is disabled",
 		})
 		return
 	}
@@ -883,10 +883,6 @@ func (h *Handler) DeleteTargetByUUID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) krknAITargetReferenced(ctx context.Context, requestID string) (bool, error) {
-	if !h.krknAIEnabled {
-		return false, nil
-	}
-
 	var configMaps corev1.ConfigMapList
 	if err := h.client.List(ctx, &configMaps, client.InNamespace(h.namespace)); err != nil {
 		return false, err
@@ -897,6 +893,12 @@ func (h *Handler) krknAITargetReferenced(ctx context.Context, requestID string) 
 			configMap.Annotations[files.KrknAIConfigTargetRequestAnnotation] == requestID {
 			return true, nil
 		}
+	}
+
+	if !h.krknAIEnabled {
+		// Without permission to list KrknAIRuns, usage cannot be proven absent.
+		// Conservatively prevent target deletion while Krkn-AI is disabled.
+		return true, nil
 	}
 
 	var runs krknv1alpha1.KrknAIRunList

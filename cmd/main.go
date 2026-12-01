@@ -151,6 +151,14 @@ func main() {
 		setupLog.Error(err, "invalid Krkn-AI enablement configuration")
 		os.Exit(1)
 	}
+	cleanupOldTargetRequestsWhenKrknAIDisabled := false
+	if raw := os.Getenv("KRKNAI_CLEANUP_OLD_TARGET_REQUESTS_WHEN_DISABLED"); raw != "" {
+		cleanupOldTargetRequestsWhenKrknAIDisabled, err = strconv.ParseBool(raw)
+		if err != nil {
+			setupLog.Error(err, "invalid KRKNAI_CLEANUP_OLD_TARGET_REQUESTS_WHEN_DISABLED")
+			os.Exit(1)
+		}
+	}
 	componentManifest, err := componentversion.Load(componentManifestJSON)
 	if err != nil {
 		setupLog.Error(err, "invalid embedded component manifest")
@@ -444,6 +452,7 @@ func main() {
 		OperatorName:      "krkn-operator",
 		OperatorNamespace: krknNamespace,
 		DisableKrknAI:     !enableKrknAI,
+		CleanupOldTargetRequestsWhenKrknAIDisabled: cleanupOldTargetRequestsWhenKrknAIDisabled,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "KrknTargetRequest")
 		os.Exit(1)
@@ -486,7 +495,6 @@ func main() {
 			OrchestratorServiceAccountName: os.Getenv("KRKNAI_ORCHESTRATOR_SERVICE_ACCOUNT_NAME"),
 			ImagePullSecrets:               imagePullSecrets,
 			RunPodConfig:                   runPodConfig,
-			RejectNewRuns:                  olmManagedAI && !enableKrknAI,
 		}
 		if olmManagedAI {
 			aiRunReconciler.OrchestratorImage = olmAIConfig.OrchestratorImage

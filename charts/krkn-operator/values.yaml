@@ -41,6 +41,9 @@ images:
 krknAI:
   # Enables KrknAIRun reconciliation and its artifact service.
   enabled: false
+  # Explicitly allow age-based cleanup of old completed target requests while
+  # AI is disabled. This cannot check whether retained runs still reference them.
+  cleanupOldTargetRequestsWhenDisabled: false
   orchestrator:
     resources:
       requests:

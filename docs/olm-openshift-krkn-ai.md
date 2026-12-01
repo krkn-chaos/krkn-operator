@@ -215,8 +215,16 @@ Its status endpoint reports configured enablement, not service/storage readiness
   listing, mutation, and reconciliation stop, and the operator does not list or
   read `KrknAIRun` resources through its cache. Let active runs finish before
   disabling; existing runs are not managed until the feature is enabled again.
+  Delete runs while AI is enabled so their finalizers can clean up workloads and
+  artifacts. If a run is deleted directly while disabled, it can remain
+  `Terminating` until AI is re-enabled; do not force-remove its finalizer.
   Individual run details and artifacts remain accessible where RBAC allows
   direct reads. The AI service, token, and PVC remain installed.
+  Old completed target requests and their kubeconfig Secrets are retained while
+  AI is disabled because the operator cannot check run references. To opt into
+  age-based cleanup without that reference check, set
+  `KRKNAI_CLEANUP_OLD_TARGET_REQUESTS_WHEN_DISABLED=true` in the Subscription
+  only after confirming no retained run depends on those resources.
 - **Upgrade:** build a newer bundle and run
   `operator-sdk run bundle-upgrade "$NEW_BUNDLE_IMAGE" --namespace "$NS" --timeout 10m`.
   Verify existing results and storage remain accessible. The singleton RWO service
