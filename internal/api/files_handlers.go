@@ -455,23 +455,24 @@ func (h *Handler) UpdateFile(w http.ResponseWriter, r *http.Request) {
 	// Validate requested categories before mutating the ConfigMap. Nil means the
 	// caller did not send the field, so existing associations are preserved; an
 	// empty list clears them.
-	//
-	// Only newly added categories are validated: an association the caller cannot
-	// see (assigned by an admin) must survive an unrelated edit instead of
-	// rejecting the whole update, and preserving it grants no new access.
-	visibleCategories, err := h.VisibleCategoryNames(ctx)
-	if err != nil {
-		logger.Error(err, "Failed to determine visible file categories", "fileID", fileID)
-		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{
-			Error:   "internal_error",
-			Message: "Failed to update file",
-		})
-		return
-	}
-
 	existingCategories := files.ExtractCategoriesFromLabels(configMap.Labels)
 	nextCategories := existingCategories
 	if req.Categories != nil {
+		// Only newly added categories are validated: an association the caller
+		// cannot see (assigned by an admin) must survive the replacement
+		// instead of rejecting the whole update, and preserving it grants no
+		// new access. The visibility map is loaded only when categories are
+		// actually being replaced — the omitted-field path above never uses
+		// it, so a category-listing failure cannot reject an unrelated edit.
+		visibleCategories, err := h.VisibleCategoryNames(ctx)
+		if err != nil {
+			logger.Error(err, "Failed to determine visible file categories", "fileID", fileID)
+			writeJSONError(w, http.StatusInternalServerError, ErrorResponse{
+				Error:   "internal_error",
+				Message: "Failed to update file",
+			})
+			return
+		}
 		addedCategories := categoriesNotIn(*req.Categories, existingCategories)
 		categoryLabels := make(map[string]string, len(addedCategories))
 		if !h.addRequestedCategoryLabels(w, r, addedCategories, categoryLabels) {

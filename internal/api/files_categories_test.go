@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
@@ -255,6 +257,74 @@ func TestUpdateFile_PreservesCategoriesWhenOmitted(t *testing.T) {
 	got := fileCategoryLabels(t, loadFileConfigMap(t, handler, fileID))
 	if len(got) != 1 || got[0] != "network-chaos" {
 		t.Fatalf("expected categories to be preserved, got %v", got)
+	}
+}
+
+// failCategoryLists makes every KrknCategory list fail while leaving other
+// object types working, simulating a category-listing outage.
+func failCategoryLists() interceptor.Funcs {
+	return interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, obj client.ObjectList, opts ...client.ListOption) error {
+			if _, ok := obj.(*krknv1alpha1.KrknCategoryList); ok {
+				return fmt.Errorf("category listing unavailable")
+			}
+			return c.List(ctx, obj, opts...)
+		},
+	}
+}
+
+func TestUpdateFile_SucceedsWhenCategoryListingFailsAndCategoriesOmitted(t *testing.T) {
+	handler := setupFilesTestHandler(failCategoryLists())
+	createTestAdminUser(t, handler)
+	createTestFileCategory(t, handler, "network-chaos", true)
+
+	fileID := decodeCreatedFileID(t, createFileThroughAPI(t, handler, files.CreateFileRequest{
+		FileName:       "rules.yaml",
+		Content:        "key: old",
+		AvailableToAll: true,
+		Categories:     []string{"network-chaos"},
+	}, true))
+
+	// The update omits Categories, so it never needs the visibility map and
+	// must not be rejected by an unrelated category-listing outage.
+	w := updateFileThroughAPI(t, handler, fileID, files.UpdateFileRequest{
+		FileName:       "rules.yaml",
+		Content:        "key: new",
+		AvailableToAll: true,
+	}, true)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	got := fileCategoryLabels(t, loadFileConfigMap(t, handler, fileID))
+	if len(got) != 1 || got[0] != "network-chaos" {
+		t.Fatalf("expected categories to be preserved, got %v", got)
+	}
+}
+
+func TestUpdateFile_RejectsCategoryReplacementWhenCategoryListingFails(t *testing.T) {
+	handler := setupFilesTestHandler(failCategoryLists())
+	createTestAdminUser(t, handler)
+	createTestFileCategory(t, handler, "network-chaos", true)
+
+	fileID := decodeCreatedFileID(t, createFileThroughAPI(t, handler, files.CreateFileRequest{
+		FileName:       "rules.yaml",
+		Content:        "key: old",
+		AvailableToAll: true,
+		Categories:     []string{"network-chaos"},
+	}, true))
+
+	// Replacing categories still requires the visibility map, so the outage
+	// must reject the replacement instead of silently dropping associations.
+	replacement := []string{"network-chaos"}
+	w := updateFileThroughAPI(t, handler, fileID, files.UpdateFileRequest{
+		FileName:       "rules.yaml",
+		Content:        "key: new",
+		AvailableToAll: true,
+		Categories:     &replacement,
+	}, true)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
