@@ -1,6 +1,7 @@
 package files
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -136,9 +137,9 @@ func TestExtractFileTypeFromLabels_DeterministicAcrossMapOrder(t *testing.T) {
 	}
 }
 
-func TestBuildFileLabels_StoresFileTypeThroughApplyFileType(t *testing.T) {
+func TestBuildFileLabelsWithType_StoresFileTypeThroughApplyFileType(t *testing.T) {
 	t.Run("typed file carries exactly the ApplyFileType label", func(t *testing.T) {
-		built := BuildFileLabels("file-1", "alerts", nil, false, FilePurposeFile, "alerts.yaml")
+		built := BuildFileLabelsWithType("file-1", "alerts", nil, false, FilePurposeFile, "alerts.yaml")
 
 		// The label ApplyFileType writes must be present, with no extras, so
 		// the format cannot drift between the two code paths.
@@ -160,7 +161,7 @@ func TestBuildFileLabels_StoresFileTypeThroughApplyFileType(t *testing.T) {
 	})
 
 	t.Run("untyped file carries no file-type label", func(t *testing.T) {
-		built := BuildFileLabels("file-1", "", nil, false, FilePurposeFile, "alerts.yaml")
+		built := BuildFileLabelsWithType("file-1", "", nil, false, FilePurposeFile, "alerts.yaml")
 		if got := ExtractFileTypeFromLabels(built); got != "" {
 			t.Fatalf("expected no file type, got %q", got)
 		}
@@ -170,4 +171,20 @@ func TestBuildFileLabels_StoresFileTypeThroughApplyFileType(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestBuildFileLabels_DeprecatedWrapperKeepsHistoricalSignature(t *testing.T) {
+	// pkg/files is a public API path shared across the ecosystem, so the
+	// pre-file-type signature must keep compiling for external callers. The
+	// wrapper must behave exactly like BuildFileLabelsWithType with an empty
+	// type: an untyped file, never a silently rewritten one.
+	legacy := BuildFileLabels("file-1", nil, false, FilePurposeFile, "alerts.yaml")
+	untyped := BuildFileLabelsWithType("file-1", "", nil, false, FilePurposeFile, "alerts.yaml")
+
+	if !reflect.DeepEqual(legacy, untyped) {
+		t.Fatalf("expected the deprecated wrapper to match an untyped build,\nlegacy:  %v\nuntyped: %v", legacy, untyped)
+	}
+	if got := ExtractFileTypeFromLabels(legacy); got != "" {
+		t.Fatalf("expected no file type from the deprecated wrapper, got %q", got)
+	}
 }

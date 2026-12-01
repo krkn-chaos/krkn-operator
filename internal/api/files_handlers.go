@@ -133,7 +133,7 @@ func (h *Handler) CreateFile(w http.ResponseWriter, r *http.Request) {
 	// Build labels up front so category visibility is validated before the
 	// logical name is reserved; a rejected category must not leave a dangling
 	// reservation behind.
-	labels := files.BuildFileLabels(fileID, req.FileType, req.Groups, req.AvailableToAll, req.FilePurpose, logicalName)
+	labels := files.BuildFileLabelsWithType(fileID, req.FileType, req.Groups, req.AvailableToAll, req.FilePurpose, logicalName)
 	if !h.addRequestedCategoryLabels(w, r, req.Categories, labels) {
 		return
 	}
@@ -547,7 +547,7 @@ func (h *Handler) UpdateFile(w http.ResponseWriter, r *http.Request) {
 	updatedBy := claims.UserID
 
 	// Update labels and annotations (preserve existing file ID)
-	configMap.Labels = files.BuildFileLabels(fileID, nextFileType, req.Groups, req.AvailableToAll, req.FilePurpose, newLogicalName)
+	configMap.Labels = files.BuildFileLabelsWithType(fileID, nextFileType, req.Groups, req.AvailableToAll, req.FilePurpose, newLogicalName)
 	files.ApplyCategories(configMap.Labels, nextCategories)
 	configMap.Annotations = files.UpdateFileAnnotations(
 		configMap.Annotations,

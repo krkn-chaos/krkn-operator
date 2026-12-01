@@ -112,10 +112,10 @@ func ReservationName(logicalName string) string {
 	return "file-reservation-" + HashLogicalName(logicalName)
 }
 
-// BuildFileLabels creates the labels map for a file ConfigMap. fileType is the
-// user-defined type, stored through ApplyFileType; pass an empty string for an
-// untyped file.
-func BuildFileLabels(fileID, fileType string, groups []string, availableToAll bool, filePurpose, logicalName string) map[string]string {
+// BuildFileLabelsWithType creates the labels map for a file ConfigMap.
+// fileType is the user-defined type, stored through ApplyFileType; pass an
+// empty string for an untyped file.
+func BuildFileLabelsWithType(fileID, fileType string, groups []string, availableToAll bool, filePurpose, logicalName string) map[string]string {
 	labels := map[string]string{
 		AppNameLabel:      AppName,
 		AppComponentLabel: ComponentFile,
@@ -146,6 +146,16 @@ func BuildFileLabels(fileID, fileType string, groups []string, availableToAll bo
 	}
 
 	return labels
+}
+
+// BuildFileLabels creates the labels map for an untyped file ConfigMap.
+//
+// Deprecated: use BuildFileLabelsWithType, which carries the file's
+// user-defined type through to the ConfigMap labels. BuildFileLabels keeps
+// the historical (pre-file-type) signature so existing pkg/files callers
+// compile unchanged; it always builds an untyped file.
+func BuildFileLabels(fileID string, groups []string, availableToAll bool, filePurpose, logicalName string) map[string]string {
+	return BuildFileLabelsWithType(fileID, "", groups, availableToAll, filePurpose, logicalName)
 }
 
 // ExtractFileIDFromLabels extracts the file ID from file ConfigMap labels

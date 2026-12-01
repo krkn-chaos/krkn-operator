@@ -1350,7 +1350,7 @@ func TestKrknAIConfigOwnerCanListAndReadSavedConfig(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "ai-robot-shop-example-c241ebb4",
 			Namespace: "default",
-			Labels: files.BuildFileLabels(
+			Labels: files.BuildFileLabelsWithType(
 				"config-file-id", "", nil, false, files.FilePurposeKrknAIConfig, "ai-robot-shop-example-c241ebb4",
 			),
 			Annotations: files.BuildFileAnnotations("", "owner@example.com", "ai-robot-shop-example-c241ebb4"),
@@ -1361,7 +1361,7 @@ func TestKrknAIConfigOwnerCanListAndReadSavedConfig(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "another-private-config",
 			Namespace: "default",
-			Labels: files.BuildFileLabels(
+			Labels: files.BuildFileLabelsWithType(
 				"other-config-file-id", "", nil, false, files.FilePurposeKrknAIConfig, "another-private-config",
 			),
 			Annotations: files.BuildFileAnnotations("", "other@example.com", "another-private-config"),
