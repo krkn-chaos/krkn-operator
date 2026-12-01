@@ -127,6 +127,46 @@ func TestDisabledKrknAITargetReferenceCheckFailsClosedWithoutSavedConfig(t *test
 	}
 }
 
+func TestDeleteTargetWhileKrknAIDisabledProtectsSavedConfigReference(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := krknv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	target := &krknv1alpha1.KrknTargetRequest{
+		ObjectMeta: metav1.ObjectMeta{Name: "target", Namespace: "default"},
+	}
+	configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Name: "ai-config", Namespace: "default",
+		Labels:      map[string]string{files.FilePurposeLabel: files.FilePurposeKrknAIConfig},
+		Annotations: map[string]string{files.KrknAIConfigTargetRequestAnnotation: "target"},
+	}}
+	baseClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(target, configMap).Build()
+	handler := NewTestHandler(baseClient, nil, "default", "")
+	t.Cleanup(handler.Shutdown)
+	handler.krknAIEnabled = false
+	trackingClient := &krknAIRunCacheAccessCountingClient{Client: handler.client}
+	handler.client = trackingClient
+	handler.krknAIRunReader = trackingClient
+
+	request := httptest.NewRequest(http.MethodDelete, TargetsPath+"/target", nil)
+	request = request.WithContext(createAdminContext())
+	response := httptest.NewRecorder()
+	handler.DeleteTargetByUUID(response, request)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("delete status = %d, want %d: %s", response.Code, http.StatusConflict, response.Body.String())
+	}
+	if trackingClient.krknAIRunLists != 0 {
+		t.Fatalf("KrknAIRun lists = %d, want 0 while Krkn-AI is disabled", trackingClient.krknAIRunLists)
+	}
+	var persisted krknv1alpha1.KrknTargetRequest
+	if err := trackingClient.Get(context.Background(), types.NamespacedName{Name: "target", Namespace: "default"}, &persisted); err != nil {
+		t.Fatalf("saved-config target was deleted: %v", err)
+	}
+}
+
 func TestKrknAIOrchestratorLogsWebSocketAuthorizationAndContainers(t *testing.T) {
 	const namespace = "default"
 	var mu sync.Mutex

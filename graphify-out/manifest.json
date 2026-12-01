@@ -2532,9 +2532,9 @@
     "semantic_hash": ""
   },
   "internal/api/krkn_ai_handlers.go": {
-    "mtime": 1796129125.0796847,
-    "seen": 1796129135.453042,
-    "ast_hash": "335bbf60afa6cc2ee7679c960337fec6",
+    "mtime": 1796129160.8701797,
+    "seen": 1796129235.767524,
+    "ast_hash": "35aedf41e9f63ec6e72ca7d893126553",
     "semantic_hash": ""
   },
   "internal/api/krkn_ai_handlers_test.go": {
@@ -2544,9 +2544,9 @@
     "semantic_hash": ""
   },
   "internal/api/krkn_ai_logs_and_target_test.go": {
-    "mtime": 1796129073.9543324,
-    "seen": 1796129078.383651,
-    "ast_hash": "7d889409f5030f16251ab571db4268ae",
+    "mtime": 1796129231.6625369,
+    "seen": 1796129235.767526,
+    "ast_hash": "01d81d6c3c3d85838252ba5571f58b66",
     "semantic_hash": ""
   },
   "internal/api/krkn_ai_types.go": {
