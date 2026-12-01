@@ -238,7 +238,7 @@ func TestUpdateFileInternal_InvalidFileTypeDoesNotLeakReservation(t *testing.T) 
 	createTestAdminUser(t, handler)
 
 	fileID := "workflow-typed-0002"
-	labels := files.BuildFileLabels(fileID, "workflow", nil, true, files.FilePurposeWorkflow, "typed-workflow")
+	labels := files.BuildFileLabelsWithType(fileID, "workflow", nil, true, files.FilePurposeWorkflow, "typed-workflow")
 	configMap := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "file-" + fileID,
@@ -288,7 +288,7 @@ func TestUpdateFileInternal_PreservesFileTypeOnWorkflowEdit(t *testing.T) {
 	createTestAdminUser(t, handler)
 
 	fileID := "workflow-typed-0001"
-	labels := files.BuildFileLabels(fileID, "workflow", nil, true, files.FilePurposeWorkflow, "typed-workflow")
+	labels := files.BuildFileLabelsWithType(fileID, "workflow", nil, true, files.FilePurposeWorkflow, "typed-workflow")
 	configMap := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "file-" + fileID,

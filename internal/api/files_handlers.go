@@ -151,7 +151,7 @@ func (h *Handler) CreateFile(w http.ResponseWriter, r *http.Request) {
 	createdBy := claims.UserID
 
 	// Build labels and annotations
-	labels := files.BuildFileLabels(fileID, req.FileType, req.Groups, req.AvailableToAll, req.FilePurpose, logicalName)
+	labels := files.BuildFileLabelsWithType(fileID, req.FileType, req.Groups, req.AvailableToAll, req.FilePurpose, logicalName)
 	annotations := files.BuildFileAnnotations(
 		req.Description,
 		createdBy,
@@ -498,7 +498,7 @@ func (h *Handler) UpdateFile(w http.ResponseWriter, r *http.Request) {
 	updatedBy := claims.UserID
 
 	// Update labels and annotations (preserve existing file ID)
-	configMap.Labels = files.BuildFileLabels(fileID, nextFileType, req.Groups, req.AvailableToAll, req.FilePurpose, newLogicalName)
+	configMap.Labels = files.BuildFileLabelsWithType(fileID, nextFileType, req.Groups, req.AvailableToAll, req.FilePurpose, newLogicalName)
 	configMap.Annotations = files.UpdateFileAnnotations(
 		configMap.Annotations,
 		req.Description,

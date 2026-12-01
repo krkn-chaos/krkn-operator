@@ -51,7 +51,7 @@ func ExtractFileTypeFromLabels(labels map[string]string) string {
 
 // ApplyFileType replaces any file type label with the supplied type. An empty
 // type removes the association. All file-type label writes go through this
-// function — including inside BuildFileLabels — so the label format and
+// function — including inside BuildFileLabelsWithType — so the label format and
 // cleanup rules live in one place.
 func ApplyFileType(labels map[string]string, fileType string) {
 	for key := range labels {

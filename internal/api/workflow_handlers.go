@@ -725,7 +725,7 @@ func (h *Handler) createFileInternal(ctx context.Context, req files.CreateFileRe
 	createdBy := claims.UserID
 
 	// Build labels and annotations
-	labels := files.BuildFileLabels(fileID, "", req.Groups, req.AvailableToAll, req.FilePurpose, logicalName)
+	labels := files.BuildFileLabelsWithType(fileID, "", req.Groups, req.AvailableToAll, req.FilePurpose, logicalName)
 	annotations := files.BuildFileAnnotations(req.Description, createdBy, req.WorkflowName)
 	if len(req.WorkflowCategories) > 0 {
 		categoriesJSON, err := json.Marshal(req.WorkflowCategories)
@@ -969,7 +969,7 @@ func (h *Handler) updateFileInternal(ctx context.Context, fileID string, req fil
 	updatedBy := claims.UserID
 
 	// Update labels and annotations (preserve existing file ID)
-	configMap.Labels = files.BuildFileLabels(fileID, nextFileType, req.Groups, req.AvailableToAll, req.FilePurpose, newLogicalName)
+	configMap.Labels = files.BuildFileLabelsWithType(fileID, nextFileType, req.Groups, req.AvailableToAll, req.FilePurpose, newLogicalName)
 	configMap.Annotations = files.UpdateFileAnnotations(
 		configMap.Annotations,
 		req.Description,
