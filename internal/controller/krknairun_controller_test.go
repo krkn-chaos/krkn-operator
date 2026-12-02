@@ -133,41 +133,48 @@ func TestReconcileProvisionsPublicRunLifecycle(t *testing.T) {
 	}
 }
 
-func TestReconcileDisabledRejectsUnstartedRuns(t *testing.T) {
-	for _, phase := range []string{"", aiRunPhasePending} {
-		t.Run("phase="+phase, func(t *testing.T) {
-			reconciler, fakeClient, aiRun := newAIRunFixture(t)
-			reconciler.RejectNewRuns = true
-			aiRun.Status.Phase = phase
-			if err := fakeClient.Status().Update(context.Background(), aiRun); err != nil {
-				t.Fatal(err)
-			}
-			key := client.ObjectKeyFromObject(aiRun)
-			if _, err := reconciler.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
-				t.Fatal(err)
-			}
-			var persisted krknv1alpha1.KrknAIRun
-			if err := fakeClient.Get(context.Background(), key, &persisted); err != nil {
-				t.Fatal(err)
-			}
-			if persisted.Status.Phase != aiRunPhaseFailed || !strings.Contains(persisted.Status.FailureReason, "disabled") {
-				t.Fatalf("unstarted run was not rejected: %+v", persisted.Status)
-			}
-			assertAIRunTargetIdentity(t, &persisted, "https://api.self.example:6443")
-			var pods corev1.PodList
-			if err := fakeClient.List(context.Background(), &pods); err != nil {
-				t.Fatal(err)
-			}
-			if len(pods.Items) != 0 || persisted.Status.OrchestratorPodName != "" {
-				t.Fatal("disabled installation provisioned an orchestrator")
-			}
-		})
+func TestDirectRunSubmittedWhileDisabledQueuesUntilReenabled(t *testing.T) {
+	reconciler, kubeClient, aiRun := newAIRunFixture(t)
+	ctx := context.Background()
+	request := ctrl.Request{NamespacedName: types.NamespacedName{Name: aiRun.Name, Namespace: aiRun.Namespace}}
+
+	// Kubernetes accepts direct CR submissions while the optional controller is
+	// not registered. The stored run remains pending until the feature is enabled.
+	if err := kubeClient.Delete(ctx, aiRun); err != nil {
+		t.Fatal(err)
+	}
+	aiRun.ResourceVersion = ""
+	if err := kubeClient.Create(ctx, aiRun); err != nil {
+		t.Fatalf("direct KrknAIRun submission while disabled: %v", err)
+	}
+	// The Krkn-AI controller is not registered while the feature is disabled,
+	// so no reconcile is requested during this period.
+	var queued krknv1alpha1.KrknAIRun
+	if err := kubeClient.Get(ctx, request.NamespacedName, &queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued.Status.Phase != "" || controllerutil.ContainsFinalizer(&queued, krknAIRunFinalizer) {
+		t.Fatalf("disabled run was unexpectedly reconciled: phase=%q finalizers=%v", queued.Status.Phase, queued.Finalizers)
+	}
+
+	// Re-enabling Krkn-AI registers the reconciler again; the queued CR then
+	// follows the normal provisioning path.
+	for i := 0; i < 3; i++ {
+		if _, err := reconciler.Reconcile(ctx, request); err != nil {
+			t.Fatalf("reconcile queued run after re-enable (%d): %v", i+1, err)
+		}
+	}
+	var started krknv1alpha1.KrknAIRun
+	if err := kubeClient.Get(ctx, request.NamespacedName, &started); err != nil {
+		t.Fatal(err)
+	}
+	if started.Status.Phase != aiRunPhaseProvisioning || started.Status.OrchestratorPodName == "" {
+		t.Fatalf("queued run did not start after re-enable: %+v", started.Status)
 	}
 }
 
-func TestReconcileDisabledCompletesExistingRun(t *testing.T) {
+func TestReconcileCompletesExistingRun(t *testing.T) {
 	reconciler, fakeClient, aiRun := newAIRunFixture(t)
-	reconciler.RejectNewRuns = true
 	controllerutil.AddFinalizer(aiRun, krknAIRunFinalizer)
 	if err := fakeClient.Update(context.Background(), aiRun); err != nil {
 		t.Fatal(err)

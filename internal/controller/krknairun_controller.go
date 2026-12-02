@@ -68,8 +68,6 @@ type KrknAIRunReconciler struct {
 	RunPodConfig                   KrknAIRunPodConfig
 	imageVerifier                  func(context.Context, string) (verify.VerifiedImage, error)
 	registryInspector              func(context.Context, *corev1.Secret, []string, map[string]string) (*registryutil.AIImageInventory, error)
-	// RejectNewRuns blocks unstarted runs without stopping existing runs or finalizer cleanup.
-	RejectNewRuns bool
 }
 
 // +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krknairuns,verbs=get;list;watch;create;update;patch;delete
@@ -133,10 +131,6 @@ func (r *KrknAIRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, err
 	}
 
-	if r.RejectNewRuns && aiRun.Status.OrchestratorPodName == "" &&
-		(aiRun.Status.Phase == "" || aiRun.Status.Phase == aiRunPhasePending) {
-		return ctrl.Result{}, r.fail(ctx, &aiRun, "Krkn-AI is disabled; new runs are not accepted")
-	}
 	if !controllerutil.ContainsFinalizer(&aiRun, krknAIRunFinalizer) {
 		controllerutil.AddFinalizer(&aiRun, krknAIRunFinalizer)
 		if err := r.Update(ctx, &aiRun); err != nil {

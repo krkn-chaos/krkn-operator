@@ -319,6 +319,7 @@ func (e *scenarioCatalogError) Unwrap() error {
 // Handler contains the dependencies for API handlers
 type Handler struct {
 	client                     client.Client
+	krknAIRunReader            client.Reader
 	identityReader             client.Reader
 	providerStore              *identityProviderStore
 	identityProviderMutationMu sync.Mutex
@@ -371,6 +372,7 @@ func NewHandler(k8sClient client.Client, clientset kubernetes.Interface, namespa
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	return &Handler{
 		client:                       k8sClient,
+		krknAIRunReader:              k8sClient,
 		identityReader:               k8sClient,
 		providerStore:                newIdentityProviderStore(k8sClient, namespace),
 		clientset:                    clientset,
@@ -863,7 +865,7 @@ func (h *Handler) DeleteTargetByUUID(w http.ResponseWriter, r *http.Request) {
 	if referenced {
 		writeJSONError(w, http.StatusConflict, ErrorResponse{
 			Error:   "conflict",
-			Message: "Target request is referenced by a Krkn-AI config or run",
+			Message: "Target request is referenced by a Krkn-AI config or run, or its use cannot be verified while Krkn-AI is disabled",
 		})
 		return
 	}
@@ -891,6 +893,12 @@ func (h *Handler) krknAITargetReferenced(ctx context.Context, requestID string) 
 			configMap.Annotations[files.KrknAIConfigTargetRequestAnnotation] == requestID {
 			return true, nil
 		}
+	}
+
+	if !h.krknAIEnabled {
+		// Without permission to list KrknAIRuns, usage cannot be proven absent.
+		// Conservatively prevent target deletion while Krkn-AI is disabled.
+		return true, nil
 	}
 
 	var runs krknv1alpha1.KrknAIRunList

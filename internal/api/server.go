@@ -441,6 +441,15 @@ func (s *Server) SetIdentityAPIReader(reader client.Reader) {
 	s.handler.providerStore.reader = reader
 }
 
+// SetKrknAIRunAPIReader installs an uncached reader for individual KrknAIRun
+// lookups. This keeps single-run artifact access available without starting a
+// KrknAIRun informer when the optional feature is disabled.
+func (s *Server) SetKrknAIRunAPIReader(reader client.Reader) {
+	if reader != nil {
+		s.handler.krknAIRunReader = reader
+	}
+}
+
 // Start starts the API server
 // It waits for the JWT SecretManager to be ready before accepting traffic
 func (s *Server) Start(ctx context.Context) error {

@@ -427,7 +427,7 @@ func (h *Handler) UpdateFile(w http.ResponseWriter, r *http.Request) {
 	if inUse {
 		writeJSONError(w, http.StatusConflict, ErrorResponse{
 			Error:   "conflict",
-			Message: "Krkn-AI configuration cannot be changed while a run is active",
+			Message: "Krkn-AI configuration cannot be changed while a run may reference it; enable Krkn-AI to verify usage",
 		})
 		return
 	}
@@ -586,7 +586,7 @@ func (h *Handler) DeleteFile(w http.ResponseWriter, r *http.Request) {
 	if inUse {
 		writeJSONError(w, http.StatusConflict, ErrorResponse{
 			Error:   "conflict",
-			Message: "Krkn-AI configuration cannot be deleted while a run is active",
+			Message: "Krkn-AI configuration cannot be deleted while a run may reference it; enable Krkn-AI to verify usage",
 		})
 		return
 	}
@@ -817,10 +817,15 @@ func (h *Handler) loadFileConfigMapByID(ctx context.Context, fileID string) (*co
 	return &configMapList.Items[0], nil
 }
 
-// krknAIConfigInUse reports whether a Krkn-AI configuration has a nonterminal run.
+// krknAIConfigInUse reports whether a Krkn-AI configuration may still be used by a run.
 func (h *Handler) krknAIConfigInUse(ctx context.Context, configMap *corev1.ConfigMap) (bool, error) {
 	if files.ExtractFilePurposeFromLabels(configMap.Labels) != files.FilePurposeKrknAIConfig {
 		return false, nil
+	}
+	if !h.krknAIEnabled {
+		// Existing runs may still reference this config, but listing them is not
+		// permitted while Krkn-AI is disabled. Treat it as in use until enabled.
+		return true, nil
 	}
 
 	var runs krknv1alpha1.KrknAIRunList

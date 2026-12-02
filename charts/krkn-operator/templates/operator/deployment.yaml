@@ -133,6 +133,8 @@ spec:
               name: {{ printf "%s-ai-service-token" (include "krkn-operator.fullname" .) | quote }}
               key: token
         {{- end }}
+        - name: KRKNAI_CLEANUP_OLD_TARGET_REQUESTS_WHEN_DISABLED
+          value: {{ .Values.krknAI.cleanupOldTargetRequestsWhenDisabled | quote }}
         {{- if or .Values.operator.olmBootstrap .Values.krknAI.enabled }}
         - name: KRKNAI_ORCHESTRATOR_RESOURCES
           value: {{ .Values.krknAI.orchestrator.resources | toJson | quote }}

@@ -485,7 +485,16 @@ results, and live logs. It is optional and disabled by default:
 
 REST endpoints are under `/api/v1/krkn-ai` and require authentication and
 appropriate target permissions. The status endpoint reports enablement, not
-readiness. Disabling OLM AI preserves active runs, cleanup, and artifact access.
+readiness. Disabling Krkn-AI pauses reconciliation; existing runs and artifacts
+are retained until AI is enabled again. REST run creation is rejected while AI
+is disabled. Where the `KrknAIRun` CRD is installed, direct Kubernetes
+submissions remain stored without reconciliation and may start when AI is
+enabled again, so remove pending runs before re-enabling if they should not
+execute. Run finalizers cannot complete while the feature is disabled, so delete
+runs before disabling or re-enable AI before deleting them. Old completed target
+requests are retained by default while AI is disabled. Set
+`krknAI.cleanupOldTargetRequestsWhenDisabled=true` only when you have confirmed
+no retained run depends on those requests.
 
 See [OpenShift OLM quickstart](docs/olm-openshift-krkn-ai.md) for installation
 and `/api/swagger/index.html` on the operator for REST endpoint schemas.

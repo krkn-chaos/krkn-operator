@@ -292,6 +292,48 @@ func TestScenarioRunCancellationSignalsPodAndDoesNotRetry(t *testing.T) {
 	}
 }
 
+type krknAIRunGetCountingClient struct {
+	client.Client
+	krknAIRunGets int
+}
+
+func (c *krknAIRunGetCountingClient) Get(ctx context.Context, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
+	if _, ok := object.(*krknv1alpha1.KrknAIRun); ok {
+		c.krknAIRunGets++
+	}
+	return c.Client.Get(ctx, key, object, options...)
+}
+
+func TestScenarioRunSkipsKrknAIParentReadWhenDisabled(t *testing.T) {
+	owner := metav1.OwnerReference{
+		APIVersion: krknv1alpha1.GroupVersion.String(),
+		Kind:       "KrknAIRun",
+		Name:       "parent-run",
+		UID:        types.UID("parent-uid"),
+	}
+	scenarioRun := &krknv1alpha1.KrknScenarioRun{ObjectMeta: metav1.ObjectMeta{
+		OwnerReferences: []metav1.OwnerReference{owner},
+	}}
+	scheme := runtime.NewScheme()
+	if err := krknv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	baseClient := fake.NewClientBuilder().WithScheme(scheme).Build()
+	trackingClient := &krknAIRunGetCountingClient{Client: baseClient}
+	reconciler := &KrknScenarioRunReconciler{Client: trackingClient, DisableKrknAI: true}
+
+	cancelled, err := reconciler.ownerCancellationRequested(context.Background(), scenarioRun)
+	if err != nil {
+		t.Fatalf("owner cancellation check failed while Krkn-AI was disabled: %v", err)
+	}
+	if cancelled {
+		t.Fatal("disabled Krkn-AI parent lookup should not report cancellation")
+	}
+	if trackingClient.krknAIRunGets != 0 {
+		t.Fatalf("KrknAIRun gets = %d, want 0 while Krkn-AI is disabled", trackingClient.krknAIRunGets)
+	}
+}
+
 func TestScenarioRunCancellationDeletesNeverStartedPendingPod(t *testing.T) {
 	ctx := context.Background()
 	child := cancellationScenario("cancel-pending", true)

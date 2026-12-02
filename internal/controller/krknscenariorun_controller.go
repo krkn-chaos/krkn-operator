@@ -59,9 +59,11 @@ import (
 // KrknScenarioRunReconciler reconciles a KrknScenarioRun object
 type KrknScenarioRunReconciler struct {
 	client.Client
-	Scheme    *runtime.Scheme
-	Clientset kubernetes.Interface
-	Namespace string
+	APIReader     client.Reader
+	Scheme        *runtime.Scheme
+	Clientset     kubernetes.Interface
+	Namespace     string
+	DisableKrknAI bool
 	// signatureVerifier is injectable for controller unit tests; production
 	// reconciliation uses krknctl's verifier when it is nil.
 	signatureVerifier imageSignatureVerifier
@@ -137,6 +139,9 @@ func (r *KrknScenarioRunReconciler) ownerCancellationRequested(
 	ctx context.Context,
 	scenarioRun *krknv1alpha1.KrknScenarioRun,
 ) (bool, error) {
+	if r.DisableKrknAI {
+		return false, nil
+	}
 	for _, owner := range scenarioRun.OwnerReferences {
 		if owner.APIVersion != krknv1alpha1.GroupVersion.String() || owner.Kind != "KrknAIRun" {
 			continue

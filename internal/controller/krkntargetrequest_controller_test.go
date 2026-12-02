@@ -27,6 +27,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -526,6 +527,84 @@ func TestCleanupOldTargetRequestsPreservesActiveRunDependencies(t *testing.T) {
 				t.Fatalf("active run target was deleted: %v", err)
 			}
 		})
+	}
+}
+
+type krknAIRunListCountingClient struct {
+	client.Client
+	krknAIRunLists int
+}
+
+func (c *krknAIRunListCountingClient) List(ctx context.Context, list client.ObjectList, options ...client.ListOption) error {
+	if _, ok := list.(*krknv1alpha1.KrknAIRunList); ok {
+		c.krknAIRunLists++
+	}
+	return c.Client.List(ctx, list, options...)
+}
+
+func TestCleanupOldTargetRequestsSkipsKrknAIRunListWhenDisabled(t *testing.T) {
+	target := &krknv1alpha1.KrknTargetRequest{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "old-target",
+			Namespace:         testOperatorNamespace,
+			CreationTimestamp: metav1.NewTime(time.Now().Add(-2 * time.Hour)),
+		},
+		Status: krknv1alpha1.KrknTargetRequestStatus{Status: "Completed"},
+	}
+	reconciler := setupTestReconciler(target)
+	reconciler.DisableKrknAI = true
+	trackingClient := &krknAIRunListCountingClient{Client: reconciler.Client}
+	reconciler.Client = trackingClient
+
+	deleted, err := reconciler.cleanupOldTargetRequests(context.Background())
+	if err != nil {
+		t.Fatalf("cleanup failed while Krkn-AI was disabled: %v", err)
+	}
+	if deleted != 0 {
+		t.Fatalf("deleted = %d, want 0 while AI reference checks are disabled", deleted)
+	}
+	if trackingClient.krknAIRunLists != 0 {
+		t.Fatalf("KrknAIRun lists = %d, want 0 while Krkn-AI is disabled", trackingClient.krknAIRunLists)
+	}
+	var remaining krknv1alpha1.KrknTargetRequest
+	if err := trackingClient.Get(context.Background(), types.NamespacedName{
+		Name: target.Name, Namespace: target.Namespace,
+	}, &remaining); err != nil {
+		t.Fatalf("target request should be retained when it cannot be checked against AI runs: %v", err)
+	}
+}
+
+func TestCleanupOldTargetRequestsOptInWhileKrknAIDisabled(t *testing.T) {
+	target := &krknv1alpha1.KrknTargetRequest{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "old-target",
+			Namespace:         testOperatorNamespace,
+			CreationTimestamp: metav1.NewTime(time.Now().Add(-2 * time.Hour)),
+		},
+		Status: krknv1alpha1.KrknTargetRequestStatus{Status: "Completed"},
+	}
+	reconciler := setupTestReconciler(target)
+	reconciler.DisableKrknAI = true
+	reconciler.CleanupOldTargetRequestsWhenKrknAIDisabled = true
+	trackingClient := &krknAIRunListCountingClient{Client: reconciler.Client}
+	reconciler.Client = trackingClient
+
+	deleted, err := reconciler.cleanupOldTargetRequests(context.Background())
+	if err != nil {
+		t.Fatalf("cleanup failed: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted = %d, want 1 for an eligible old request", deleted)
+	}
+	if trackingClient.krknAIRunLists != 0 {
+		t.Fatalf("KrknAIRun lists = %d, want 0 while Krkn-AI is disabled", trackingClient.krknAIRunLists)
+	}
+	var remaining krknv1alpha1.KrknTargetRequest
+	err = trackingClient.Get(context.Background(), types.NamespacedName{
+		Name: target.Name, Namespace: target.Namespace,
+	}, &remaining)
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("eligible old target request remains, get error = %v", err)
 	}
 }
 

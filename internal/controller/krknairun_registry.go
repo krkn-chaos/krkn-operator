@@ -99,8 +99,11 @@ func (r *KrknScenarioRunReconciler) validateAIChildRegistry(ctx context.Context,
 		if owner.APIVersion != krknv1alpha1.GroupVersion.String() || owner.Kind != "KrknAIRun" {
 			continue
 		}
+		if r.APIReader == nil {
+			return fmt.Errorf("read parent registry selection: uncached API reader is not configured")
+		}
 		var parent krknv1alpha1.KrknAIRun
-		if err := r.Get(ctx, client.ObjectKey{Namespace: run.Namespace, Name: owner.Name}, &parent); err != nil {
+		if err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: run.Namespace, Name: owner.Name}, &parent); err != nil {
 			return fmt.Errorf("read parent registry selection: %w", err)
 		}
 		if parent.UID != owner.UID {

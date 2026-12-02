@@ -151,6 +151,14 @@ func main() {
 		setupLog.Error(err, "invalid Krkn-AI enablement configuration")
 		os.Exit(1)
 	}
+	cleanupOldTargetRequestsWhenKrknAIDisabled := false
+	if raw := os.Getenv("KRKNAI_CLEANUP_OLD_TARGET_REQUESTS_WHEN_DISABLED"); raw != "" {
+		cleanupOldTargetRequestsWhenKrknAIDisabled, err = strconv.ParseBool(raw)
+		if err != nil {
+			setupLog.Error(err, "invalid KRKNAI_CLEANUP_OLD_TARGET_REQUESTS_WHEN_DISABLED")
+			os.Exit(1)
+		}
+	}
 	componentManifest, err := componentversion.Load(componentManifestJSON)
 	if err != nil {
 		setupLog.Error(err, "invalid embedded component manifest")
@@ -412,10 +420,12 @@ func main() {
 	}
 
 	if err = (&controller.KrknScenarioRunReconciler{
-		Client:    mgr.GetClient(),
-		Scheme:    mgr.GetScheme(),
-		Clientset: clientset,
-		Namespace: krknNamespace,
+		Client:        mgr.GetClient(),
+		APIReader:     mgr.GetAPIReader(),
+		Scheme:        mgr.GetScheme(),
+		Clientset:     clientset,
+		Namespace:     krknNamespace,
+		DisableKrknAI: !enableKrknAI,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "KrknScenarioRun")
 		os.Exit(1)
@@ -442,6 +452,8 @@ func main() {
 		Scheme:            mgr.GetScheme(),
 		OperatorName:      "krkn-operator",
 		OperatorNamespace: krknNamespace,
+		DisableKrknAI:     !enableKrknAI,
+		CleanupOldTargetRequestsWhenKrknAIDisabled: cleanupOldTargetRequestsWhenKrknAIDisabled,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "KrknTargetRequest")
 		os.Exit(1)
@@ -456,7 +468,7 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "KrknOperatorTargetProviderConfig")
 		os.Exit(1)
 	}
-	if enableKrknAI || olmManagedAI {
+	if enableKrknAI {
 		runPodConfig, err := controller.KrknAIRunPodConfigFromEnv(os.Getenv)
 		if err != nil {
 			setupLog.Error(err, "invalid Krkn-AI run configuration")
@@ -484,7 +496,6 @@ func main() {
 			OrchestratorServiceAccountName: os.Getenv("KRKNAI_ORCHESTRATOR_SERVICE_ACCOUNT_NAME"),
 			ImagePullSecrets:               imagePullSecrets,
 			RunPodConfig:                   runPodConfig,
-			RejectNewRuns:                  olmManagedAI && !enableKrknAI,
 		}
 		if olmManagedAI {
 			aiRunReconciler.OrchestratorImage = olmAIConfig.OrchestratorImage
@@ -534,6 +545,7 @@ func main() {
 		grpcServerAddr, jwtSecretManager, aiAPIConfig,
 	)
 	apiServer.SetIdentityAPIReader(mgr.GetAPIReader())
+	apiServer.SetKrknAIRunAPIReader(mgr.GetAPIReader())
 	setupLog.Info("gRPC server address", "address", grpcServerAddr)
 	if err := mgr.Add(apiServer); err != nil {
 		setupLog.Error(err, "unable to add REST API server to manager")

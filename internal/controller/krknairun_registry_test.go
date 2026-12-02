@@ -161,7 +161,7 @@ func TestPrivateAIRunValidatesImagesBeforeCreatingWorkloads(t *testing.T) {
 
 func TestAIChildCannotChangeParentRegistry(t *testing.T) {
 	r, c, parent := privateAIRunFixture(t, http.StatusOK)
-	controller := &KrknScenarioRunReconciler{Client: c, Scheme: r.Scheme, Namespace: r.Namespace}
+	controller := &KrknScenarioRunReconciler{Client: c, APIReader: c, Scheme: r.Scheme, Namespace: r.Namespace}
 	for _, tc := range []struct {
 		name, registry string
 		private        bool
@@ -182,5 +182,79 @@ func TestAIChildCannotChangeParentRegistry(t *testing.T) {
 				t.Fatalf("parent/child registry check = %v, allowed=%v", err, tc.allowed)
 			}
 		})
+	}
+}
+
+type krknAIRunCacheReadGuard struct {
+	client.Client
+	t           *testing.T
+	cachedGets  int
+	cachedLists int
+}
+
+func (c *krknAIRunCacheReadGuard) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if _, ok := obj.(*krknv1alpha1.KrknAIRun); ok {
+		c.cachedGets++
+		c.t.Errorf("KrknAIRun parent lookup used the manager cache")
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
+}
+
+func (c *krknAIRunCacheReadGuard) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	if _, ok := list.(*krknv1alpha1.KrknAIRunList); ok {
+		c.cachedLists++
+		c.t.Errorf("KrknAIRun list used the manager cache")
+	}
+	return c.Client.List(ctx, list, opts...)
+}
+
+type krknAIRunAPIReaderTracker struct {
+	client.Reader
+	parentGets int
+}
+
+func (r *krknAIRunAPIReaderTracker) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if _, ok := obj.(*krknv1alpha1.KrknAIRun); ok {
+		r.parentGets++
+	}
+	return r.Reader.Get(ctx, key, obj, opts...)
+}
+
+func TestAIChildProvisioningReadsParentWithoutStartingCacheWatch(t *testing.T) {
+	base, c, parent := newAIRunFixture(t)
+	parent.Spec.RegistryName = "corporate"
+	if err := c.Update(context.Background(), parent); err != nil {
+		t.Fatal(err)
+	}
+
+	cacheClient := &krknAIRunCacheReadGuard{Client: c, t: t}
+	apiReader := &krknAIRunAPIReaderTracker{Reader: c}
+	controller := &KrknScenarioRunReconciler{
+		Client: cacheClient, APIReader: apiReader, Scheme: base.Scheme,
+		Namespace: parent.Namespace, DisableKrknAI: true,
+	}
+	public := false
+	child := &krknv1alpha1.KrknScenarioRun{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "child", Namespace: parent.Namespace,
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: krknv1alpha1.GroupVersion.String(), Kind: "KrknAIRun",
+				Name: parent.Name, UID: parent.UID,
+			}},
+		},
+		Spec: krknv1alpha1.KrknScenarioRunSpec{
+			Scenario: krknv1alpha1.ScenarioReference{Name: "node-cpu-hog", Private: &public},
+		},
+	}
+
+	_, err := controller.prepareJobResources(context.Background(), child, "provider", "cluster", "", "job-id")
+	if err == nil || !strings.Contains(err.Error(), "scenario registry does not match parent KrknAIRun") {
+		t.Fatalf("provisioning error = %v, want parent registry validation failure", err)
+	}
+	if apiReader.parentGets != 1 {
+		t.Fatalf("uncached parent GETs = %d, want 1", apiReader.parentGets)
+	}
+	if cacheClient.cachedGets != 0 || cacheClient.cachedLists != 0 {
+		t.Fatalf("manager cache KrknAIRun accesses = gets:%d lists:%d, want none", cacheClient.cachedGets, cacheClient.cachedLists)
 	}
 }
