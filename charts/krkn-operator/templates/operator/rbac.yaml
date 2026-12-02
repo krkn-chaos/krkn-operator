@@ -99,12 +99,14 @@ rules:
   - patch
   - update
   - watch
+{{- if not (or .Values.krknAI.enabled .Values.operator.olmBootstrap) }}
 - apiGroups:
   - krkn.krkn-chaos.dev
   resources:
   - krknairuns
   verbs:
   - get
+{{- end }}
 {{- if or .Values.krknAI.enabled .Values.operator.olmBootstrap }}
 - apiGroups:
   - krkn.krkn-chaos.dev
@@ -113,6 +115,7 @@ rules:
   verbs:
   - create
   - delete
+  - get
   - list
   - patch
   - update
