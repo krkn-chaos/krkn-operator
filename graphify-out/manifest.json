@@ -1890,9 +1890,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796206723.852324,
-    "seen": 1796206788.972817,
-    "ast_hash": "2515edd172ceb8c31a3706ccb0ff6bc9",
+    "mtime": 1796206850.1578107,
+    "seen": 1796207049.630016,
+    "ast_hash": "93449b186fce2cfbfcb15acb1a940a5e",
     "semantic_hash": ""
   },
   "ROADMAP.md": {
@@ -2070,9 +2070,9 @@
     "semantic_hash": ""
   },
   "charts/krkn-operator/templates/operator/rbac.yaml": {
-    "mtime": 1796206758.2028437,
-    "seen": 1796206788.9728398,
-    "ast_hash": "e7c4458c8974f5818e6fe7348c87aaf1",
+    "mtime": 1796207036.7689164,
+    "seen": 1796207049.630042,
+    "ast_hash": "3dc6af4c640defd54287b8f0dcc45ef3",
     "semantic_hash": ""
   },
   "charts/krkn-operator/templates/operator/scenario-runner-rbac.yaml": {
@@ -2610,9 +2610,9 @@
     "semantic_hash": ""
   },
   "docs/olm-openshift-krkn-ai.md": {
-    "mtime": 1796206680.1707592,
-    "seen": 1796206693.726985,
-    "ast_hash": "c42b9202112b3c74e9802017c1ba53e0",
+    "mtime": 1796206804.7125947,
+    "seen": 1796207049.630081,
+    "ast_hash": "761ff9082e600cbf996948bf35c0351b",
     "semantic_hash": ""
   },
   "hack/olm/testdata/ai-releases.json": {
