@@ -2568,9 +2568,9 @@
     "semantic_hash": ""
   },
   "internal/controller/krknairun_controller_test.go": {
-    "mtime": 1796206704.2933977,
-    "seen": 1796206788.9726999,
-    "ast_hash": "0f28db41b597bc4d44203ceaa2dd5afe",
+    "mtime": 1796207494.672306,
+    "seen": 1796207501.765915,
+    "ast_hash": "a6e689398aa4354f7aa802bc690fbc3b",
     "semantic_hash": ""
   },
   "internal/controller/krknairun_deletion_test.go": {

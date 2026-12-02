@@ -143,6 +143,7 @@ func TestDirectRunSubmittedWhileDisabledQueuesUntilReenabled(t *testing.T) {
 	if err := kubeClient.Delete(ctx, aiRun); err != nil {
 		t.Fatal(err)
 	}
+	aiRun.ResourceVersion = ""
 	if err := kubeClient.Create(ctx, aiRun); err != nil {
 		t.Fatalf("direct KrknAIRun submission while disabled: %v", err)
 	}
