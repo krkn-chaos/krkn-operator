@@ -211,10 +211,14 @@ Its status endpoint reports configured enablement, not service/storage readiness
 
 ## Disable, upgrade, and remove
 
-- **Disable:** set `KRKNAI_ENABLED=false` in the Subscription. Run creation,
+- **Disable:** set `KRKNAI_ENABLED=false` in the Subscription. REST run creation,
   listing, mutation, and reconciliation stop, and the operator does not list or
   read `KrknAIRun` resources through its cache. Let active runs finish before
   disabling; existing runs are not managed until the feature is enabled again.
+  Because the bundle installs the `KrknAIRun` CRD, direct Kubernetes submissions
+  remain stored while the controller is absent and may start when AI is enabled
+  again. Remove pending direct submissions before re-enabling if they should not
+  execute.
   Delete runs while AI is enabled so their finalizers can clean up workloads and
   artifacts. If a run is deleted directly while disabled, it can remain
   `Terminating` until AI is re-enabled; do not force-remove its finalizer.

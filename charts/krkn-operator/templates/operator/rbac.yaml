@@ -99,6 +99,12 @@ rules:
   - patch
   - update
   - watch
+- apiGroups:
+  - krkn.krkn-chaos.dev
+  resources:
+  - krknairuns
+  verbs:
+  - get
 {{- if or .Values.krknAI.enabled .Values.operator.olmBootstrap }}
 - apiGroups:
   - krkn.krkn-chaos.dev
@@ -107,7 +113,6 @@ rules:
   verbs:
   - create
   - delete
-  - get
   - list
   - patch
   - update

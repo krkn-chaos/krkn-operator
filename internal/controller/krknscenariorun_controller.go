@@ -59,6 +59,7 @@ import (
 // KrknScenarioRunReconciler reconciles a KrknScenarioRun object
 type KrknScenarioRunReconciler struct {
 	client.Client
+	APIReader     client.Reader
 	Scheme        *runtime.Scheme
 	Clientset     kubernetes.Interface
 	Namespace     string

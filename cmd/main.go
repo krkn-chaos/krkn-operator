@@ -421,6 +421,7 @@ func main() {
 
 	if err = (&controller.KrknScenarioRunReconciler{
 		Client:        mgr.GetClient(),
+		APIReader:     mgr.GetAPIReader(),
 		Scheme:        mgr.GetScheme(),
 		Clientset:     clientset,
 		Namespace:     krknNamespace,
