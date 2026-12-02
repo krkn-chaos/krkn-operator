@@ -18,6 +18,8 @@ jobs:
         include:
           - provider: Keycloak
             test: TestKeycloakOIDCIntegration
+          - provider: Dex
+            test: TestDexOIDCIntegration
     steps:
       - name: Checkout code
         uses: actions/checkout@v5

@@ -151,6 +151,10 @@ spec:
           value: {{ toJson .Values.images.pullSecrets | quote }}
         - name: JWT_EXPIRY_HOURS
           value: {{ .Values.auth.jwtExpiryHours | quote }}
+        {{- with .Values.auth.consoleURL }}
+        - name: KRKN_CONSOLE_URL
+          value: {{ . | quote }}
+        {{- end }}
         {{- with .Values.auth.trustedProxyCIDRs }}
         - name: TRUSTED_PROXY_CIDRS
           value: {{ . | quote }}

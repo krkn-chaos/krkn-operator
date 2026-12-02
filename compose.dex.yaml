@@ -1,0 +1,31 @@
+services:
+  ldap:
+    image: osixia/openldap:1.4.0
+    command: ["--copy-service"]
+    environment:
+      LDAP_BASE_DN: "dc=example,dc=org"
+      LDAP_ORGANISATION: "Krkn local test"
+      LDAP_DOMAIN: "example.org"
+      LDAP_ADMIN_PASSWORD: "admin"
+      LDAP_TLS_VERIFY_CLIENT: "try"
+    volumes:
+      - dex-ldap-data:/var/lib/ldap
+      - dex-ldap-config:/etc/ldap/slapd.d
+      - ./dex-local-test/seed.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/krkn.ldif
+
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1
+    depends_on:
+      - ldap
+    entrypoint: ["/usr/local/bin/dex"]
+    command: ["serve", "/etc/dex/config.yaml"]
+    ports:
+      - "127.0.0.1:5556:5556"
+    volumes:
+      - ./dex-local-test/config.yaml:/etc/dex/config.yaml:ro
+      - dex-data:/var/dex
+
+volumes:
+  dex-ldap-data:
+  dex-ldap-config:
+  dex-data:

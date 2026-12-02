@@ -12,6 +12,8 @@ Kubernetes operator for chaos engineering built on the [krkn](https://github.com
 
 Optional Keycloak OIDC login, provider configuration, group mapping, and the containerized integration test are described in the [Keycloak integration guide](docs/oidc-keycloak-poc.md).
 
+The provider-neutral [identity provider guide](docs/identity-providers.md) covers Keycloak and Dex, the `groupDiscoveryMode` choices (`manual` or Keycloak-only `native`), and the `KRKN_CONSOLE_URL` setting (Helm: `auth.consoleURL`). Follow the [local Dex walkthrough](docs/dex-local-test.md) to try Dex with OpenLDAP.
+
 ### Operator release documentation snapshots
 
 The Website repository keeps editable Operator docs in

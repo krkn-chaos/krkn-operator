@@ -21,6 +21,11 @@ import (
 const identityProviderLabel = "krkn.krkn-chaos.dev/identity-provider"
 const identityProviderTombstoneLabel = "krkn.krkn-chaos.dev/identity-provider-deleted"
 
+const (
+	groupDiscoveryManual = "manual"
+	groupDiscoveryNative = "native"
+)
+
 var providerIDPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
 var errIdentityProviderNotFound = errors.New("identity provider not found")
@@ -30,21 +35,22 @@ var errIdentityProviderNotFound = errors.New("identity provider not found")
 // is immutable after creation so existing group grants cannot move to a realm
 // with an identical group path.
 type identityProviderConfig struct {
-	ID                string
-	Type              string
-	DisplayName       string
-	Issuer            string
-	ClientID          string
-	ClientSecret      string
-	RedirectURL       string
-	AdminClientID     string
-	AdminClientSecret string
-	CACert            string
-	SkipTLSVerify     bool
-	Enabled           bool
-	Deleting          bool
-	SessionEpoch      string
-	Source            string
+	ID                 string
+	Type               string
+	GroupDiscoveryMode string
+	DisplayName        string
+	Issuer             string
+	ClientID           string
+	ClientSecret       string
+	RedirectURL        string
+	AdminClientID      string
+	AdminClientSecret  string
+	CACert             string
+	SkipTLSVerify      bool
+	Enabled            bool
+	Deleting           bool
+	SessionEpoch       string
+	Source             string
 }
 
 type identityProviderStore struct {
@@ -80,7 +86,8 @@ func secretProvider(secret *corev1.Secret) (identityProviderConfig, error) {
 		Issuer: string(data["issuer"]), ClientID: string(data["clientId"]), ClientSecret: string(data["clientSecret"]),
 		RedirectURL: string(data["redirectUrl"]), AdminClientID: string(data["adminClientId"]),
 		AdminClientSecret: string(data["adminClientSecret"]), CACert: string(data["caCert"]),
-		SkipTLSVerify: string(data["skipTLSVerify"]) == "true", Enabled: string(data["enabled"]) == "true",
+		GroupDiscoveryMode: string(data["groupDiscoveryMode"]),
+		SkipTLSVerify:      string(data["skipTLSVerify"]) == "true", Enabled: string(data["enabled"]) == "true",
 		Deleting:     string(data["deleting"]) == "true",
 		SessionEpoch: string(data["sessionEpoch"]), Source: "secret"}
 	if err := validateProviderConfig(config); err != nil {
@@ -96,7 +103,8 @@ func (c identityProviderConfig) secret(namespace string) *corev1.Secret {
 			"type": []byte(c.Type), "displayName": []byte(c.DisplayName), "issuer": []byte(c.Issuer),
 			"clientId": []byte(c.ClientID), "clientSecret": []byte(c.ClientSecret), "redirectUrl": []byte(c.RedirectURL),
 			"adminClientId": []byte(c.AdminClientID), "adminClientSecret": []byte(c.AdminClientSecret),
-			"caCert": []byte(c.CACert), "skipTLSVerify": []byte(fmt.Sprint(c.SkipTLSVerify)),
+			"groupDiscoveryMode": []byte(c.GroupDiscoveryMode),
+			"caCert":             []byte(c.CACert), "skipTLSVerify": []byte(fmt.Sprint(c.SkipTLSVerify)),
 			"enabled": []byte(fmt.Sprint(c.Enabled)), "deleting": []byte(fmt.Sprint(c.Deleting)),
 			"sessionEpoch": []byte(c.SessionEpoch),
 		}}
@@ -177,8 +185,8 @@ func validIdentityURL(raw string) bool {
 }
 
 func validateProviderConfig(c identityProviderConfig) error {
-	if !validProviderID(c.ID) || c.Type != "keycloak" || strings.TrimSpace(c.DisplayName) == "" {
-		return fmt.Errorf("valid ID, type keycloak and displayName are required")
+	if !validProviderID(c.ID) || (c.Type != "keycloak" && c.Type != "dex") || strings.TrimSpace(c.DisplayName) == "" {
+		return fmt.Errorf("valid ID, supported provider type and displayName are required")
 	}
 	if !validIdentityURL(c.Issuer) || !validIdentityURL(c.RedirectURL) {
 		return fmt.Errorf("issuer and redirectUrl must be HTTPS URLs (HTTP loopback is allowed for tests)")
@@ -195,10 +203,38 @@ func validateProviderConfig(c identityProviderConfig) error {
 	if (c.AdminClientID == "") != (c.AdminClientSecret == "") {
 		return fmt.Errorf("both adminClientId and adminClientSecret are required for group discovery")
 	}
+	mode := configuredGroupDiscoveryMode(c)
+	if mode != groupDiscoveryManual && mode != groupDiscoveryNative {
+		return fmt.Errorf("groupDiscoveryMode must be manual or native")
+	}
+	if c.Type == "dex" && mode != groupDiscoveryManual {
+		return fmt.Errorf("manual group mapping is required for this provider")
+	}
+	if mode == groupDiscoveryNative {
+		if c.Type != "keycloak" {
+			return fmt.Errorf("native group discovery is supported only for Keycloak")
+		}
+		if c.AdminClientID == "" || c.AdminClientSecret == "" {
+			return fmt.Errorf("native Keycloak group discovery requires adminClientId and adminClientSecret")
+		}
+	}
 	if c.CACert != "" {
 		if err := identity.ValidateCACert(c.CACert); err != nil {
 			return fmt.Errorf("invalid CA certificate: %w", err)
 		}
 	}
 	return nil
+}
+
+// configuredGroupDiscoveryMode returns the explicit mode, or infers the old
+// Keycloak default for Secret-backed configurations written before this field
+// existed. This keeps existing service-account explorers working on upgrade.
+func configuredGroupDiscoveryMode(c identityProviderConfig) string {
+	if c.GroupDiscoveryMode != "" {
+		return c.GroupDiscoveryMode
+	}
+	if c.Type == "keycloak" && c.AdminClientID != "" && c.AdminClientSecret != "" {
+		return groupDiscoveryNative
+	}
+	return groupDiscoveryManual
 }

@@ -24,6 +24,7 @@ import (
 type IdentityProviderResponse struct {
 	ID                   string `json:"id"`
 	Type                 string `json:"type"`
+	GroupDiscoveryMode   string `json:"groupDiscoveryMode"`
 	DisplayName          string `json:"displayName"`
 	Issuer               string `json:"issuer"`
 	ClientID             string `json:"clientId"`
@@ -42,36 +43,39 @@ func providerResponse(c identityProviderConfig) IdentityProviderResponse {
 	return IdentityProviderResponse{ID: c.ID, Type: c.Type, DisplayName: c.DisplayName,
 		Issuer: c.Issuer, ClientID: c.ClientID, RedirectURL: c.RedirectURL,
 		AdminClientID: c.AdminClientID, HasCACert: c.CACert != "", SkipTLSVerify: c.SkipTLSVerify,
-		Enabled: c.Enabled, Deleting: c.Deleting, Source: c.Source,
+		GroupDiscoveryMode: configuredGroupDiscoveryMode(c),
+		Enabled:            c.Enabled, Deleting: c.Deleting, Source: c.Source,
 		HasClientSecret: c.ClientSecret != "", HasAdminClientSecret: c.AdminClientSecret != ""}
 }
 
 type createIdentityProviderRequest struct {
-	ID                string `json:"id"`
-	Type              string `json:"type"`
-	DisplayName       string `json:"displayName"`
-	Issuer            string `json:"issuer"`
-	ClientID          string `json:"clientId"`
-	ClientSecret      string `json:"clientSecret"`
-	RedirectURL       string `json:"redirectUrl"`
-	AdminClientID     string `json:"adminClientId"`
-	AdminClientSecret string `json:"adminClientSecret"`
-	CACert            string `json:"caCert"`
-	SkipTLSVerify     bool   `json:"skipTLSVerify"`
-	Enabled           bool   `json:"enabled"`
+	ID                 string `json:"id"`
+	Type               string `json:"type"`
+	GroupDiscoveryMode string `json:"groupDiscoveryMode"`
+	DisplayName        string `json:"displayName"`
+	Issuer             string `json:"issuer"`
+	ClientID           string `json:"clientId"`
+	ClientSecret       string `json:"clientSecret"`
+	RedirectURL        string `json:"redirectUrl"`
+	AdminClientID      string `json:"adminClientId"`
+	AdminClientSecret  string `json:"adminClientSecret"`
+	CACert             string `json:"caCert"`
+	SkipTLSVerify      bool   `json:"skipTLSVerify"`
+	Enabled            bool   `json:"enabled"`
 }
 
 type patchIdentityProviderRequest struct {
-	DisplayName       *string `json:"displayName,omitempty"`
-	Issuer            *string `json:"issuer,omitempty"`
-	ClientID          *string `json:"clientId,omitempty"`
-	ClientSecret      *string `json:"clientSecret,omitempty"`
-	RedirectURL       *string `json:"redirectUrl,omitempty"`
-	AdminClientID     *string `json:"adminClientId,omitempty"`
-	AdminClientSecret *string `json:"adminClientSecret,omitempty"`
-	CACert            *string `json:"caCert,omitempty"`
-	SkipTLSVerify     *bool   `json:"skipTLSVerify,omitempty"`
-	Enabled           *bool   `json:"enabled,omitempty"`
+	GroupDiscoveryMode *string `json:"groupDiscoveryMode,omitempty"`
+	DisplayName        *string `json:"displayName,omitempty"`
+	Issuer             *string `json:"issuer,omitempty"`
+	ClientID           *string `json:"clientId,omitempty"`
+	ClientSecret       *string `json:"clientSecret,omitempty"`
+	RedirectURL        *string `json:"redirectUrl,omitempty"`
+	AdminClientID      *string `json:"adminClientId,omitempty"`
+	AdminClientSecret  *string `json:"adminClientSecret,omitempty"`
+	CACert             *string `json:"caCert,omitempty"`
+	SkipTLSVerify      *bool   `json:"skipTLSVerify,omitempty"`
+	Enabled            *bool   `json:"enabled,omitempty"`
 }
 
 func decodeProviderJSON(r *http.Request, target any) error {
@@ -116,9 +120,9 @@ func (h *Handler) PublicIdentityProviders(w http.ResponseWriter, r *http.Request
 	}{providers})
 }
 
-// IdentityProviders manages Secret-backed Keycloak instances for admins. IDs
-// and issuers are immutable; deleting a provider also clears its external group
-// mappings, while user records and blacklist entries remain available.
+// IdentityProviders manages Secret-backed OIDC provider instances for admins.
+// IDs and issuers are immutable; deleting a provider also clears its external
+// group mappings, while user records and blacklist entries remain available.
 func (h *Handler) IdentityProviders(w http.ResponseWriter, r *http.Request) {
 	if !auth.IsAdmin(r.Context()) {
 		writeJSONError(w, http.StatusForbidden, ErrorResponse{Error: "forbidden", Message: "Admin privileges required"})
@@ -151,11 +155,14 @@ func (h *Handler) IdentityProviders(w http.ResponseWriter, r *http.Request) {
 				writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: "Invalid provider request"})
 				return
 			}
-			c := identityProviderConfig{ID: req.ID, Type: req.Type, DisplayName: req.DisplayName,
+			c := identityProviderConfig{ID: req.ID, Type: req.Type, GroupDiscoveryMode: req.GroupDiscoveryMode, DisplayName: req.DisplayName,
 				Issuer: req.Issuer, ClientID: req.ClientID, ClientSecret: req.ClientSecret,
 				RedirectURL: req.RedirectURL, AdminClientID: req.AdminClientID,
 				AdminClientSecret: req.AdminClientSecret, CACert: req.CACert,
 				SkipTLSVerify: req.SkipTLSVerify, Enabled: req.Enabled, Source: "secret"}
+			if c.GroupDiscoveryMode == "" {
+				c.GroupDiscoveryMode = groupDiscoveryManual
+			}
 			epoch, err := randomURLValue()
 			if err != nil {
 				writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Cannot create session epoch"})
@@ -166,7 +173,7 @@ func (h *Handler) IdentityProviders(w http.ResponseWriter, r *http.Request) {
 				writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "validation_error", Message: err.Error()})
 				return
 			}
-			if c.AdminClientID != "" {
+			if configuredGroupDiscoveryMode(c) == groupDiscoveryNative {
 				if _, err := identity.NewKeycloakDirectory(c.ID, c.Issuer, c.AdminClientID, c.AdminClientSecret, nil); err != nil {
 					writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "validation_error", Message: err.Error()})
 					return
@@ -280,6 +287,9 @@ func (h *Handler) IdentityProviders(w http.ResponseWriter, r *http.Request) {
 	if req.DisplayName != nil {
 		c.DisplayName = *req.DisplayName
 	}
+	if req.GroupDiscoveryMode != nil {
+		c.GroupDiscoveryMode = *req.GroupDiscoveryMode
+	}
 	if req.ClientID != nil {
 		c.ClientID = *req.ClientID
 	}
@@ -314,7 +324,7 @@ func (h *Handler) IdentityProviders(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "validation_error", Message: err.Error()})
 		return
 	}
-	if c.AdminClientID != "" {
+	if configuredGroupDiscoveryMode(c) == groupDiscoveryNative {
 		if _, err := identity.NewKeycloakDirectory(c.ID, c.Issuer, c.AdminClientID, c.AdminClientSecret, nil); err != nil {
 			writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "validation_error", Message: err.Error()})
 			return
