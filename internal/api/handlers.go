@@ -58,6 +58,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
@@ -926,6 +927,12 @@ func (h *Handler) krknAIRunKindNotServed() bool {
 		schema.GroupKind{Group: krknv1alpha1.GroupVersion.Group, Kind: "KrknAIRun"},
 		krknv1alpha1.GroupVersion.Version,
 	)
+	// ErrResourceDiscoveryFailed means discovery was incomplete. It can wrap a
+	// no-match error, so it must be checked before IsNoMatchError.
+	var discoveryErr *apiutil.ErrResourceDiscoveryFailed
+	if errors.As(err, &discoveryErr) {
+		return false
+	}
 	return meta.IsNoMatchError(err)
 }
 

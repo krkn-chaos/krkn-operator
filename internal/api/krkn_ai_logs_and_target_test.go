@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -355,11 +357,22 @@ func krknAIRESTMapper(serveKrknAIRun bool) meta.RESTMapper {
 	return mapper
 }
 
-// failingRESTMapper reports a discovery error that is not a no-match error.
-type failingRESTMapper struct{ meta.RESTMapper }
+// failingRESTMapper returns err from RESTMapping.
+type failingRESTMapper struct {
+	meta.RESTMapper
+	err error
+}
 
-func (failingRESTMapper) RESTMapping(schema.GroupKind, ...string) (*meta.RESTMapping, error) {
-	return nil, errors.New("discovery unavailable")
+func (m failingRESTMapper) RESTMapping(schema.GroupKind, ...string) (*meta.RESTMapping, error) {
+	return nil, m.err
+}
+
+// incompleteDiscoveryError is what the dynamic RESTMapper returns when it cannot
+// list the resources of the Krkn group version. meta.IsNoMatchError is true for
+// it, because it wraps a NoResourceMatchError.
+func incompleteDiscoveryError() error {
+	gv := krknv1alpha1.GroupVersion
+	return &apiutil.ErrResourceDiscoveryFailed{gv: &meta.NoResourceMatchError{PartialResource: gv.WithResource("")}}
 }
 
 // restMapperOverrideClient replaces only the client's RESTMapper.
@@ -383,7 +396,7 @@ func TestDeleteTargetWithKrknAIDisabledDependsOnKrknAIRunKind(t *testing.T) {
 		name         string
 		krknAI       bool
 		mapper       meta.RESTMapper // nil: use the fake client's mapper
-		overrideErr  bool            // wrap the client with a failing RESTMapper
+		mappingErr   error           // non-nil: RESTMapping returns this error
 		withRun      bool
 		wantStatus   int
 		wantRetained bool
@@ -391,7 +404,9 @@ func TestDeleteTargetWithKrknAIDisabledDependsOnKrknAIRunKind(t *testing.T) {
 		{name: "disabled and KrknAIRun kind not served", mapper: krknAIRESTMapper(false), wantStatus: http.StatusNoContent},
 		{name: "disabled and KrknAIRun kind served", mapper: krknAIRESTMapper(true), withRun: true, wantStatus: http.StatusConflict, wantRetained: true},
 		{name: "disabled and KrknAIRun kind served without a run", mapper: krknAIRESTMapper(true), wantStatus: http.StatusConflict, wantRetained: true},
-		{name: "disabled and discovery fails", mapper: krknAIRESTMapper(false), overrideErr: true, wantStatus: http.StatusConflict, wantRetained: true},
+		{name: "disabled and discovery fails", mapper: krknAIRESTMapper(false), mappingErr: errors.New("discovery unavailable"), wantStatus: http.StatusConflict, wantRetained: true},
+		{name: "disabled and discovery incomplete", mapper: krknAIRESTMapper(false), mappingErr: incompleteDiscoveryError(), wantStatus: http.StatusConflict, wantRetained: true},
+		{name: "disabled and discovery incomplete, wrapped", mapper: krknAIRESTMapper(false), mappingErr: fmt.Errorf("failed to get API group resources: %w", incompleteDiscoveryError()), wantStatus: http.StatusConflict, wantRetained: true},
 		{name: "enabled and run references target", krknAI: true, mapper: krknAIRESTMapper(true), withRun: true, wantStatus: http.StatusConflict, wantRetained: true},
 		{name: "enabled and no run", krknAI: true, mapper: krknAIRESTMapper(true), wantStatus: http.StatusNoContent},
 	}
@@ -411,8 +426,8 @@ func TestDeleteTargetWithKrknAIDisabledDependsOnKrknAIRunKind(t *testing.T) {
 			t.Cleanup(handler.Shutdown)
 			// NewTestHandler enables Krkn-AI; set the mode this case needs explicitly.
 			handler.krknAIEnabled = tc.krknAI
-			if tc.overrideErr {
-				handler.client = restMapperOverrideClient{Client: k8sClient, mapper: failingRESTMapper{tc.mapper}}
+			if tc.mappingErr != nil {
+				handler.client = restMapperOverrideClient{Client: k8sClient, mapper: failingRESTMapper{RESTMapper: tc.mapper, err: tc.mappingErr}}
 			}
 
 			request := httptest.NewRequest(http.MethodDelete, TargetsPath+"/target", nil)
