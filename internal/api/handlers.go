@@ -50,12 +50,15 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
@@ -897,8 +900,11 @@ func (h *Handler) krknAITargetReferenced(ctx context.Context, requestID string) 
 
 	if !h.krknAIEnabled {
 		// Without permission to list KrknAIRuns, usage cannot be proven absent.
-		// Conservatively prevent target deletion while Krkn-AI is disabled.
-		return true, nil
+		// Conservatively prevent target deletion while Krkn-AI is disabled,
+		// unless the API server confirms the KrknAIRun kind is not served: then
+		// no run can exist. Any other answer (served kind, discovery error)
+		// keeps the target protected.
+		return !h.krknAIRunKindNotServed(), nil
 	}
 
 	var runs krknv1alpha1.KrknAIRunList
@@ -911,6 +917,23 @@ func (h *Handler) krknAITargetReferenced(ctx context.Context, requestID string) 
 		}
 	}
 	return false, nil
+}
+
+// krknAIRunKindNotServed reports whether the API server confirmed, through the
+// client's RESTMapper, that the KrknAIRun kind is not served. This needs no list
+// permission. Only a no-match error counts; every other error returns false.
+func (h *Handler) krknAIRunKindNotServed() bool {
+	_, err := h.client.RESTMapper().RESTMapping(
+		schema.GroupKind{Group: krknv1alpha1.GroupVersion.Group, Kind: "KrknAIRun"},
+		krknv1alpha1.GroupVersion.Version,
+	)
+	// ErrResourceDiscoveryFailed means discovery was incomplete. It can wrap a
+	// no-match error, so it must be checked before IsNoMatchError.
+	var discoveryErr *apiutil.ErrResourceDiscoveryFailed
+	if errors.As(err, &discoveryErr) {
+		return false
+	}
+	return meta.IsNoMatchError(err)
 }
 
 // TargetsHandler handles GET, POST, and DELETE for /api/v1/targets endpoints
