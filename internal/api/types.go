@@ -131,7 +131,12 @@ type InputFieldResponse struct {
 	Secret            bool    `json:"secret,omitempty"`
 	Group             *string `json:"group,omitempty"`
 	// MountPath is the absolute container path for file-type scenario parameters.
-	MountPath *string `json:"mount_path,omitempty"`
+	MountPath                      *string `json:"mount_path,omitempty"`
+	ClusterObject                  *string `json:"cluster_object,omitempty"`
+	ClusterObjectFormat            *string `json:"cluster_object_format,omitempty"`
+	ClusterObjectNamespaceVariable *string `json:"cluster_object_namespace_variable,omitempty"`
+	ClusterObjectKindVariable      *string `json:"cluster_object_kind_variable,omitempty"`
+	ClusterObjectParentVariable    *string `json:"cluster_object_parent_variable,omitempty"`
 }
 
 // ScenarioDetailResponse represents the response for POST /scenarios/detail/{scenario_name}

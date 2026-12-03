@@ -18,16 +18,17 @@ package api
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
 	"github.com/krkn-chaos/krkn-operator/pkg/groupauth"
-	"github.com/krkn-chaos/krkn-operator/pkg/terminal"
+	pb "github.com/krkn-chaos/krkn-operator/proto/dataprovider"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -40,11 +41,14 @@ type clusterResourceItem struct {
 		Namespace string            `json:"namespace,omitempty"`
 		Labels    map[string]string `json:"labels,omitempty"`
 	} `json:"metadata"`
-	Spec *struct {
-		Containers []struct {
-			Name string `json:"name"`
-		} `json:"containers,omitempty"`
-	} `json:"spec,omitempty"`
+	Spec *clusterResourceSpec `json:"spec,omitempty"`
+}
+
+type clusterResourceSpec struct {
+	Containers []struct {
+		Name string `json:"name"`
+	} `json:"containers,omitempty"`
+	Selector map[string]string `json:"selector,omitempty"`
 }
 
 type clusterResourcesResponse struct {
@@ -59,7 +63,7 @@ type clusterResourcesResponse struct {
 // @Param id query string true "KrknTargetRequest ID"
 // @Param cluster-name query string true "Cluster name"
 // @Param operator-name query string true "Target provider name"
-// @Param resource query string true "namespaces, nodes, pods, pvcs, vmi, or serviceaccounts"
+// @Param resource query string true "namespaces, nodes, pods, services, pvcs, vmi, or serviceaccounts"
 // @Param namespace query string false "Namespace for namespaced resources"
 // @Param all-namespaces query boolean false "List namespaced resources across all namespaces"
 // @Success 200 {object} clusterResourcesResponse
@@ -94,7 +98,7 @@ func (h *Handler) GetClusterResources(w http.ResponseWriter, r *http.Request) {
 	namespaced := false
 	switch resource {
 	case "namespaces", "nodes":
-	case "pods", "pvcs", "vmi", "serviceaccounts":
+	case "pods", "services", "pvcs", "vmi", "serviceaccounts":
 		namespaced = true
 	default:
 		writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "invalid_request", Message: "Unsupported resource"})
@@ -136,56 +140,73 @@ func (h *Handler) GetClusterResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	command := &terminal.ParsedCommand{
-		Command: "kubectl", Subcommand: "get", Args: []string{resource},
-		Flags: map[string]string{"o": "json"},
-	}
-	if namespace != "" {
-		command.Flags["n"] = namespace
-	} else if allNamespaces == "true" {
-		command.BooleanFlags = []string{"A"}
-	}
-	result, err := h.executeKubectlViaGRPC(ctx, kubeconfig, command)
+	items, err := h.listClusterResourcesViaGRPC(ctx, kubeconfig, resource, namespace, allRequested)
 	if err != nil {
 		log.FromContext(ctx).Error(err, "Cluster resource provider call failed", "resource", resource)
 		if status.Code(err) == codes.DeadlineExceeded || errors.Is(err, context.DeadlineExceeded) {
 			writeJSONError(w, http.StatusGatewayTimeout, ErrorResponse{Error: "provider_timeout", Message: "Cluster resource lookup timed out"})
+		} else if status.Code(err) == codes.PermissionDenied {
+			writeJSONError(w, http.StatusForbidden, ErrorResponse{Error: "forbidden", Message: "Cluster resource lookup denied"})
 		} else {
 			writeJSONError(w, http.StatusBadGateway, ErrorResponse{Error: "provider_error", Message: "Cluster resource lookup failed"})
 		}
-		return
-	}
-	if result.Error != "" || result.ExitCode != 0 {
-		log.FromContext(ctx).Info("Cluster resource command failed", "resource", resource, "providerError", result.Error, "exitCode", result.ExitCode)
-		if result.Error == "timeout" {
-			writeJSONError(w, http.StatusGatewayTimeout, ErrorResponse{Error: "provider_timeout", Message: "Cluster resource lookup timed out"})
-		} else {
-			writeJSONError(w, http.StatusBadGateway, ErrorResponse{Error: "provider_error", Message: "Cluster resource lookup failed"})
-		}
-		return
-	}
-
-	decoded, err := base64.StdEncoding.DecodeString(result.StdoutBase64)
-	if err != nil {
-		log.FromContext(ctx).Error(err, "Invalid cluster resource encoding", "resource", resource)
-		writeJSONError(w, http.StatusBadGateway, ErrorResponse{Error: "provider_error", Message: "Invalid cluster resource response"})
-		return
-	}
-	var payload struct {
-		Items *[]clusterResourceItem `json:"items"`
-	}
-	if err := json.Unmarshal(decoded, &payload); err != nil {
-		log.FromContext(ctx).Error(err, "Invalid cluster resource data", "resource", resource)
-		writeJSONError(w, http.StatusBadGateway, ErrorResponse{Error: "provider_error", Message: "Invalid cluster resource response"})
-		return
-	}
-	if payload.Items == nil {
-		log.FromContext(ctx).Info("Cluster resource response omitted items", "resource", resource)
-		writeJSONError(w, http.StatusBadGateway, ErrorResponse{Error: "provider_error", Message: "Invalid cluster resource response"})
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, clusterResourcesResponse{Items: *payload.Items})
+	writeJSON(w, http.StatusOK, clusterResourcesResponse{Items: items})
+}
+
+func (h *Handler) listClusterResourcesViaGRPC(ctx context.Context, kubeconfig, resource, namespace string, allNamespaces bool) ([]clusterResourceItem, error) {
+	conn, err := grpc.NewClient(h.grpcServerAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	client := pb.NewDataProviderServiceClient(conn)
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+
+	items := make([]clusterResourceItem, 0)
+	seenTokens := map[string]bool{}
+	var token string
+	for {
+		page, err := client.ListClusterObjects(ctx, &pb.ListClusterObjectsRequest{
+			KubeconfigBase64: kubeconfig, Resource: resource, Namespace: namespace,
+			AllNamespaces: allNamespaces, ContinueToken: token,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if page == nil {
+			return nil, status.Error(codes.Internal, "empty provider response")
+		}
+		for _, object := range page.Items {
+			if object == nil || object.Name == "" {
+				return nil, status.Error(codes.Internal, "invalid object metadata")
+			}
+			item := clusterResourceItem{}
+			item.Metadata.Name = object.Name
+			item.Metadata.Namespace = object.Namespace
+			item.Metadata.Labels = object.Labels
+			if len(object.ContainerNames) > 0 || len(object.ServiceSelector) > 0 {
+				item.Spec = &clusterResourceSpec{Selector: object.ServiceSelector}
+				for _, name := range object.ContainerNames {
+					item.Spec.Containers = append(item.Spec.Containers, struct {
+						Name string `json:"name"`
+					}{Name: name})
+				}
+			}
+			items = append(items, item)
+		}
+		if page.ContinueToken == "" {
+			return items, nil
+		}
+		if seenTokens[page.ContinueToken] {
+			return nil, status.Error(codes.Internal, "repeated provider page token")
+		}
+		seenTokens[page.ContinueToken] = true
+		token = page.ContinueToken
+	}
 }
 
 func (h *Handler) writeClusterResourceLookupError(w http.ResponseWriter, r *http.Request, err error) {

@@ -18,7 +18,6 @@ package api
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -37,14 +36,22 @@ import (
 
 type resourceProviderStub struct {
 	pb.UnimplementedDataProviderServiceServer
-	request  *pb.ExecuteKubectlRequest
-	response *pb.ExecuteKubectlResponse
-	err      error
+	requests  []*pb.ListClusterObjectsRequest
+	responses []*pb.ListClusterObjectsResponse
+	err       error
 }
 
-func (s *resourceProviderStub) ExecuteKubectl(_ context.Context, request *pb.ExecuteKubectlRequest) (*pb.ExecuteKubectlResponse, error) {
-	s.request = request
-	return s.response, s.err
+func (s *resourceProviderStub) ListClusterObjects(_ context.Context, request *pb.ListClusterObjectsRequest) (*pb.ListClusterObjectsResponse, error) {
+	s.requests = append(s.requests, request)
+	if s.err != nil {
+		return nil, s.err
+	}
+	if len(s.responses) == 0 {
+		return &pb.ListClusterObjectsResponse{}, nil
+	}
+	response := s.responses[0]
+	s.responses = s.responses[1:]
+	return response, nil
 }
 
 func newClusterResourceTestHandler(t *testing.T, stub *resourceProviderStub) *Handler {
@@ -72,8 +79,7 @@ func newClusterResourceTestHandler(t *testing.T, stub *resourceProviderStub) *Ha
 }
 
 func TestGetClusterResourcesReturnsLimitedPodDataFromSelectedProvider(t *testing.T) {
-	output := `{"items":[{"metadata":{"name":"web-0","namespace":"team-a","labels":{"app":"web"},"annotations":{"secret":"hidden"}},"spec":{"containers":[{"name":"main","image":"private-image"}],"nodeName":"worker-0"}}]}`
-	stub := &resourceProviderStub{response: &pb.ExecuteKubectlResponse{StdoutBase64: base64.StdEncoding.EncodeToString([]byte(output))}}
+	stub := &resourceProviderStub{responses: []*pb.ListClusterObjectsResponse{{Items: []*pb.ClusterObject{{Name: "web-0", Namespace: "team-a", Labels: map[string]string{"app": "web"}, ContainerNames: []string{"main"}}}}}}
 	handler := newClusterResourceTestHandler(t, stub)
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/cluster-resources?id=target-1&cluster-name=shared&operator-name=operator-b&resource=pods&namespace=team-a", nil)
 	response := httptest.NewRecorder()
@@ -86,8 +92,8 @@ func TestGetClusterResourcesReturnsLimitedPodDataFromSelectedProvider(t *testing
 	if response.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("Cache-Control = %q", response.Header().Get("Cache-Control"))
 	}
-	if stub.request == nil || stub.request.KubeconfigBase64 != "kubeconfig-b" || stub.request.Command != "kubectl" || stub.request.Subcommand != "get" || len(stub.request.Args) != 1 || stub.request.Args[0] != "pods" || stub.request.Flags["n"] != "team-a" || stub.request.Flags["o"] != "json" {
-		t.Fatalf("unexpected provider request: %+v", stub.request)
+	if len(stub.requests) != 1 || stub.requests[0].KubeconfigBase64 != "kubeconfig-b" || stub.requests[0].Resource != "pods" || stub.requests[0].Namespace != "team-a" {
+		t.Fatalf("unexpected provider request: %+v", stub.requests)
 	}
 	var body map[string]any
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
@@ -106,7 +112,7 @@ func TestGetClusterResourcesReturnsLimitedPodDataFromSelectedProvider(t *testing
 }
 
 func TestGetClusterResourcesRejectsInvalidInputBeforeProviderCall(t *testing.T) {
-	stub := &resourceProviderStub{response: &pb.ExecuteKubectlResponse{}}
+	stub := &resourceProviderStub{}
 	handler := newClusterResourceTestHandler(t, stub)
 	cases := []string{
 		"id=target-1&cluster-name=shared&operator-name=operator-a&resource=secrets",
@@ -126,13 +132,13 @@ func TestGetClusterResourcesRejectsInvalidInputBeforeProviderCall(t *testing.T) 
 			}
 		})
 	}
-	if stub.request != nil {
-		t.Fatalf("invalid input reached provider: %+v", stub.request)
+	if len(stub.requests) != 0 {
+		t.Fatalf("invalid input reached provider: %+v", stub.requests)
 	}
 }
 
 func TestGetClusterResourcesMapsProviderFailure(t *testing.T) {
-	stub := &resourceProviderStub{response: &pb.ExecuteKubectlResponse{ExitCode: 1, StderrBase64: base64.StdEncoding.EncodeToString([]byte("private cluster detail"))}}
+	stub := &resourceProviderStub{err: status.Error(codes.Unavailable, "private cluster detail")}
 	handler := newClusterResourceTestHandler(t, stub)
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/cluster-resources?id=target-1&cluster-name=shared&operator-name=operator-a&resource=nodes", nil)
 	response := httptest.NewRecorder()
@@ -145,7 +151,7 @@ func TestGetClusterResourcesMapsProviderFailure(t *testing.T) {
 }
 
 func TestGetClusterResourcesUsesAllNamespacesFlag(t *testing.T) {
-	stub := &resourceProviderStub{response: &pb.ExecuteKubectlResponse{StdoutBase64: base64.StdEncoding.EncodeToString([]byte(`{"items":[]}`))}}
+	stub := &resourceProviderStub{}
 	handler := newClusterResourceTestHandler(t, stub)
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/cluster-resources?id=target-1&cluster-name=shared&operator-name=operator-a&resource=vmi&all-namespaces=true", nil)
 	response := httptest.NewRecorder()
@@ -155,13 +161,13 @@ func TestGetClusterResourcesUsesAllNamespacesFlag(t *testing.T) {
 	if response.Code != http.StatusOK || response.Body.String() != "{\"items\":[]}\n" {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
 	}
-	if stub.request == nil || len(stub.request.BooleanFlags) != 1 || stub.request.BooleanFlags[0] != "A" || stub.request.Flags["n"] != "" {
-		t.Fatalf("unexpected provider scope: %+v", stub.request)
+	if len(stub.requests) != 1 || !stub.requests[0].AllNamespaces || stub.requests[0].Namespace != "" {
+		t.Fatalf("unexpected provider scope: %+v", stub.requests)
 	}
 }
 
 func TestGetClusterResourcesRequiresRunPermission(t *testing.T) {
-	stub := &resourceProviderStub{response: &pb.ExecuteKubectlResponse{StdoutBase64: base64.StdEncoding.EncodeToString([]byte(`{"items":[]}`))}}
+	stub := &resourceProviderStub{}
 	handler := newClusterResourceTestHandler(t, stub)
 	userName, err := groupauth.SanitizeUserIDForResourceName("viewer@example.com")
 	if err != nil {
@@ -189,25 +195,36 @@ func TestGetClusterResourcesRequiresRunPermission(t *testing.T) {
 
 	handler.GetClusterResources(response, request)
 
-	if response.Code != http.StatusForbidden || stub.request != nil {
-		t.Fatalf("status = %d, body = %s, provider request = %+v", response.Code, response.Body.String(), stub.request)
+	if response.Code != http.StatusForbidden || len(stub.requests) != 0 {
+		t.Fatalf("status = %d, body = %s, provider request = %+v", response.Code, response.Body.String(), stub.requests)
 	}
 }
 
-func TestGetClusterResourcesRejectsMalformedProviderResponse(t *testing.T) {
-	for _, output := range []string{`not-json`, `{}`, `{"items":null}`} {
-		t.Run(output, func(t *testing.T) {
-			stub := &resourceProviderStub{response: &pb.ExecuteKubectlResponse{StdoutBase64: base64.StdEncoding.EncodeToString([]byte(output))}}
-			handler := newClusterResourceTestHandler(t, stub)
-			request := httptest.NewRequest(http.MethodGet, "/api/v1/cluster-resources?id=target-1&cluster-name=shared&operator-name=operator-a&resource=nodes", nil)
-			response := httptest.NewRecorder()
+func TestGetClusterResourcesCollectsProviderPages(t *testing.T) {
+	stub := &resourceProviderStub{responses: []*pb.ListClusterObjectsResponse{
+		{Items: []*pb.ClusterObject{{Name: "one"}}, ContinueToken: "next"},
+		{Items: []*pb.ClusterObject{{Name: "two"}}},
+	}}
+	handler := newClusterResourceTestHandler(t, stub)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/cluster-resources?id=target-1&cluster-name=shared&operator-name=operator-a&resource=nodes", nil)
+	response := httptest.NewRecorder()
+	handler.GetClusterResources(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"name":"one"`) || !strings.Contains(response.Body.String(), `"name":"two"`) {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	if len(stub.requests) != 2 || stub.requests[1].ContinueToken != "next" {
+		t.Fatalf("pagination requests = %+v", stub.requests)
+	}
+}
 
-			handler.GetClusterResources(response, request)
-
-			if response.Code != http.StatusBadGateway || strings.Contains(response.Body.String(), output) {
-				t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-			}
-		})
+func TestGetClusterResourcesReturnsServiceSelectors(t *testing.T) {
+	stub := &resourceProviderStub{responses: []*pb.ListClusterObjectsResponse{{Items: []*pb.ClusterObject{{Name: "frontend", ServiceSelector: map[string]string{"app": "web"}}}}}}
+	handler := newClusterResourceTestHandler(t, stub)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/cluster-resources?id=target-1&cluster-name=shared&operator-name=operator-a&resource=services&namespace=team-a", nil)
+	response := httptest.NewRecorder()
+	handler.GetClusterResources(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"selector":{"app":"web"}`) {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
 	}
 }
 
@@ -234,12 +251,12 @@ func TestGetClusterResourcesMapsRPCFailures(t *testing.T) {
 }
 
 func TestGetClusterResourcesRejectsUnknownProvider(t *testing.T) {
-	stub := &resourceProviderStub{response: &pb.ExecuteKubectlResponse{}}
+	stub := &resourceProviderStub{}
 	handler := newClusterResourceTestHandler(t, stub)
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/cluster-resources?id=target-1&cluster-name=shared&operator-name=missing&resource=nodes", nil)
 	response := httptest.NewRecorder()
 	handler.GetClusterResources(response, request)
-	if response.Code != http.StatusNotFound || stub.request != nil {
-		t.Fatalf("status = %d, body = %s, provider request = %+v", response.Code, response.Body.String(), stub.request)
+	if response.Code != http.StatusNotFound || len(stub.requests) != 0 {
+		t.Fatalf("status = %d, body = %s, provider request = %+v", response.Code, response.Body.String(), stub.requests)
 	}
 }
