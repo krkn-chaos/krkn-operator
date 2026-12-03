@@ -1643,6 +1643,35 @@ func TestConvertInputFields(t *testing.T) {
 	}
 }
 
+func TestConvertInputFieldsPreservesClusterObjectMetadata(t *testing.T) {
+	var fields []typing.InputField
+	input := `[{"name":"target","variable":"TARGET","type":"string","cluster_object":"pod_name","cluster_object_format":"comma","cluster_object_namespace_variable":"TARGET_NAMESPACE","cluster_object_kind_variable":"OBJECT_TYPE","cluster_object_parent_variable":"PARENT_POD"}]`
+	if err := json.Unmarshal([]byte(input), &fields); err != nil {
+		t.Fatal(err)
+	}
+	encodedField, err := json.Marshal(&fields[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encodedField), `"cluster_object"`) {
+		t.Skip("pinned krknctl release does not yet expose cluster metadata")
+	}
+	encoded, err := json.Marshal(convertInputFields(fields))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		`"cluster_object":"pod_name"`, `"cluster_object_format":"comma"`,
+		`"cluster_object_namespace_variable":"TARGET_NAMESPACE"`,
+		`"cluster_object_kind_variable":"OBJECT_TYPE"`,
+		`"cluster_object_parent_variable":"PARENT_POD"`,
+	} {
+		if !strings.Contains(string(encoded), expected) {
+			t.Errorf("response omitted %s: %s", expected, encoded)
+		}
+	}
+}
+
 func TestMaskToken(t *testing.T) {
 	tests := []struct {
 		name     string

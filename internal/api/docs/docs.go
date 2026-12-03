@@ -205,6 +205,11 @@ const docTemplate = `{
         },
         "/cluster-resources": {
             "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -236,7 +241,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "namespaces, nodes, pods, pvcs, vmi, or serviceaccounts",
+                        "description": "namespaces, nodes, pods, services, pvcs, vmi, or serviceaccounts",
                         "name": "resource",
                         "in": "query",
                         "required": true
@@ -303,12 +308,7 @@ const docTemplate = `{
                             "$ref": "#/definitions/internal_api.ErrorResponse"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ]
+                }
             }
         },
         "/clusters": {
@@ -6440,6 +6440,21 @@ const docTemplate = `{
                 "allowed_values": {
                     "type": "string"
                 },
+                "cluster_object": {
+                    "type": "string"
+                },
+                "cluster_object_format": {
+                    "type": "string"
+                },
+                "cluster_object_kind_variable": {
+                    "type": "string"
+                },
+                "cluster_object_namespace_variable": {
+                    "type": "string"
+                },
+                "cluster_object_parent_variable": {
+                    "type": "string"
+                },
                 "default": {
                     "type": "string"
                 },
@@ -7668,19 +7683,28 @@ const docTemplate = `{
                     }
                 },
                 "spec": {
-                    "type": "object",
-                    "properties": {
-                        "containers": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "name": {
-                                        "type": "string"
-                                    }
-                                }
+                    "$ref": "#/definitions/internal_api.clusterResourceSpec"
+                }
+            }
+        },
+        "internal_api.clusterResourceSpec": {
+            "type": "object",
+            "properties": {
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
                             }
                         }
+                    }
+                },
+                "selector": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
                     }
                 }
             }

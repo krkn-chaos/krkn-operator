@@ -5,7 +5,7 @@ import warnings
 
 from . import dataprovider_pb2 as dataprovider__pb2
 
-GRPC_GENERATED_VERSION = '1.80.0'
+GRPC_GENERATED_VERSION = '1.86.0'
 GRPC_VERSION = grpc.__version__
 _version_not_supported = False
 
@@ -25,7 +25,7 @@ if _version_not_supported:
     )
 
 
-class DataProviderServiceStub(object):
+class DataProviderServiceStub:
     """DataProviderService provides methods to interact with Kubernetes clusters
     """
 
@@ -45,9 +45,14 @@ class DataProviderServiceStub(object):
                 request_serializer=dataprovider__pb2.ExecuteKubectlRequest.SerializeToString,
                 response_deserializer=dataprovider__pb2.ExecuteKubectlResponse.FromString,
                 _registered_method=True)
+        self.ListClusterObjects = channel.unary_unary(
+                '/dataprovider.DataProviderService/ListClusterObjects',
+                request_serializer=dataprovider__pb2.ListClusterObjectsRequest.SerializeToString,
+                response_deserializer=dataprovider__pb2.ListClusterObjectsResponse.FromString,
+                _registered_method=True)
 
 
-class DataProviderServiceServicer(object):
+class DataProviderServiceServicer:
     """DataProviderService provides methods to interact with Kubernetes clusters
     """
 
@@ -60,6 +65,13 @@ class DataProviderServiceServicer(object):
 
     def ExecuteKubectl(self, request, context):
         """ExecuteKubectl executes kubectl or oc commands with read-only permissions
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListClusterObjects(self, request, context):
+        """Lists only metadata needed by scenario field suggestions.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -78,6 +90,11 @@ def add_DataProviderServiceServicer_to_server(servicer, server):
                     request_deserializer=dataprovider__pb2.ExecuteKubectlRequest.FromString,
                     response_serializer=dataprovider__pb2.ExecuteKubectlResponse.SerializeToString,
             ),
+            'ListClusterObjects': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListClusterObjects,
+                    request_deserializer=dataprovider__pb2.ListClusterObjectsRequest.FromString,
+                    response_serializer=dataprovider__pb2.ListClusterObjectsResponse.SerializeToString,
+            ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
             'dataprovider.DataProviderService', rpc_method_handlers)
@@ -86,7 +103,7 @@ def add_DataProviderServiceServicer_to_server(servicer, server):
 
 
  # This class is part of an EXPERIMENTAL API.
-class DataProviderService(object):
+class DataProviderService:
     """DataProviderService provides methods to interact with Kubernetes clusters
     """
 
@@ -134,6 +151,33 @@ class DataProviderService(object):
             '/dataprovider.DataProviderService/ExecuteKubectl',
             dataprovider__pb2.ExecuteKubectlRequest.SerializeToString,
             dataprovider__pb2.ExecuteKubectlResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListClusterObjects(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dataprovider.DataProviderService/ListClusterObjects',
+            dataprovider__pb2.ListClusterObjectsRequest.SerializeToString,
+            dataprovider__pb2.ListClusterObjectsResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -911,23 +911,40 @@ func (h *Handler) TargetsHandler(w http.ResponseWriter, r *http.Request) {
 func convertInputFields(fields []typing.InputField) []InputFieldResponse {
 	result := make([]InputFieldResponse, 0, len(fields))
 	for _, field := range fields {
+		// Read optional metadata through JSON until the operator's krknctl module
+		// can be bumped to a release that exposes these fields directly.
+		var clusterMetadata struct {
+			ClusterObject                  *string `json:"cluster_object"`
+			ClusterObjectFormat            *string `json:"cluster_object_format"`
+			ClusterObjectNamespaceVariable *string `json:"cluster_object_namespace_variable"`
+			ClusterObjectKindVariable      *string `json:"cluster_object_kind_variable"`
+			ClusterObjectParentVariable    *string `json:"cluster_object_parent_variable"`
+		}
+		if encoded, err := json.Marshal(&field); err == nil {
+			_ = json.Unmarshal(encoded, &clusterMetadata)
+		}
 		result = append(result, InputFieldResponse{
-			Name:              field.Name,
-			ShortDescription:  field.ShortDescription,
-			Description:       field.Description,
-			Variable:          field.Variable,
-			Type:              field.Type.String(),
-			Default:           field.Default,
-			Validator:         field.Validator,
-			ValidationMessage: field.ValidationMessage,
-			Separator:         field.Separator,
-			AllowedValues:     field.AllowedValues,
-			Required:          field.Required,
-			MountPath:         field.MountPath,
-			Requires:          field.Requires,
-			MutuallyExcludes:  field.MutuallyExcludes,
-			Secret:            field.Secret,
-			Group:             field.Group,
+			Name:                           field.Name,
+			ShortDescription:               field.ShortDescription,
+			Description:                    field.Description,
+			Variable:                       field.Variable,
+			Type:                           field.Type.String(),
+			Default:                        field.Default,
+			Validator:                      field.Validator,
+			ValidationMessage:              field.ValidationMessage,
+			Separator:                      field.Separator,
+			AllowedValues:                  field.AllowedValues,
+			Required:                       field.Required,
+			MountPath:                      field.MountPath,
+			Requires:                       field.Requires,
+			MutuallyExcludes:               field.MutuallyExcludes,
+			Secret:                         field.Secret,
+			Group:                          field.Group,
+			ClusterObject:                  clusterMetadata.ClusterObject,
+			ClusterObjectFormat:            clusterMetadata.ClusterObjectFormat,
+			ClusterObjectNamespaceVariable: clusterMetadata.ClusterObjectNamespaceVariable,
+			ClusterObjectKindVariable:      clusterMetadata.ClusterObjectKindVariable,
+			ClusterObjectParentVariable:    clusterMetadata.ClusterObjectParentVariable,
 		})
 	}
 	return result

@@ -41,6 +41,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY server.py .
+COPY cluster_objects.py .
 COPY generated/ ./generated/
 
 # Create non-root user for security
