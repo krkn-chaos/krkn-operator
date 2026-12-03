@@ -30,21 +30,27 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
 	"github.com/krkn-chaos/krkn-operator/pkg/files"
 )
 
-// setupFilesTestHandler creates a test Handler with fake client
-func setupFilesTestHandler() *Handler {
+// setupFilesTestHandler creates a test Handler with fake client. Optional
+// interceptor funcs are applied to the fake client, e.g. to simulate API
+// failures for specific object types.
+func setupFilesTestHandler(interceptors ...interceptor.Funcs) *Handler {
 	scheme := runtime.NewScheme()
 	_ = krknv1alpha1.AddToScheme(scheme)
 	_ = corev1.AddToScheme(scheme)
 
-	fakeClient := fakeclient.NewClientBuilder().
-		WithScheme(scheme).
-		Build()
+	builder := fakeclient.NewClientBuilder().
+		WithScheme(scheme)
+	for _, funcs := range interceptors {
+		builder = builder.WithInterceptorFuncs(funcs)
+	}
+	fakeClient := builder.Build()
 
 	return &Handler{
 		client:    fakeClient,
