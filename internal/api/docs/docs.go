@@ -167,7 +167,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Create and download a backup archive of all operator configuration (admin-only)",
+                "description": "Create and download an encrypted backup archive of all operator configuration (admin-only). Pass the Base64-encoded X-Backup-Passphrase header to encrypt it. Plaintext output requires X-Backup-Allow-Unencrypted: true.",
                 "produces": [
                     "application/gzip"
                 ],
@@ -175,11 +175,31 @@ const docTemplate = `{
                     "backup"
                 ],
                 "summary": "Download operator configuration backup",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Passphrase to encrypt the archive",
+                        "name": "X-Backup-Passphrase",
+                        "in": "header"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Explicitly allow a plaintext archive",
+                        "name": "X-Backup-Allow-Unencrypted",
+                        "in": "header"
+                    }
+                ],
                 "responses": {
                     "200": {
-                        "description": "Backup archive (tar.gz)",
+                        "description": "Backup archive (tar.gz or tar.gz.enc)",
                         "schema": {
                             "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Passphrase required unless plaintext is explicitly allowed",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
                         }
                     },
                     "403": {
@@ -2302,7 +2322,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Upload a backup archive and restore all operator configuration (admin-only). Restore runs asynchronously and rechecks restored target connectivity when complete.",
+                "description": "Upload a backup archive and restore all operator configuration (admin-only). Restore runs asynchronously and rechecks restored target connectivity when complete. Encrypted archives require the Base64-encoded X-Backup-Passphrase header; plaintext archives require X-Backup-Allow-Unencrypted: true.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -2316,10 +2336,22 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "file",
-                        "description": "Backup archive (tar.gz)",
+                        "description": "Backup archive (tar.gz or tar.gz.enc)",
                         "name": "backup",
                         "in": "formData",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Passphrase to decrypt an encrypted archive",
+                        "name": "X-Backup-Passphrase",
+                        "in": "header"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Explicitly allow a plaintext archive",
+                        "name": "X-Backup-Allow-Unencrypted",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -3200,7 +3232,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve scenario configuration directly by KrknScenarioRun CR name",
+                "description": "Retrieve full configuration with view on every target, or a redacted shared view with access to one job; intent=replay requires run on every original target",
                 "produces": [
                     "application/json"
                 ],
@@ -3215,6 +3247,12 @@ const docTemplate = `{
                         "name": "scenarioRunName",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to replay to authorize an atomic replay of all original targets",
+                        "name": "intent",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -4955,6 +4993,19 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Key is one of run_uuid, severity, phase, or alertname.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is a case-insensitive substring; an empty value requires field presence.",
+                    "type": "string"
+                }
+            }
+        },
         "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.ClusterMetadata": {
             "type": "object",
             "properties": {
@@ -5220,19 +5271,6 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter": {
-            "type": "object",
-            "properties": {
-                "key": {
-                    "description": "Key is one of run_uuid, severity, phase, or alertname.",
-                    "type": "string"
-                },
-                "value": {
-                    "description": "Value is a case-insensitive substring; an empty value requires field presence.",
-                    "type": "string"
-                }
-            }
-        },
         "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.QueryAlertsRequest": {
             "type": "object",
             "properties": {
@@ -5330,7 +5368,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "sortBy": {
-                    "description": "SortBy selects scenario_type, start_timestamp, end_timestamp, or status.\nScenario-backed columns use Elasticsearch multi-value sorting (minimum\nvalue ascending, maximum descending); status sorts job_status. It must be\nprovided with SortOrder; omitted values retain the default timestamp-descending\nsort.",
+                    "description": "SortBy selects scenario_type, start_timestamp, end_timestamp, or status.\nThese values are derived from the same representative scenario and status\nsurfaced in each row. It must be provided with SortOrder; omitted values\nretain the default timestamp-descending sort.",
                     "type": "string"
                 },
                 "sortOrder": {
@@ -5457,7 +5495,7 @@ const docTemplate = `{
                     ]
                 },
                 "namespace": {
-                    "description": "Namespace is the target namespace from the run's first scenario.",
+                    "description": "Namespace is the target namespace from the representative scenario.",
                     "type": "string"
                 },
                 "run_uuid": {
@@ -5465,7 +5503,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "scenario_type": {
-                    "description": "ScenarioType is the chaos scenario type from the run's first scenario.",
+                    "description": "ScenarioType is the chaos scenario type from the representative scenario.",
                     "type": "string"
                 },
                 "scenarios": {

@@ -65,6 +65,7 @@ import (
 
 	httpSwagger "github.com/swaggo/http-swagger"
 	"golang.org/x/time/rate"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -119,16 +120,17 @@ const WebSocketAllowedOriginsEnv = "WEBSOCKET_ALLOWED_ORIGINS"
 //   - grpcServerAddr: gRPC server address
 //   - secretManager: JWT secret manager (must be started before API server receives traffic)
 //   - krknAI: Krkn-AI creation state and installation-level artifact service credentials
+//   - dynamicClient: Kubernetes dynamic client used by backup and restore
 //
 // Returns a new Server instance
-func NewServer(port int, k8sClient client.Client, clientset kubernetes.Interface, namespace, grpcServerAddr string, secretManager *auth.SecretManager, krknAI KrknAIServiceConfig) *Server {
-	return NewServerWithComponentNamespace(port, k8sClient, clientset, namespace, namespace, grpcServerAddr, secretManager, krknAI)
+func NewServer(port int, k8sClient client.Client, clientset kubernetes.Interface, namespace, grpcServerAddr string, secretManager *auth.SecretManager, krknAI KrknAIServiceConfig, dynamicClient dynamic.Interface) *Server {
+	return NewServerWithComponentNamespace(port, k8sClient, clientset, namespace, namespace, grpcServerAddr, secretManager, krknAI, dynamicClient)
 }
 
 // NewServerWithComponentNamespace creates a server whose component versions
 // are read from componentNamespace, independently of the Krkn resource namespace.
-func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientset kubernetes.Interface, namespace, componentNamespace, grpcServerAddr string, secretManager *auth.SecretManager, krknAI KrknAIServiceConfig) *Server {
-	handler := NewHandler(k8sClient, clientset, namespace, grpcServerAddr, secretManager, krknAI)
+func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientset kubernetes.Interface, namespace, componentNamespace, grpcServerAddr string, secretManager *auth.SecretManager, krknAI KrknAIServiceConfig, dynamicClient dynamic.Interface) *Server {
+	handler := NewHandler(k8sClient, clientset, namespace, grpcServerAddr, secretManager, krknAI, dynamicClient)
 	handler.componentNamespace = componentNamespace
 
 	// Create auth middleware using SecretManager
@@ -402,8 +404,9 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 		http.NotFound(w, r)
 	})
 
-	// Wrap mux with middleware chain: logging -> body size limit -> routes
-	// maxBodySize is 10MB, applied only to POST/PUT/PATCH requests
+	// Wrap mux with middleware chain: logging -> body size limit -> routes.
+	// maxBodySize is the default 10 MB limit for POST/PUT/PATCH requests;
+	// POST /restore uses maxUploadSize because it accepts backup archives.
 	const maxBodySize int64 = 10 << 20 // 10 MB
 	const discoveryResponseTimeout = krknaiserver.DefaultDiscoveryTimeout + 30*time.Second
 	server := &http.Server{
@@ -551,20 +554,32 @@ func maxBodySizeMiddleware(maxBytes int64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
+				limit := maxBodySizeForRequest(r, maxBytes)
 				// Fast path: reject when the declared size already exceeds the
 				// limit, returning a precise 413 without reading the body.
-				if r.ContentLength > maxBytes {
+				if r.ContentLength > limit {
 					writeJSONError(w, http.StatusRequestEntityTooLarge, ErrorResponse{
 						Error:   "request_entity_too_large",
 						Message: "Request body too large",
 					})
 					return
 				}
-				r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+				r.Body = http.MaxBytesReader(w, r.Body, limit)
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// maxBodySizeForRequest returns the body limit for a request. Restore uploads
+// are allowed to be larger than ordinary API writes because they contain a
+// complete backup archive; all other mutating requests retain the default
+// server limit.
+func maxBodySizeForRequest(r *http.Request, defaultLimit int64) int64 {
+	if r.Method == http.MethodPost && r.URL != nil && r.URL.Path == RestorePath {
+		return maxUploadSize
+	}
+	return defaultLimit
 }
 
 // loggingMiddleware is a logging middleware for HTTP requests.

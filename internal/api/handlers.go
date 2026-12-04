@@ -53,6 +53,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -333,6 +334,9 @@ type Handler struct {
 	userStatusChecker          auth.UserStatusChecker
 	artifactClient             *krknaiserver.Client
 	krknAIEnabled              bool
+	backupHandler              *backupHandler
+	baseCtx                    context.Context
+	baseCancel                 context.CancelFunc
 	// scenarioProviderFactory is injectable for API tests; production handlers
 	// use the krknctl-backed factory assigned by NewHandler.
 	scenarioProviderFactory      func(provider.Mode) (provider.ScenarioDataProvider, error)
@@ -351,11 +355,7 @@ type Handler struct {
 	// esClient is a long-lived, connection-pooling client shared across all
 	// telemetry queries so transports are reused rather than allocated per
 	// request.
-	esClient     *elasticsearch.Client
-	jobTracker   *JobTracker
-	restoreSlots chan struct{}
-	baseCtx      context.Context
-	baseCancel   context.CancelFunc
+	esClient *elasticsearch.Client
 }
 
 // KrknAIServiceConfig supplies installation-level feature state and artifact credentials.
@@ -368,7 +368,7 @@ type KrknAIServiceConfig struct {
 
 // NewHandler creates a new Handler.
 // Call Shutdown() during server teardown to cancel in-flight background jobs.
-func NewHandler(k8sClient client.Client, clientset kubernetes.Interface, namespace string, grpcServerAddr string, secretManager *auth.SecretManager, krknAI KrknAIServiceConfig) *Handler {
+func NewHandler(k8sClient client.Client, clientset kubernetes.Interface, namespace string, grpcServerAddr string, secretManager *auth.SecretManager, krknAI KrknAIServiceConfig, dynamicClient dynamic.Interface) *Handler {
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	return &Handler{
 		client:                       k8sClient,
@@ -382,20 +382,24 @@ func NewHandler(k8sClient client.Client, clientset kubernetes.Interface, namespa
 		groupDirectories:             make(map[string]identity.GroupDirectory),
 		artifactClient:               krknaiserver.New(krknAI.URL, krknAI.Token),
 		krknAIEnabled:                krknAI.Enabled,
+		backupHandler:                newBackupHandler(namespace, dynamicClient),
+		baseCtx:                      bgCtx,
+		baseCancel:                   bgCancel,
 		scenarioProviderFactory:      createScenarioProvider,
 		rollbackInspectorImage:       os.Getenv("KRKN_ROLLBACK_INSPECTOR_IMAGE"),
 		rollbackInspectorPullSecrets: os.Getenv("KRKN_ROLLBACK_INSPECTOR_PULL_SECRETS"),
 		esClient:                     elasticsearch.NewClient(),
-		jobTracker:                   NewJobTracker(),
-		restoreSlots:                 make(chan struct{}, maxActiveRestores),
-		baseCtx:                      bgCtx,
-		baseCancel:                   bgCancel,
 	}
 }
 
 // Shutdown cancels all in-flight background jobs.
 func (h *Handler) Shutdown() {
-	h.baseCancel()
+	if h.baseCancel != nil {
+		h.baseCancel()
+	}
+	if h.backupHandler != nil {
+		h.backupHandler.Shutdown()
+	}
 }
 
 // getTokenGenerator creates a TokenGenerator for JWT validation (used for WebSocket auth)

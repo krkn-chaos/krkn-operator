@@ -162,6 +162,10 @@ func (r *KrknGraphRunReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		logger.Info("skipping GraphRun while the CRD migration is pending", "graphRun", graphRun.Name)
 		return ctrl.Result{RequeueAfter: migrationGuardRequeue}, nil
 	}
+	if graphRun.Annotations[historyOnlyAnnotation] == "true" {
+		logger.Info("skipping restored history-only GraphRun", "graphRun", graphRun.Name)
+		return ctrl.Result{}, nil
+	}
 
 	// Add finalizer if not present
 	if !controllerutil.ContainsFinalizer(&graphRun, FinalizerName) {
