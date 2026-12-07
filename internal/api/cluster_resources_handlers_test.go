@@ -137,6 +137,36 @@ func TestGetClusterResourcesRejectsInvalidInputBeforeProviderCall(t *testing.T) 
 	}
 }
 
+func TestGetClusterResourcesAcceptsAdvertisedKinds(t *testing.T) {
+	stub := &resourceProviderStub{}
+	handler := newClusterResourceTestHandler(t, stub)
+	for _, resource := range []string{"namespaces", "nodes", "pods", "services", "pvcs", "vmi", "serviceaccounts"} {
+		t.Run(resource, func(t *testing.T) {
+			query := "id=target-1&cluster-name=shared&operator-name=operator-a&resource=" + resource
+			namespace := ""
+			if resource != "namespaces" && resource != "nodes" {
+				namespace = "team-a"
+				query += "&namespace=" + namespace
+			}
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/cluster-resources?"+query, nil)
+			response := httptest.NewRecorder()
+
+			handler.GetClusterResources(response, request)
+
+			if response.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+			}
+			if len(stub.requests) == 0 {
+				t.Fatal("provider was not called")
+			}
+			got := stub.requests[len(stub.requests)-1]
+			if got.Resource != resource || got.Namespace != namespace {
+				t.Fatalf("provider request = %+v, want resource %q in namespace %q", got, resource, namespace)
+			}
+		})
+	}
+}
+
 func TestGetClusterResourcesMapsProviderFailure(t *testing.T) {
 	stub := &resourceProviderStub{err: status.Error(codes.Unavailable, "private cluster detail")}
 	handler := newClusterResourceTestHandler(t, stub)

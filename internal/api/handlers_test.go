@@ -1649,13 +1649,6 @@ func TestConvertInputFieldsPreservesClusterObjectMetadata(t *testing.T) {
 	if err := json.Unmarshal([]byte(input), &fields); err != nil {
 		t.Fatal(err)
 	}
-	encodedField, err := json.Marshal(&fields[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(encodedField), `"cluster_object"`) {
-		t.Skip("pinned krknctl release does not yet expose cluster metadata")
-	}
 	encoded, err := json.Marshal(convertInputFields(fields))
 	if err != nil {
 		t.Fatal(err)

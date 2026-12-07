@@ -911,18 +911,6 @@ func (h *Handler) TargetsHandler(w http.ResponseWriter, r *http.Request) {
 func convertInputFields(fields []typing.InputField) []InputFieldResponse {
 	result := make([]InputFieldResponse, 0, len(fields))
 	for _, field := range fields {
-		// Read optional metadata through JSON until the operator's krknctl module
-		// can be bumped to a release that exposes these fields directly.
-		var clusterMetadata struct {
-			ClusterObject                  *string `json:"cluster_object"`
-			ClusterObjectFormat            *string `json:"cluster_object_format"`
-			ClusterObjectNamespaceVariable *string `json:"cluster_object_namespace_variable"`
-			ClusterObjectKindVariable      *string `json:"cluster_object_kind_variable"`
-			ClusterObjectParentVariable    *string `json:"cluster_object_parent_variable"`
-		}
-		if encoded, err := json.Marshal(&field); err == nil {
-			_ = json.Unmarshal(encoded, &clusterMetadata)
-		}
 		result = append(result, InputFieldResponse{
 			Name:                           field.Name,
 			ShortDescription:               field.ShortDescription,
@@ -940,11 +928,11 @@ func convertInputFields(fields []typing.InputField) []InputFieldResponse {
 			MutuallyExcludes:               field.MutuallyExcludes,
 			Secret:                         field.Secret,
 			Group:                          field.Group,
-			ClusterObject:                  clusterMetadata.ClusterObject,
-			ClusterObjectFormat:            clusterMetadata.ClusterObjectFormat,
-			ClusterObjectNamespaceVariable: clusterMetadata.ClusterObjectNamespaceVariable,
-			ClusterObjectKindVariable:      clusterMetadata.ClusterObjectKindVariable,
-			ClusterObjectParentVariable:    clusterMetadata.ClusterObjectParentVariable,
+			ClusterObject:                  field.ClusterObject,
+			ClusterObjectFormat:            field.ClusterObjectFormat,
+			ClusterObjectNamespaceVariable: field.ClusterObjectNamespaceVariable,
+			ClusterObjectKindVariable:      field.ClusterObjectKindVariable,
+			ClusterObjectParentVariable:    field.ClusterObjectParentVariable,
 		})
 	}
 	return result

@@ -4,7 +4,7 @@ import importlib
 import sys
 import types
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from generated import dataprovider_pb2
 from cluster_objects import list_object_page
@@ -38,6 +38,32 @@ class FakeCustom:
 
 
 class ClusterObjectPageTests(unittest.TestCase):
+    def test_advertised_core_resource_kinds_return_metadata(self):
+        cases = [
+            ("namespaces", "list_namespace", "", False),
+            ("nodes", "list_node", "", False),
+            ("pvcs", "list_namespaced_persistent_volume_claim", "team-a", False),
+            ("serviceaccounts", "list_service_account_for_all_namespaces", "", True),
+        ]
+        for resource, method_name, namespace, all_namespaces in cases:
+            with self.subTest(resource=resource):
+                method = Mock(return_value=SimpleNamespace(
+                    items=[SimpleNamespace(metadata=SimpleNamespace(
+                        name="target", namespace=namespace, labels={"app": "demo"},
+                    ))],
+                    metadata=SimpleNamespace(_continue=""),
+                ))
+                core = SimpleNamespace(**{method_name: method})
+
+                page = list_object_page(core, None, resource, namespace, all_namespaces, "")
+
+                if namespace:
+                    method.assert_called_once_with(namespace, limit=25)
+                else:
+                    method.assert_called_once_with(limit=25)
+                self.assertEqual(page.items[0].name, "target")
+                self.assertEqual(dict(page.items[0].labels), {"app": "demo"})
+
     def test_pod_page_returns_only_option_metadata_and_continue_token(self):
         core = FakeCore()
         page = list_object_page(core, None, "pods", "team-a", False, "previous")
