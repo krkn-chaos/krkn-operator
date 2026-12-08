@@ -41,7 +41,7 @@ func TestDispatchAsMCPClient_SetsMCPClientClaims(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}
 
-	res, err := h.dispatchAsMCPClient(t.Context(), "ci-bot", http.MethodGet, "/api/v1/x", nil, nil, nil, fn)
+	res, err := h.dispatchAsCaller(t.Context(), mcpserver.Principal{MCPClientName: "ci-bot"}, http.MethodGet, "/api/v1/x", nil, nil, nil, fn)
 	if err != nil {
 		t.Fatalf("dispatchAsMCPClient failed: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestDispatchAsMCPClient_PathAndBody(t *testing.T) {
 	}
 
 	query := url.Values{"a": []string{"b"}}
-	res, err := h.dispatchAsMCPClient(t.Context(), "ci-bot", http.MethodPost, ScenariosRunPath, query, map[string]string{"k": "v"}, map[string]string{"X-Test": "1"}, fn)
+	res, err := h.dispatchAsCaller(t.Context(), mcpserver.Principal{MCPClientName: "ci-bot"}, http.MethodPost, ScenariosRunPath, query, map[string]string{"k": "v"}, map[string]string{"X-Test": "1"}, fn)
 	if err != nil {
 		t.Fatalf("dispatchAsMCPClient failed: %v", err)
 	}

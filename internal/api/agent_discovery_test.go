@@ -301,5 +301,5 @@ func TestAgentWhoAmI_NoCredentialValues(t *testing.T) {
 	for k := range raw {
 		keys = append(keys, k)
 	}
-	assert.ElementsMatch(t, []string{"mcpClientName", "groups", "tokenExpiresAt", "permissions"}, keys)
+	assert.ElementsMatch(t, []string{"mcpClientName", "groups", "tokenExpiresAt", "permissions", "principalKind"}, keys)
 }

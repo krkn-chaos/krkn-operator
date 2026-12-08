@@ -47,7 +47,7 @@ func (h *Handler) AgentCreateGraphRun(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -62,7 +62,7 @@ func (h *Handler) AgentCreateGraphRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).CreateGraphRunDirect(r.Context(), mcpClient.Principal(), GraphRunCreateRequest{
+	out, err := (&mcpBackend{h: h}).CreateGraphRunDirect(r.Context(), caller.Principal(), GraphRunCreateRequest{
 		Graph:              agentGraphToAPI(req.Graph),
 		TargetRequestID:    req.TargetRequestID,
 		TargetClusters:     req.TargetClusters,
@@ -88,7 +88,7 @@ func (h *Handler) AgentCancelGraphRun(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -97,7 +97,7 @@ func (h *Handler) AgentCancelGraphRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).CancelGraphRun(r.Context(), mcpClient.Principal(), req.GraphRunName)
+	out, err := (&mcpBackend{h: h}).CancelGraphRun(r.Context(), caller.Principal(), req.GraphRunName)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

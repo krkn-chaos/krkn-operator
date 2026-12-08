@@ -43,7 +43,7 @@ func (h *Handler) AgentListGraphRuns(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -58,7 +58,7 @@ func (h *Handler) AgentListGraphRuns(w http.ResponseWriter, r *http.Request) {
 		Limit:     req.Limit,
 		Offset:    req.Offset,
 	}
-	out, err := (&mcpBackend{h: h}).ListGraphRuns(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).ListGraphRuns(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -82,7 +82,7 @@ func (h *Handler) AgentGetGraphRun(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -92,7 +92,7 @@ func (h *Handler) AgentGetGraphRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.GraphRunRefInput{GraphRunName: req.GraphRunName}
-	out, err := (&mcpBackend{h: h}).GetGraphRun(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).GetGraphRun(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

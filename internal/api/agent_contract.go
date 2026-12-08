@@ -316,6 +316,11 @@ type AgentWhoAmIResponse struct {
 	Groups         []string                       `json:"groups"`
 	TokenExpiresAt time.Time                      `json:"tokenExpiresAt"`
 	Permissions    []AgentClusterPermissionOutput `json:"permissions"`
+	// PrincipalKind is "mcpClient" or "user"; UserID and Username identify a
+	// human caller and are empty for mcpClients.
+	PrincipalKind string `json:"principalKind"`
+	UserID        string `json:"userId,omitempty"`
+	Username      string `json:"username,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -869,15 +874,16 @@ type AgentGraphConfigWorkspaceRef struct {
 }
 
 // AgentGraphConfigNodeOutput is the allowlisted projection of one graph
-// node. The legacy ignored Image field is deliberately absent; every other
-// GraphScenarioNode field is mirrored with its exact JSON tag so the payload
-// round-trips into graph run creation.
+// node. The legacy ignored Image field is deliberately absent. Environment
+// VALUES are never returned: like the scenario run config, a node exposes the
+// sorted environment variable NAMES only (envKeys), because values may hold
+// secrets. Every other GraphScenarioNode field keeps its JSON tag.
 type AgentGraphConfigNodeOutput struct {
 	Comment            string                        `json:"_comment,omitempty"`
 	Scenario           AgentGraphConfigScenarioRef   `json:"scenario"`
 	Name               string                        `json:"name,omitempty"`
 	RegistryName       string                        `json:"registryName,omitempty"`
-	Env                map[string]string             `json:"env,omitempty"`
+	EnvKeys            []string                      `json:"envKeys,omitempty"`
 	Volumes            map[string]string             `json:"volumes,omitempty"`
 	Workspace          *AgentGraphConfigWorkspaceRef `json:"workspace,omitempty"`
 	RollbackEnabled    bool                          `json:"rollbackEnabled,omitempty"`
@@ -886,11 +892,12 @@ type AgentGraphConfigNodeOutput struct {
 	CloudCredentialRef string                        `json:"cloudCredentialRef,omitempty"`
 }
 
-// AgentGraphRunConfigResponse is the replay-safe creation payload rebuilt
-// from an explicit field allowlist (never a raw object dump of the stored
-// run): graph, target request and clusters, caller-visible categories, the
-// replayable cloud credential reference and maxRetries. Owner, status and
-// other stored fields are absent.
+// AgentGraphRunConfigResponse is the redacted run configuration rebuilt from
+// an explicit field allowlist (never a raw object dump of the stored run):
+// graph (environment names only), target request and clusters,
+// caller-visible categories, the cloud credential reference and maxRetries.
+// Owner, status, environment values and other stored fields are absent. To
+// re-run a graph use replay, which reconstructs the stored values server-side.
 type AgentGraphRunConfigResponse struct {
 	Graph              map[string]AgentGraphConfigNodeOutput `json:"graph"`
 	TargetRequestID    string                                `json:"targetRequestId"`

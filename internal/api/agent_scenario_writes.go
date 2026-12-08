@@ -52,7 +52,7 @@ func (h *Handler) AgentRunScenario(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -80,7 +80,7 @@ func (h *Handler) AgentRunScenario(w http.ResponseWriter, r *http.Request) {
 		ResiliencyScoreEnabled:  req.ResiliencyScoreEnabled,
 		IdempotencyKey:          req.IdempotencyKey,
 	}
-	out, err := (&mcpBackend{h: h}).RunScenario(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).RunScenario(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -97,7 +97,7 @@ func (h *Handler) AgentReplayScenarioRun(w http.ResponseWriter, r *http.Request)
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -114,7 +114,7 @@ func (h *Handler) AgentReplayScenarioRun(w http.ResponseWriter, r *http.Request)
 		TargetRequestID: req.TargetRequestID,
 		CustomRunName:   req.CustomRunName,
 	}
-	out, err := (&mcpBackend{h: h}).ReplayScenarioRun(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).ReplayScenarioRun(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

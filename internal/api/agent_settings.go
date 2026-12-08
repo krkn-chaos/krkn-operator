@@ -58,7 +58,7 @@ func (h *Handler) AgentGetSignatureVerification(w http.ResponseWriter, r *http.R
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -67,7 +67,7 @@ func (h *Handler) AgentGetSignatureVerification(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).GetSignatureVerification(r.Context(), mcpClient.Principal())
+	out, err := (&mcpBackend{h: h}).GetSignatureVerification(r.Context(), caller.Principal())
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -85,7 +85,7 @@ func (h *Handler) AgentGetScenarioGlobals(w http.ResponseWriter, r *http.Request
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -94,7 +94,7 @@ func (h *Handler) AgentGetScenarioGlobals(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).GetScenarioGlobals(r.Context(), mcpClient.Principal(),
+	out, err := (&mcpBackend{h: h}).GetScenarioGlobals(r.Context(), caller.Principal(),
 		agentScenarioGlobalsInput(req))
 	if err != nil {
 		agentWriteBackendError(w, r, err)
@@ -111,11 +111,11 @@ type agentScenarioGlobalsInput struct {
 }
 
 // GetSignatureVerification dispatches the operator's GET branch of
-// SignatureVerificationSettingsHandler in-process as the mcpClient. The
+// SignatureVerificationSettingsHandler in-process as the caller. The
 // operator gate requires only authentication for GET, so every authenticated
 // mcpClient may read the effective value.
 func (b *mcpBackend) GetSignatureVerification(ctx context.Context, p mcpserver.Principal) (SignatureVerificationSettingsResponse, error) {
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, http.MethodGet,
+	res, err := b.h.dispatchAsCaller(ctx, p, http.MethodGet,
 		SignatureVerificationSettingsPath, nil, nil, nil, b.h.SignatureVerificationSettingsHandler)
 	if err != nil {
 		return SignatureVerificationSettingsResponse{}, errMCPInternal()
@@ -131,7 +131,7 @@ func (b *mcpBackend) GetSignatureVerification(ctx context.Context, p mcpserver.P
 }
 
 // GetScenarioGlobals dispatches POST /api/v1/scenarios/globals/{name} to
-// PostScenarioGlobals in-process as the mcpClient. The backing handler is
+// PostScenarioGlobals in-process as the caller. The backing handler is
 // read-only (registry round-trip only, no operator state mutated) and uses
 // the same registry dispatch/access rules as the scenario-detail read.
 func (b *mcpBackend) GetScenarioGlobals(ctx context.Context, p mcpserver.Principal, in agentScenarioGlobalsInput) (mcpserver.ScenarioDetailOutput, error) {
@@ -141,7 +141,7 @@ func (b *mcpBackend) GetScenarioGlobals(ctx context.Context, p mcpserver.Princip
 		req.RegistryName = &name
 	}
 	path := ScenariosGlobalsPath + "/" + in.ScenarioName
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, http.MethodPost, path, nil, req, nil, b.h.PostScenarioGlobals)
+	res, err := b.h.dispatchAsCaller(ctx, p, http.MethodPost, path, nil, req, nil, b.h.PostScenarioGlobals)
 	if err != nil {
 		return mcpserver.ScenarioDetailOutput{}, errMCPInternal()
 	}

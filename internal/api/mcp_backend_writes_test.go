@@ -302,7 +302,7 @@ func TestMCPRunScenario_IdempotencyKeyConflictReturnsExisting(t *testing.T) {
 	// no idempotency label (as after a label-patch failure).
 	key := "recover-key"
 	existing := &krknv1alpha1.KrknScenarioRun{
-		ObjectMeta: metav1.ObjectMeta{Name: idempotentRunName("ci-bot", key), Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: idempotentRunName("mcpclient:ci-bot", key), Namespace: "default"},
 		Spec: krknv1alpha1.KrknScenarioRunSpec{
 			TargetRequestID: "tr1",
 			TargetClusters:  map[string][]string{"krkn-operator": {"cluster-a"}},
@@ -338,7 +338,7 @@ func TestMCPRunScenario_IdempotencyKeyConflictNotOtherOwnersRun(t *testing.T) {
 
 	key := "foreign-key"
 	foreign := &krknv1alpha1.KrknScenarioRun{
-		ObjectMeta: metav1.ObjectMeta{Name: idempotentRunName("ci-bot", key), Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: idempotentRunName("mcpclient:ci-bot", key), Namespace: "default"},
 		Spec: krknv1alpha1.KrknScenarioRunSpec{
 			TargetRequestID: "tr1",
 			TargetClusters:  map[string][]string{"krkn-operator": {"cluster-a"}},

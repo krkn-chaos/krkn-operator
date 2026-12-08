@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -112,7 +113,7 @@ func TestMCPBackend_WhoAmI(t *testing.T) {
 	srv := newMCPServerTest(t, group, mcpClient)
 	backend := &mcpBackend{h: srv.handler}
 
-	out, err := backend.WhoAmI(context.Background(), mcpPrincipal(mcpClientNameCIBot))
+	out, err := backend.WhoAmI(context.Background(), mcpPrincipal(mcpClientNameCIBot), time.Time{})
 	if err != nil {
 		t.Fatalf("WhoAmI failed: %v", err)
 	}

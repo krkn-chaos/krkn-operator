@@ -68,7 +68,7 @@ func (h *Handler) AgentListFiles(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -93,7 +93,7 @@ func (h *Handler) AgentListFiles(w http.ResponseWriter, r *http.Request) {
 	if req.FilePurpose != "" {
 		query.Set("filePurpose", req.FilePurpose)
 	}
-	res, err := h.dispatchAsMCPClient(r.Context(), mcpClient.Principal().MCPClientName,
+	res, err := h.dispatchAsCaller(r.Context(), caller.Principal(),
 		http.MethodGet, FilesAvailablePath, query, nil, nil, h.ListAvailableFiles)
 	if err != nil {
 		agentWriteEnvelope(w, r, AgentInternalError())
@@ -147,7 +147,7 @@ func (h *Handler) AgentUploadFile(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -168,7 +168,7 @@ func (h *Handler) AgentUploadFile(w http.ResponseWriter, r *http.Request) {
 		AvailableToAll: req.AvailableToAll,
 		FilePurpose:    req.FilePurpose,
 	}
-	res, err := h.dispatchAsMCPClient(r.Context(), mcpClient.Principal().MCPClientName,
+	res, err := h.dispatchAsCaller(r.Context(), caller.Principal(),
 		http.MethodPost, FilesPath, nil, body, nil, h.CreateFile)
 	if err != nil {
 		agentWriteEnvelope(w, r, AgentInternalError())
@@ -196,7 +196,7 @@ func (h *Handler) AgentDeleteFile(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -209,7 +209,7 @@ func (h *Handler) AgentDeleteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := h.dispatchAsMCPClient(r.Context(), mcpClient.Principal().MCPClientName,
+	res, err := h.dispatchAsCaller(r.Context(), caller.Principal(),
 		http.MethodDelete, FilesPath+"/"+req.FileID, nil, nil, nil, h.DeleteFile)
 	if err != nil {
 		agentWriteEnvelope(w, r, AgentInternalError())

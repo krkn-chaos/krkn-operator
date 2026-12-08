@@ -37,13 +37,19 @@ import (
 // maxDispatchBody caps the buffered dispatch response at 8 MiB.
 const maxDispatchBody = 8 << 20
 
-// withMCPClientClaims returns a context carrying mcpClient claims, so dispatched
-// requests pass through the existing authorization middleware unchanged.
-func withMCPClientClaims(ctx context.Context, mcpClientName string) context.Context {
+// withPrincipalClaims returns a context carrying the caller's session claims,
+// so dispatched requests pass through the existing authorization middleware
+// unchanged. Machine callers get mcpClient claims; human callers already carry
+// their verified claims on ctx (attached at agent authentication), which are
+// kept as-is so external group mappings resolve exactly as at sign-in.
+func withPrincipalClaims(ctx context.Context, p mcpserver.Principal) context.Context {
+	if p.IsUser() {
+		return ctx
+	}
 	return context.WithValue(ctx, auth.UserClaimsKey, &auth.Claims{
-		UserID: "mcpclient:" + mcpClientName,
+		UserID: "mcpclient:" + p.MCPClientName,
 		Role:   string(auth.RoleMCPClient),
-		Name:   mcpClientName,
+		Name:   p.MCPClientName,
 	})
 }
 
@@ -84,10 +90,10 @@ func (w *bufferedResponseWriter) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
-// dispatchAsMCPClient invokes an existing REST handler in-process with mcpClient
-// claims in the context, so every existing validation runs unchanged. path
-// must be the real REST path because handlers parse r.URL.Path.
-func (h *Handler) dispatchAsMCPClient(ctx context.Context, mcpClientName, method, path string, query url.Values, body any, headers map[string]string, fn http.HandlerFunc) (dispatchResult, error) {
+// dispatchAsCaller invokes an existing REST handler in-process with the
+// caller's claims in the context, so every existing validation runs unchanged.
+// path must be the real REST path because handlers parse r.URL.Path.
+func (h *Handler) dispatchAsCaller(ctx context.Context, p mcpserver.Principal, method, path string, query url.Values, body any, headers map[string]string, fn http.HandlerFunc) (dispatchResult, error) {
 	var jsonBody []byte
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -101,7 +107,7 @@ func (h *Handler) dispatchAsMCPClient(ctx context.Context, mcpClientName, method
 	if len(query) > 0 {
 		target = path + "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(withMCPClientClaims(ctx, mcpClientName), method, target, bytes.NewReader(jsonBody))
+	req, err := http.NewRequestWithContext(withPrincipalClaims(ctx, p), method, target, bytes.NewReader(jsonBody))
 	if err != nil {
 		return dispatchResult{}, fmt.Errorf("failed to build dispatch request: %w", err)
 	}
@@ -166,9 +172,9 @@ func backendErrorFromDispatch(res dispatchResult) error {
 // clusterPerms maps a cluster API URL to the MCP client's allowed actions.
 type clusterPerms map[string]map[groupauth.Action]bool
 
-// mcpClientClusterPerms resolves the MCP client's per-cluster permissions.
-func (h *Handler) mcpClientClusterPerms(ctx context.Context, mcpClientName string) (clusterPerms, error) {
-	groups, err := groupauth.GetUserGroups(ctx, h.client, "mcpclient:"+mcpClientName, h.namespace)
+// mcpClientClusterPerms resolves the caller's per-cluster permissions.
+func (h *Handler) mcpClientClusterPerms(ctx context.Context, principalID string) (clusterPerms, error) {
+	groups, err := groupauth.GetUserGroups(ctx, h.client, principalID, h.namespace)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve mcpClient groups: %w", err)
 	}

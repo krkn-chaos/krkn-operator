@@ -52,7 +52,7 @@ func (h *Handler) AgentCancelJob(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -65,7 +65,7 @@ func (h *Handler) AgentCancelJob(w http.ResponseWriter, r *http.Request) {
 		ScenarioRunName: req.ScenarioRunName,
 		JobID:           req.JobID,
 	}
-	out, err := (&mcpBackend{h: h}).CancelJob(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).CancelJob(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -82,7 +82,7 @@ func (h *Handler) AgentDeleteScenarioRun(w http.ResponseWriter, r *http.Request)
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -92,7 +92,7 @@ func (h *Handler) AgentDeleteScenarioRun(w http.ResponseWriter, r *http.Request)
 	}
 
 	in := mcpserver.ScenarioRunRefInput{ScenarioRunName: req.ScenarioRunName}
-	out, err := (&mcpBackend{h: h}).DeleteCompleteScenarioRun(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).DeleteCompleteScenarioRun(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

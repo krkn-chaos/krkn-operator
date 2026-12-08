@@ -42,7 +42,7 @@ func (h *Handler) AgentListScenarioRuns(w http.ResponseWriter, r *http.Request) 
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -58,7 +58,7 @@ func (h *Handler) AgentListScenarioRuns(w http.ResponseWriter, r *http.Request) 
 		Limit:        req.Limit,
 		Offset:       req.Offset,
 	}
-	out, err := (&mcpBackend{h: h}).ListScenarioRuns(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).ListScenarioRuns(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -73,7 +73,7 @@ func (h *Handler) AgentGetScenarioRun(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -83,7 +83,7 @@ func (h *Handler) AgentGetScenarioRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.ScenarioRunRefInput{ScenarioRunName: req.ScenarioRunName}
-	out, err := (&mcpBackend{h: h}).GetScenarioRun(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).GetScenarioRun(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

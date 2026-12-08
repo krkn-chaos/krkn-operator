@@ -37,7 +37,7 @@ func (b *mcpBackend) graphRunVisible(ctx context.Context, p mcpserver.Principal,
 		logMCP(ctx, "graph run target request unresolvable, hiding run", "graphRun", gr.Name)
 		return mcpserver.GraphRunOutput{}, false
 	}
-	perms, err := b.h.mcpClientClusterPerms(ctx, p.MCPClientName)
+	perms, err := b.h.mcpClientClusterPerms(ctx, p.ID())
 	if err != nil {
 		return mcpserver.GraphRunOutput{}, false
 	}
@@ -58,7 +58,7 @@ func (b *mcpBackend) ListGraphRuns(ctx context.Context, p mcpserver.Principal, i
 		if in.Phase != "" && gr.Status.Phase != in.Phase {
 			continue
 		}
-		if in.OwnedByMe && gr.Spec.OwnerUserID != "mcpclient:"+p.MCPClientName {
+		if in.OwnedByMe && gr.Spec.OwnerUserID != p.ID() {
 			continue
 		}
 		out, ok := b.graphRunVisible(ctx, p, gr)
@@ -110,7 +110,7 @@ func (b *mcpBackend) GetGraphRun(ctx context.Context, p mcpserver.Principal, in 
 
 // ListWorkflows dispatches GET /api/v1/workflows/available as the mcpClient.
 func (b *mcpBackend) ListWorkflows(ctx context.Context, p mcpserver.Principal, _ struct{}) (mcpserver.ListWorkflowsOutput, error) {
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "GET", WorkflowsAvailablePath, nil, nil, nil, b.h.ListAvailableWorkflows)
+	res, err := b.h.dispatchAsCaller(ctx, p, "GET", WorkflowsAvailablePath, nil, nil, nil, b.h.ListAvailableWorkflows)
 	if err != nil {
 		return mcpserver.ListWorkflowsOutput{}, errMCPInternal()
 	}
@@ -138,7 +138,7 @@ func (b *mcpBackend) ListWorkflows(ctx context.Context, p mcpserver.Principal, _
 // the graph. 404 and 403 from dispatch both map to not_found so workflow
 // existence does not leak.
 func (b *mcpBackend) GetWorkflow(ctx context.Context, p mcpserver.Principal, in mcpserver.WorkflowRefInput) (mcpserver.WorkflowOutput, error) {
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "GET", WorkflowsPath+"/"+in.WorkflowID, nil, nil, nil, b.h.GetWorkflow)
+	res, err := b.h.dispatchAsCaller(ctx, p, "GET", WorkflowsPath+"/"+in.WorkflowID, nil, nil, nil, b.h.GetWorkflow)
 	if err != nil {
 		return mcpserver.WorkflowOutput{}, errMCPInternal()
 	}

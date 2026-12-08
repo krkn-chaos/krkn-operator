@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -72,7 +73,7 @@ type stubBackend struct {
 	err    error
 }
 
-func (s *stubBackend) WhoAmI(ctx context.Context, p Principal) (WhoAmIOutput, error) {
+func (s *stubBackend) WhoAmI(ctx context.Context, p Principal, tokenExpiresAt time.Time) (WhoAmIOutput, error) {
 	return s.whoami, s.err
 }
 

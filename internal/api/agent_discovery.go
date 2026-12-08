@@ -62,7 +62,7 @@ func (h *Handler) AgentWhoAmI(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -71,7 +71,7 @@ func (h *Handler) AgentWhoAmI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).WhoAmI(r.Context(), mcpClient.Principal())
+	out, err := (&mcpBackend{h: h}).WhoAmI(r.Context(), caller.Principal(), caller.ExpiresAt)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -88,7 +88,7 @@ func (h *Handler) AgentListClusters(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -98,7 +98,7 @@ func (h *Handler) AgentListClusters(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.ListClustersInput{TargetRequestID: req.TargetRequestID}
-	out, err := (&mcpBackend{h: h}).ListClusters(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).ListClusters(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -118,11 +118,16 @@ func agentRequirePost(w http.ResponseWriter, r *http.Request) bool {
 
 // agentAuthenticate authenticates the request and renders the safe auth error
 // envelope on failure (401 unauthenticated / 403 forbidden / 500 internal).
-// It never echoes token material.
-func (h *Handler) agentAuthenticate(w http.ResponseWriter, r *http.Request) (AgentMCPClientContext, bool) {
-	mcpClient, err := h.AuthenticateAgent(r.Context(), r)
+// It never echoes token material. On success it returns the verified caller
+// together with the request, whose context carries the caller's session
+// claims for human callers, so group authorization inside handlers resolves
+// the caller's external groups exactly as console sign-in does. Handlers must
+// use the returned request (passing the original one on would drop the
+// claims).
+func (h *Handler) agentAuthenticate(w http.ResponseWriter, r *http.Request) (AgentCallerContext, *http.Request, bool) {
+	caller, err := h.AuthenticateAgent(r.Context(), r)
 	if err == nil {
-		return mcpClient, true
+		return caller, r.WithContext(caller.authContext(r.Context())), true
 	}
 
 	var env AgentErrorEnvelope
@@ -137,7 +142,7 @@ func (h *Handler) agentAuthenticate(w http.ResponseWriter, r *http.Request) (Age
 		env = AgentInternalError()
 	}
 	agentWriteEnvelope(w, r, env)
-	return AgentMCPClientContext{}, false
+	return AgentCallerContext{}, r, false
 }
 
 // agentDecodeBody decodes the typed request body into target. An empty body
@@ -218,6 +223,9 @@ func agentWhoAmIResponseFrom(out mcpserver.WhoAmIOutput) AgentWhoAmIResponse {
 		Groups:         out.Groups,
 		TokenExpiresAt: out.TokenExpiresAt,
 		Permissions:    permissions,
+		PrincipalKind:  out.PrincipalKind,
+		UserID:         out.UserID,
+		Username:       out.Username,
 	}
 }
 

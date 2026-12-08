@@ -48,7 +48,7 @@ func (h *Handler) AgentCreateWorkflow(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -60,7 +60,7 @@ func (h *Handler) AgentCreateWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).CreateWorkflow(r.Context(), mcpClient.Principal(), workflows.CreateWorkflowRequest{
+	out, err := (&mcpBackend{h: h}).CreateWorkflow(r.Context(), caller.Principal(), workflows.CreateWorkflowRequest{
 		WorkflowName:   req.WorkflowName,
 		Description:    req.Description,
 		Graph:          agentGraphToAPI(req.Graph),
@@ -86,7 +86,7 @@ func (h *Handler) AgentUpdateWorkflow(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -98,7 +98,7 @@ func (h *Handler) AgentUpdateWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).UpdateWorkflow(r.Context(), mcpClient.Principal(), req.WorkflowID, workflows.UpdateWorkflowRequest{
+	out, err := (&mcpBackend{h: h}).UpdateWorkflow(r.Context(), caller.Principal(), req.WorkflowID, workflows.UpdateWorkflowRequest{
 		WorkflowName:   req.WorkflowName,
 		Description:    req.Description,
 		Graph:          agentGraphToAPI(req.Graph),
@@ -125,7 +125,7 @@ func (h *Handler) AgentDeleteWorkflow(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -134,7 +134,7 @@ func (h *Handler) AgentDeleteWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).DeleteWorkflow(r.Context(), mcpClient.Principal(), req.WorkflowID)
+	out, err := (&mcpBackend{h: h}).DeleteWorkflow(r.Context(), caller.Principal(), req.WorkflowID)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

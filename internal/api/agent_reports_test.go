@@ -346,7 +346,7 @@ func TestAgentGraphRunConfig(t *testing.T) {
 		assert.Equal(t, "scenario-x", got.Scenario.Name)
 		require.NotNil(t, got.Scenario.Private)
 		assert.False(t, *got.Scenario.Private)
-		assert.Equal(t, map[string]string{"API_KEY": "zzz"}, got.Env)
+		assert.Equal(t, []string{"API_KEY"}, got.EnvKeys)
 		assert.Equal(t, map[string]string{"/tmp/knobs": "knobs.yaml"}, got.Volumes)
 		require.NotNil(t, got.DependsOn)
 		assert.Equal(t, "node-0", *got.DependsOn)
@@ -365,6 +365,10 @@ func TestAgentGraphRunConfig(t *testing.T) {
 		assert.NotContains(t, w.Body.String(), "nodeStatuses")
 		assert.NotContains(t, w.Body.String(), "phase")
 		assert.NotContains(t, w.Body.String(), "cat-hidden")
+		// Environment values never leave the operator: only names are returned.
+		assert.NotContains(t, w.Body.String(), "zzz", "env values must be redacted")
+		assert.NotContains(t, w.Body.String(), `"env"`, "the env map must not be present")
+		assert.Contains(t, w.Body.String(), `"envKeys":["API_KEY"]`)
 		assert.NotContains(t, w.Body.String(), "\"image\"", "legacy ignored image field is not part of the payload")
 	})
 
@@ -400,4 +404,22 @@ func TestAgentGraphRunConfig(t *testing.T) {
 		assert.Equal(t, http.StatusConflict, w.Code, "body: %s", w.Body.String())
 		assert.Equal(t, CodeConflict, decodeAgentEnvelope(t, w).Error.Code)
 	})
+}
+
+// TestAgentGraphConfigNodeRedactsEnvValues proves the node projection keeps
+// environment names (sorted) and drops every value, and omits the field when
+// the node has no environment.
+func TestAgentGraphConfigNodeRedactsEnvValues(t *testing.T) {
+	node := krknv1alpha1.GraphScenarioNode{Env: map[string]string{"ZED": "z-secret", "ALPHA": "a-secret", "MID": ""}}
+	out := agentGraphConfigNodeFrom(node)
+	assert.Equal(t, []string{"ALPHA", "MID", "ZED"}, out.EnvKeys)
+
+	raw, err := json.Marshal(out)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "secret")
+	assert.NotContains(t, string(raw), `"env"`)
+
+	empty, err := json.Marshal(agentGraphConfigNodeFrom(krknv1alpha1.GraphScenarioNode{}))
+	require.NoError(t, err)
+	assert.NotContains(t, string(empty), "envKeys", "envKeys is omitted when there is no environment")
 }

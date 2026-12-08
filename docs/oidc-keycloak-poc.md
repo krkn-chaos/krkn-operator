@@ -36,15 +36,34 @@ Create body example:
   "adminClientSecret": "<group-reader-secret>",
   "caCert": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----",
   "skipTLSVerify": false,
-  "enabled": false
+  "enabled": false,
+  "agentTokensEnabled": false,
+  "agentAudience": "krkn-operator"
 }
 ```
 
-`PATCH` accepts `displayName`, client IDs/secrets, `redirectUrl`, `caCert`, `skipTLSVerify`, and `enabled`; omitted secrets and CA certificates retain their existing values. Send an empty `caCert` to remove a configured CA. The additional PEM CA is added to the operator's system trust roots for OIDC discovery, token exchange, and group discovery. `skipTLSVerify` disables certificate and hostname verification for that provider; prefer a trusted CA and use this option only on a network you trust. Admin responses expose `hasCACert` and `skipTLSVerify`, but never return certificate or secret contents. Group discovery credentials are optional until group import is needed. A disabled provider disappears from the public login list, rejects new login/callback requests, and causes existing HTTP and WebSocket sessions from that provider to fail the live identity check. Every enable/disable transition rotates a private session epoch, so old sessions stay invalid after re-enabling; users must log in again.
+`PATCH` accepts `displayName`, client IDs/secrets, `redirectUrl`, `caCert`, `skipTLSVerify`, `enabled`, `agentTokensEnabled`, and `agentAudience`; omitted secrets and CA certificates retain their existing values. Send an empty `caCert` to remove a configured CA. The additional PEM CA is added to the operator's system trust roots for OIDC discovery, token exchange, and group discovery. `skipTLSVerify` disables certificate and hostname verification for that provider; prefer a trusted CA and use this option only on a network you trust. Admin responses expose `hasCACert` and `skipTLSVerify`, but never return certificate or secret contents. Group discovery credentials are optional until group import is needed. A disabled provider disappears from the public login list, rejects new login/callback requests, and causes existing HTTP and WebSocket sessions from that provider to fail the live identity check. Every enable/disable transition rotates a private session epoch, so old sessions stay invalid after re-enabling; users must log in again.
 
 `DELETE /api/v1/identity-providers/{id}` disables a Secret-backed provider, rotates its session epoch, clears its remote group mappings, then replaces its credentials with a hidden, credential-free tombstone. This ordering revokes sessions before cleanup, prevents new API group mappings while deletion is in progress, and makes retries safe after partial failures. `POST` may reuse the ID once cleanup has completed. User records and blacklist entries are retained. Deleting the `keycloak` Secret override is rejected with `409 environment_provider` when environment credentials would become active again.
 
 Deletion returns `204` when complete, including when retrying a completed deletion; `404 not_found` when no provider exists; `409 environment_provider` when the configured provider is environment-backed or deleting an override would reactivate one; and `500 internal_error` if mapping cleanup or tombstone persistence fails. On a `500`, the provider remains disabled and marked for deletion; mappings may already have been removed, so retry the same DELETE request. The API serializes group mapping writes with provider deletion and verifies that no mappings remain before leaving the tombstone.
+
+### Agent tokens
+
+A provider can additionally issue tokens that the agent facade
+(`/api/v1/agent/*`) accepts. Set `agentTokensEnabled` to `true` and
+`agentAudience` to the audience those tokens must carry (for example
+`krkn-operator`); enabling without an audience is rejected. Tokens are
+verified against the provider's published JWKS with the same issuer, CA and
+TLS settings as console login, so a token minted for another consumer of the
+same provider is never accepted. The verified identity maps to the operator
+user account exactly as console sign-in does, and the caller's krkn groups
+come from the same external group mappings. The identity provider must
+include the audience and a groups claim in the issued access tokens (in
+Keycloak: an audience mapper and a group membership mapper on a client scope
+requested by, or exchanged through, the relying party). Machine callers
+without an identity provider continue to use opaque MCP client tokens; both
+credential types are accepted side by side.
 
 The public login-choice endpoint is `GET /api/v1/auth/providers`; it returns only enabled providers with `id`, `type`, `displayName`, and `loginUrl`. The companion console renders its "Log in with …" links from this response.
 

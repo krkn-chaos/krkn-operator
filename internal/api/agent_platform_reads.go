@@ -75,7 +75,7 @@ func (h *Handler) AgentListRegistries(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -84,7 +84,7 @@ func (h *Handler) AgentListRegistries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := h.dispatchAsMCPClient(r.Context(), mcpClient.MCPClientName, http.MethodGet, RegistriesAvailablePath, nil, nil, nil, h.ListAvailableRegistries)
+	res, err := h.dispatchAsCaller(r.Context(), caller.Principal(), http.MethodGet, RegistriesAvailablePath, nil, nil, nil, h.ListAvailableRegistries)
 	if err != nil {
 		agentWriteEnvelope(w, r, AgentInternalError())
 		return
@@ -148,7 +148,7 @@ func (h *Handler) AgentListRegisteredTargets(w http.ResponseWriter, r *http.Requ
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -157,7 +157,7 @@ func (h *Handler) AgentListRegisteredTargets(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	res, err := h.dispatchAsMCPClient(r.Context(), mcpClient.MCPClientName, http.MethodGet, OperatorTargetsPath, nil, nil, nil, h.ListTargets)
+	res, err := h.dispatchAsCaller(r.Context(), caller.Principal(), http.MethodGet, OperatorTargetsPath, nil, nil, nil, h.ListTargets)
 	if err != nil {
 		agentWriteEnvelope(w, r, AgentInternalError())
 		return
@@ -215,7 +215,7 @@ func (h *Handler) AgentGetProviderConfig(w http.ResponseWriter, r *http.Request)
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -228,7 +228,7 @@ func (h *Handler) AgentGetProviderConfig(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	res, err := h.dispatchAsMCPClient(r.Context(), mcpClient.MCPClientName, http.MethodGet, ProviderConfigPath+"/"+req.UUID, nil, nil, nil, h.GetProviderConfigByUUID)
+	res, err := h.dispatchAsCaller(r.Context(), caller.Principal(), http.MethodGet, ProviderConfigPath+"/"+req.UUID, nil, nil, nil, h.GetProviderConfigByUUID)
 	if err != nil {
 		agentWriteEnvelope(w, r, AgentInternalError())
 		return

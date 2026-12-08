@@ -55,7 +55,7 @@ func (h *Handler) AgentRunWorkflow(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -79,7 +79,7 @@ func (h *Handler) AgentRunWorkflow(w http.ResponseWriter, r *http.Request) {
 		ResiliencyMountPath:    req.ResiliencyMountPath,
 		IdempotencyKey:         req.IdempotencyKey,
 	}
-	out, err := (&mcpBackend{h: h}).RunWorkflow(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).RunWorkflow(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -97,7 +97,7 @@ func (h *Handler) AgentReplayGraphRun(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -113,7 +113,7 @@ func (h *Handler) AgentReplayGraphRun(w http.ResponseWriter, r *http.Request) {
 		GraphRunName:    req.GraphRunName,
 		TargetRequestID: req.TargetRequestID,
 	}
-	out, err := (&mcpBackend{h: h}).ReplayGraphRun(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).ReplayGraphRun(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -131,7 +131,7 @@ func (h *Handler) AgentDeleteGraphRun(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -141,7 +141,7 @@ func (h *Handler) AgentDeleteGraphRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.GraphRunRefInput{GraphRunName: req.GraphRunName}
-	out, err := (&mcpBackend{h: h}).DeleteGraphRun(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).DeleteGraphRun(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

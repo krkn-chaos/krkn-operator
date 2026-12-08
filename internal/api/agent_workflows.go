@@ -40,7 +40,7 @@ func (h *Handler) AgentListWorkflows(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -49,7 +49,7 @@ func (h *Handler) AgentListWorkflows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).ListWorkflows(r.Context(), mcpClient.Principal(), struct{}{})
+	out, err := (&mcpBackend{h: h}).ListWorkflows(r.Context(), caller.Principal(), struct{}{})
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -74,7 +74,7 @@ func (h *Handler) AgentGetWorkflow(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -84,7 +84,7 @@ func (h *Handler) AgentGetWorkflow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.WorkflowRefInput{WorkflowID: req.WorkflowID}
-	out, err := (&mcpBackend{h: h}).GetWorkflow(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).GetWorkflow(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

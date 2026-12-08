@@ -358,6 +358,9 @@ type Handler struct {
 	baseCancel   context.CancelFunc
 	// mcpClientTokens issues and verifies mcpClient account bearer tokens.
 	mcpClientTokens *mcpClientTokenService
+	// agentVerifiers caches access token verifiers for identity providers
+	// that opted in to agent tokens.
+	agentVerifiers *agentVerifierCache
 }
 
 // KrknAIServiceConfig supplies installation-level feature state and artifact credentials.
@@ -393,6 +396,7 @@ func NewHandler(k8sClient client.Client, clientset kubernetes.Interface, namespa
 		baseCtx:                      bgCtx,
 		baseCancel:                   bgCancel,
 		mcpClientTokens:              newMCPClientTokenService(k8sClient, namespace),
+		agentVerifiers:               newAgentVerifierCache(),
 	}
 }
 

@@ -42,7 +42,9 @@ func withAudit[In, Out any](tool string, describe func(In) []any, h mcp.ToolHand
 
 		fields := make([]any, 0, 8)
 		if principalErr == nil {
-			fields = append(fields, "mcpClient", principal.MCPClientName)
+			// Log the principal ID ("mcpclient:<name>" or the user ID) so
+			// audit lines attribute actions to both caller kinds.
+			fields = append(fields, "principal", principal.ID())
 		}
 		fields = append(fields, "tool", tool, "outcome", outcome, "durationMs", time.Since(start).Milliseconds())
 		if describe != nil {

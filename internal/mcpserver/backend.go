@@ -27,9 +27,29 @@ import (
 	"time"
 )
 
-// Principal identifies the authenticated caller of an MCP tool.
+// Principal identifies the authenticated caller of an MCP tool or agent
+// facade request. Exactly one of the fields is set: MCPClientName for a
+// machine caller authenticating with an opaque mcpClient token, UserID for a
+// human caller authenticated through an identity provider (the KrknUser's
+// Spec.UserID).
 type Principal struct {
 	MCPClientName string
+	UserID        string
+}
+
+// ID returns the principal identifier used for ownership records and
+// authorization: "mcpclient:<name>" for machine callers, the user ID for
+// human callers. Emails never contain ":", so the two forms never collide.
+func (p Principal) ID() string {
+	if p.UserID != "" {
+		return p.UserID
+	}
+	return "mcpclient:" + p.MCPClientName
+}
+
+// IsUser reports whether the principal is a human caller.
+func (p Principal) IsUser() bool {
+	return p.UserID != ""
 }
 
 // MCPClientIdentity is the verified identity behind a bearer token.
@@ -71,7 +91,7 @@ func (e *BackendError) Error() string {
 // Backend is the interface between the MCP server and the krkn-operator API
 // layer. It grows one method per tool family in later tasks.
 type Backend interface {
-	WhoAmI(ctx context.Context, p Principal) (WhoAmIOutput, error)
+	WhoAmI(ctx context.Context, p Principal, tokenExpiresAt time.Time) (WhoAmIOutput, error)
 	ListClusters(ctx context.Context, p Principal, in ListClustersInput) (ListClustersOutput, error)
 	ListScenarioRuns(ctx context.Context, p Principal, in ListScenarioRunsInput) (ListScenarioRunsOutput, error)
 	GetScenarioRun(ctx context.Context, p Principal, in ScenarioRunRefInput) (ScenarioRunOutput, error)

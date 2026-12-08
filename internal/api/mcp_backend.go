@@ -19,6 +19,7 @@ package api
 import (
 	"context"
 	"sort"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -32,18 +33,30 @@ type mcpBackend struct {
 	h *Handler
 }
 
-// WhoAmI returns the MCP client's identity, groups and per-cluster permissions.
-func (b *mcpBackend) WhoAmI(ctx context.Context, p mcpserver.Principal) (mcpserver.WhoAmIOutput, error) {
-	principalID := "mcpclient:" + p.MCPClientName
-
-	groups, err := groupauth.GetUserGroups(ctx, b.h.client, principalID, b.h.namespace)
+// WhoAmI returns the caller's identity, groups and per-cluster permissions.
+// tokenExpiresAt carries the expiry of the credential the caller presented;
+// machine callers keep the mcpClient record as the authoritative expiry
+// (revocation updates it), human callers use the verified token expiry.
+func (b *mcpBackend) WhoAmI(ctx context.Context, p mcpserver.Principal, tokenExpiresAt time.Time) (mcpserver.WhoAmIOutput, error) {
+	groups, err := groupauth.GetUserGroups(ctx, b.h.client, p.ID(), b.h.namespace)
 	if err != nil {
-		return mcpserver.WhoAmIOutput{}, &mcpserver.BackendError{Code: mcpserver.CodeInternal, Message: "failed to resolve mcpClient groups"}
+		return mcpserver.WhoAmIOutput{}, &mcpserver.BackendError{Code: mcpserver.CodeInternal, Message: "failed to resolve caller groups"}
 	}
 
-	mcpClient := &krknv1alpha1.KrknMCPClient{}
-	if err := b.h.client.Get(ctx, client.ObjectKey{Name: p.MCPClientName, Namespace: b.h.namespace}, mcpClient); err != nil {
-		return mcpserver.WhoAmIOutput{}, &mcpserver.BackendError{Code: mcpserver.CodeInternal, Message: "failed to get mcpClient"}
+	var expiresAt time.Time
+	kind := "mcpClient"
+	if p.IsUser() {
+		kind = "user"
+		expiresAt = tokenExpiresAt
+	} else {
+		mcpClient := &krknv1alpha1.KrknMCPClient{}
+		if err := b.h.client.Get(ctx, client.ObjectKey{Name: p.MCPClientName, Namespace: b.h.namespace}, mcpClient); err != nil {
+			return mcpserver.WhoAmIOutput{}, &mcpserver.BackendError{Code: mcpserver.CodeInternal, Message: "failed to get mcpClient"}
+		}
+		expiresAt = mcpClient.CreationTimestamp.Time
+		if mcpClient.Status.TokenExpiresAt != nil {
+			expiresAt = mcpClient.Status.TokenExpiresAt.Time
+		}
 	}
 
 	groupNames := make([]string, 0, len(groups))
@@ -64,15 +77,12 @@ func (b *mcpBackend) WhoAmI(ctx context.Context, p mcpserver.Principal) (mcpserv
 	}
 	sort.Strings(groupNames)
 
-	var expiresAt = mcpClient.CreationTimestamp.Time
-	if mcpClient.Status.TokenExpiresAt != nil {
-		expiresAt = mcpClient.Status.TokenExpiresAt.Time
-	}
-
 	return mcpserver.WhoAmIOutput{
 		MCPClientName:  p.MCPClientName,
 		Groups:         groupNames,
 		TokenExpiresAt: expiresAt,
 		Permissions:    permOutputs,
+		PrincipalKind:  kind,
+		UserID:         p.UserID,
 	}, nil
 }

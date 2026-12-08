@@ -104,7 +104,7 @@ func (h *Handler) AgentListElasticsearchConfigs(w http.ResponseWriter, r *http.R
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -113,7 +113,7 @@ func (h *Handler) AgentListElasticsearchConfigs(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	res, err := h.dispatchAsMCPClient(r.Context(), mcpClient.MCPClientName, http.MethodGet, ElasticsearchConfigsPath, nil, nil, nil, h.ListElasticsearchConfigs)
+	res, err := h.dispatchAsCaller(r.Context(), caller.Principal(), http.MethodGet, ElasticsearchConfigsPath, nil, nil, nil, h.ListElasticsearchConfigs)
 	if err != nil {
 		agentWriteEnvelope(w, r, AgentInternalError())
 		return
@@ -199,7 +199,7 @@ func (h *Handler) AgentQueryElasticsearch(w http.ResponseWriter, r *http.Request
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -224,7 +224,7 @@ func (h *Handler) AgentQueryElasticsearch(w http.ResponseWriter, r *http.Request
 	// Authorize the saved connection BEFORE any backend contact (parity:
 	// the operator's telemetry path skips this check; the facade applies it
 	// for both query kinds).
-	claimsCtx := withMCPClientClaims(r.Context(), mcpClient.MCPClientName)
+	claimsCtx := withPrincipalClaims(r.Context(), caller.Principal())
 	secret, err := h.loadElasticsearchConfigSecret(claimsCtx, req.ConfigName)
 	if err != nil {
 		// Missing or non-config secret: hidden not_found, no name leak.
@@ -246,14 +246,14 @@ func (h *Handler) AgentQueryElasticsearch(w http.ResponseWriter, r *http.Request
 	defer cancel()
 
 	if req.Kind == "telemetry" {
-		h.agentQueryESTelemetry(w, r, queryCtx, mcpClient.MCPClientName, req)
+		h.agentQueryESTelemetry(w, r, queryCtx, caller.Principal(), req)
 		return
 	}
-	h.agentQueryESAlerts(w, r, queryCtx, mcpClient.MCPClientName, req)
+	h.agentQueryESAlerts(w, r, queryCtx, caller.Principal(), req)
 }
 
 // agentQueryESTelemetry delegates the authorized telemetry query.
-func (h *Handler) agentQueryESTelemetry(w http.ResponseWriter, r *http.Request, queryCtx context.Context, mcpClientName string, req AgentElasticsearchQueryRequest) {
+func (h *Handler) agentQueryESTelemetry(w http.ResponseWriter, r *http.Request, queryCtx context.Context, p mcpserver.Principal, req AgentElasticsearchQueryRequest) {
 	body := elasticsearch.QueryTelemetryRequest{
 		ConfigName: req.ConfigName,
 		Size:       req.Size,
@@ -262,7 +262,7 @@ func (h *Handler) agentQueryESTelemetry(w http.ResponseWriter, r *http.Request, 
 		EndDate:    req.EndDate,
 		Filters:    req.Filters,
 	}
-	res, err := h.dispatchAsMCPClient(queryCtx, mcpClientName, http.MethodPost, ElasticsearchQueryPath, nil, body, nil, h.QueryElasticsearchTelemetry)
+	res, err := h.dispatchAsCaller(queryCtx, p, http.MethodPost, ElasticsearchQueryPath, nil, body, nil, h.QueryElasticsearchTelemetry)
 	if err != nil {
 		agentWriteEnvelope(w, r, AgentInternalError())
 		return
@@ -292,14 +292,14 @@ func (h *Handler) agentQueryESTelemetry(w http.ResponseWriter, r *http.Request, 
 }
 
 // agentQueryESAlerts delegates the authorized alerts query.
-func (h *Handler) agentQueryESAlerts(w http.ResponseWriter, r *http.Request, queryCtx context.Context, mcpClientName string, req AgentElasticsearchQueryRequest) {
+func (h *Handler) agentQueryESAlerts(w http.ResponseWriter, r *http.Request, queryCtx context.Context, p mcpserver.Principal, req AgentElasticsearchQueryRequest) {
 	body := elasticsearch.QueryAlertsRequest{
 		ConfigName: req.ConfigName,
 		Size:       req.Size,
 		StartDate:  req.StartDate,
 		EndDate:    req.EndDate,
 	}
-	res, err := h.dispatchAsMCPClient(queryCtx, mcpClientName, http.MethodPost, ElasticsearchAlertsQueryPath, nil, body, nil, h.QueryElasticsearchAlerts)
+	res, err := h.dispatchAsCaller(queryCtx, p, http.MethodPost, ElasticsearchAlertsQueryPath, nil, body, nil, h.QueryElasticsearchAlerts)
 	if err != nil {
 		agentWriteEnvelope(w, r, AgentInternalError())
 		return
@@ -413,7 +413,7 @@ func (h *Handler) AgentGetActiveRuns(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -422,7 +422,7 @@ func (h *Handler) AgentGetActiveRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	runs, err := (&mcpBackend{h: h}).listVisibleScenarioRunsWithJobs(r.Context(), mcpClient.Principal())
+	runs, err := (&mcpBackend{h: h}).listVisibleScenarioRunsWithJobs(r.Context(), caller.Principal())
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -472,7 +472,7 @@ func (h *Handler) AgentGetActiveRuns(w http.ResponseWriter, r *http.Request) {
 // this method never recomputes it.
 func (b *mcpBackend) listVisibleScenarioRunsWithJobs(ctx context.Context, p mcpserver.Principal) ([]mcpserver.ScenarioRunOutput, error) {
 	h := b.h
-	perms, err := h.mcpClientClusterPerms(ctx, p.MCPClientName)
+	perms, err := h.mcpClientClusterPerms(ctx, p.ID())
 	if err != nil {
 		return nil, errMCPInternal()
 	}

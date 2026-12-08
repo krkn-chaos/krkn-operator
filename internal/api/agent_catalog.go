@@ -42,7 +42,7 @@ func (h *Handler) AgentListScenarios(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -52,7 +52,7 @@ func (h *Handler) AgentListScenarios(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.ListScenariosInput{RegistryName: req.RegistryName}
-	out, err := (&mcpBackend{h: h}).ListScenarios(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).ListScenarios(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -76,7 +76,7 @@ func (h *Handler) AgentGetScenarioDetail(w http.ResponseWriter, r *http.Request)
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -92,7 +92,7 @@ func (h *Handler) AgentGetScenarioDetail(w http.ResponseWriter, r *http.Request)
 		ScenarioName: req.ScenarioName,
 		RegistryName: req.RegistryName,
 	}
-	out, err := (&mcpBackend{h: h}).GetScenarioDetail(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).GetScenarioDetail(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -106,7 +106,7 @@ func (h *Handler) AgentListAvailableResources(w http.ResponseWriter, r *http.Req
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -115,7 +115,7 @@ func (h *Handler) AgentListAvailableResources(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	out, err := (&mcpBackend{h: h}).ListAvailableResources(r.Context(), mcpClient.Principal(), struct{}{})
+	out, err := (&mcpBackend{h: h}).ListAvailableResources(r.Context(), caller.Principal(), struct{}{})
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

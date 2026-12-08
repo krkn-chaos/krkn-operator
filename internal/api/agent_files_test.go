@@ -19,6 +19,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"github.com/krkn-chaos/krkn-operator/internal/mcpserver"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -124,7 +125,7 @@ func TestAgentFilesUploadListUseDeleteCycle(t *testing.T) {
 
 	// Use in a run config: the exact eligibility checks PostScenarioRun
 	// performs on a fileReference (load by UUID, then canAccessFile).
-	ctx := withMCPClientClaims(context.Background(), "ci-bot")
+	ctx := withPrincipalClaims(context.Background(), mcpserver.Principal{MCPClientName: "ci-bot"})
 	cm, err := h.loadFileConfigMapByID(ctx, uploaded.FileID)
 	require.NoError(t, err, "uploaded fileId must resolve for run fileReferences")
 	hasAccess, err := h.canAccessFile(ctx, cm)

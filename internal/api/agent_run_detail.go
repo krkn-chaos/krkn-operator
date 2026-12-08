@@ -45,7 +45,7 @@ func (h *Handler) AgentGetJobLogs(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -59,7 +59,7 @@ func (h *Handler) AgentGetJobLogs(w http.ResponseWriter, r *http.Request) {
 		JobID:           req.JobID,
 		TailLines:       req.TailLines,
 	}
-	out, err := (&mcpBackend{h: h}).GetJobLogs(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).GetJobLogs(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -81,7 +81,7 @@ func (h *Handler) AgentGetScenarioRunConfig(w http.ResponseWriter, r *http.Reque
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -91,7 +91,7 @@ func (h *Handler) AgentGetScenarioRunConfig(w http.ResponseWriter, r *http.Reque
 	}
 
 	in := mcpserver.ScenarioRunRefInput{ScenarioRunName: req.ScenarioRunName}
-	out, err := (&mcpBackend{h: h}).GetScenarioRunConfig(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).GetScenarioRunConfig(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -106,7 +106,7 @@ func (h *Handler) AgentGetReportStatus(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -116,7 +116,7 @@ func (h *Handler) AgentGetReportStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := mcpserver.ScenarioRunRefInput{ScenarioRunName: req.ScenarioRunName}
-	out, err := (&mcpBackend{h: h}).GetReportStatus(r.Context(), mcpClient.Principal(), in)
+	out, err := (&mcpBackend{h: h}).GetReportStatus(r.Context(), caller.Principal(), in)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return

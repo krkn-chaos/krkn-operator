@@ -18,6 +18,7 @@ package mcpserver
 
 import (
 	"context"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -45,7 +46,7 @@ func registerWhoAmI(srv *mcp.Server, backend Backend) {
 			if err != nil {
 				return handlerToolError[WhoAmIOutput](&BackendError{Code: CodeForbidden, Message: "unauthenticated"})
 			}
-			out, err := backend.WhoAmI(ctx, principal)
+			out, err := backend.WhoAmI(ctx, principal, time.Time{})
 			if err != nil {
 				return handlerToolError[WhoAmIOutput](err)
 			}

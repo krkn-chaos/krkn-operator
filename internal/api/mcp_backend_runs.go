@@ -87,14 +87,14 @@ func (b *mcpBackend) ListClusters(ctx context.Context, p mcpserver.Principal, in
 		}
 		tr = got
 	} else {
-		reused, err := b.reusableMCPClientTargetRequest(ctx, p.MCPClientName)
+		reused, err := b.reusableMCPClientTargetRequest(ctx, p)
 		if err != nil {
 			return mcpserver.ListClustersOutput{}, err
 		}
 		if reused != nil {
 			tr, trID = reused, reused.Name
 		} else {
-			created, err := b.createMCPClientTargetRequest(ctx, p.MCPClientName)
+			created, err := b.createMCPClientTargetRequest(ctx, p)
 			if err != nil {
 				return mcpserver.ListClustersOutput{}, err
 			}
@@ -133,8 +133,8 @@ func (b *mcpBackend) getTargetRequest(ctx context.Context, trID string) (*krknv1
 // that is still live (re-read, not terminating), or nil when there is none.
 // A candidate deleted since it was listed (for example garbage-collected with
 // the scenario run that owned it) is skipped, never an error.
-func (b *mcpBackend) reusableMCPClientTargetRequest(ctx context.Context, mcpClientName string) (*krknv1alpha1.KrknTargetRequest, error) {
-	candidate, err := b.recentMCPClientTargetRequest(ctx, mcpClientName)
+func (b *mcpBackend) reusableMCPClientTargetRequest(ctx context.Context, p mcpserver.Principal) (*krknv1alpha1.KrknTargetRequest, error) {
+	candidate, err := b.recentMCPClientTargetRequest(ctx, p)
 	if err != nil {
 		return nil, errMCPInternal()
 	}
@@ -157,8 +157,8 @@ func (b *mcpBackend) reusableMCPClientTargetRequest(ctx context.Context, mcpClie
 
 // recentMCPClientTargetRequest returns the newest completed mcpClient-owned target
 // request within the reuse window, or nil.
-func (b *mcpBackend) recentMCPClientTargetRequest(ctx context.Context, mcpClientName string) (*krknv1alpha1.KrknTargetRequest, error) {
-	ownerLabel, err := mcpClientOwnerLabel(mcpClientName)
+func (b *mcpBackend) recentMCPClientTargetRequest(ctx context.Context, p mcpserver.Principal) (*krknv1alpha1.KrknTargetRequest, error) {
+	ownerLabel, err := callerOwnerLabel(p.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -187,8 +187,8 @@ func (b *mcpBackend) recentMCPClientTargetRequest(ctx context.Context, mcpClient
 }
 
 // createMCPClientTargetRequest dispatches POST /api/v1/targets as the mcpClient.
-func (b *mcpBackend) createMCPClientTargetRequest(ctx context.Context, mcpClientName string) (string, error) {
-	res, err := b.h.dispatchAsMCPClient(ctx, mcpClientName, "POST", TargetsPath, nil, nil, nil, b.h.PostTarget)
+func (b *mcpBackend) createMCPClientTargetRequest(ctx context.Context, p mcpserver.Principal) (string, error) {
+	res, err := b.h.dispatchAsCaller(ctx, p, "POST", TargetsPath, nil, nil, nil, b.h.PostTarget)
 	if err != nil {
 		return "", errMCPInternal()
 	}
@@ -227,7 +227,7 @@ func (b *mcpBackend) pollTargetRequest(ctx context.Context, trID string) *krknv1
 
 // buildClusterList filters target request clusters by the MCP client's actions.
 func (b *mcpBackend) buildClusterList(ctx context.Context, p mcpserver.Principal, tr *krknv1alpha1.KrknTargetRequest) (mcpserver.ListClustersOutput, error) {
-	perms, err := b.h.mcpClientClusterPerms(ctx, p.MCPClientName)
+	perms, err := b.h.mcpClientClusterPerms(ctx, p.ID())
 	if err != nil {
 		return mcpserver.ListClustersOutput{}, errMCPInternal()
 	}
@@ -272,15 +272,17 @@ func visibleActions(perms clusterPerms, url string) []string {
 	return names
 }
 
-// mcpClientOwnerLabel builds the owner label value for a mcpClient, with validation.
-func mcpClientOwnerLabel(mcpClientName string) (string, error) {
-	return groupauth.SanitizeUserIDForLabel("mcpclient:" + mcpClientName)
+// callerOwnerLabel builds the owner label value for a caller, with
+// validation. Machine principals map to "mcpclient.<name>"; human callers
+// keep their user ID, which is already a valid label value.
+func callerOwnerLabel(principalID string) (string, error) {
+	return groupauth.SanitizeUserIDForLabel(principalID)
 }
 
 // ListScenarioRuns lists visible runs with filters and pagination.
 func (b *mcpBackend) ListScenarioRuns(ctx context.Context, p mcpserver.Principal, in mcpserver.ListScenarioRunsInput) (mcpserver.ListScenarioRunsOutput, error) {
 	h := b.h
-	perms, err := h.mcpClientClusterPerms(ctx, p.MCPClientName)
+	perms, err := h.mcpClientClusterPerms(ctx, p.ID())
 	if err != nil {
 		return mcpserver.ListScenarioRunsOutput{}, errMCPInternal()
 	}
@@ -299,7 +301,7 @@ func (b *mcpBackend) ListScenarioRuns(ctx context.Context, p mcpserver.Principal
 		if in.GraphRunName != "" && run.Labels["krkn.dev/graph-run"] != in.GraphRunName {
 			continue
 		}
-		if in.OwnedByMe && run.Spec.OwnerUserID != "mcpclient:"+p.MCPClientName {
+		if in.OwnedByMe && run.Spec.OwnerUserID != p.ID() {
 			continue
 		}
 		urls := b.scenarioRunURLsOrEmpty(ctx, run)
@@ -362,7 +364,7 @@ func (b *mcpBackend) getVisibleScenarioRun(ctx context.Context, p mcpserver.Prin
 	if err := b.h.client.Get(ctx, client.ObjectKey{Name: name, Namespace: b.h.namespace}, run); err != nil {
 		return nil, errMCPNotFound("scenario run %q not found", name)
 	}
-	perms, err := b.h.mcpClientClusterPerms(ctx, p.MCPClientName)
+	perms, err := b.h.mcpClientClusterPerms(ctx, p.ID())
 	if err != nil {
 		return nil, errMCPInternal()
 	}
@@ -399,7 +401,7 @@ func (b *mcpBackend) GetScenarioRun(ctx context.Context, p mcpserver.Principal, 
 	if err != nil {
 		return mcpserver.ScenarioRunOutput{}, err
 	}
-	perms, err := b.h.mcpClientClusterPerms(ctx, p.MCPClientName)
+	perms, err := b.h.mcpClientClusterPerms(ctx, p.ID())
 	if err != nil {
 		return mcpserver.ScenarioRunOutput{}, errMCPInternal()
 	}
@@ -416,7 +418,7 @@ func (b *mcpBackend) GetJobLogs(ctx context.Context, p mcpserver.Principal, in m
 	if err != nil {
 		return mcpserver.JobLogsOutput{}, err
 	}
-	perms, err := b.h.mcpClientClusterPerms(ctx, p.MCPClientName)
+	perms, err := b.h.mcpClientClusterPerms(ctx, p.ID())
 	if err != nil {
 		return mcpserver.JobLogsOutput{}, errMCPInternal()
 	}
@@ -510,18 +512,18 @@ func (b *mcpBackend) GetScenarioRunConfig(ctx context.Context, p mcpserver.Princ
 	if err := b.h.client.Get(ctx, client.ObjectKey{Name: run.Spec.TargetRequestID, Namespace: b.h.namespace}, tr); err != nil {
 		return mcpserver.ScenarioRunConfigOutput{}, &mcpserver.BackendError{Code: mcpserver.CodeForbidden, Message: "permission denied"}
 	}
-	if err := groupauth.ValidateScenarioRunAccess(ctx, b.h.client, "mcpclient:"+p.MCPClientName, b.h.namespace, run.Spec.TargetClusters, tr); err != nil {
+	if err := groupauth.ValidateScenarioRunAccess(ctx, b.h.client, p.ID(), b.h.namespace, run.Spec.TargetClusters, tr); err != nil {
 		return mcpserver.ScenarioRunConfigOutput{}, &mcpserver.BackendError{Code: mcpserver.CodeForbidden, Message: "permission denied"}
 	}
 
-	perms, err := b.h.mcpClientClusterPerms(ctx, p.MCPClientName)
+	perms, err := b.h.mcpClientClusterPerms(ctx, p.ID())
 	if err != nil {
 		return mcpserver.ScenarioRunConfigOutput{}, errMCPInternal()
 	}
 	// The cloud credential reference is only disclosed when the mcpClient can
 	// actually use it, mirroring replayableCloudCredentialRef in REST replay
 	// responses.
-	cloudCredRef := b.h.replayableCloudCredentialRef(withMCPClientClaims(ctx, p.MCPClientName), run.Spec.CloudCredentialRef)
+	cloudCredRef := b.h.replayableCloudCredentialRef(withPrincipalClaims(ctx, p), run.Spec.CloudCredentialRef)
 	return redactScenarioConfig(run, perms, b.scenarioRunURLsOrEmpty(ctx, run), cloudCredRef), nil
 }
 
@@ -554,7 +556,7 @@ func (b *mcpBackend) GetReportStatus(ctx context.Context, p mcpserver.Principal,
 
 // ListScenarios dispatches POST /api/v1/scenarios for the catalog.
 func (b *mcpBackend) ListScenarios(ctx context.Context, p mcpserver.Principal, in mcpserver.ListScenariosInput) (mcpserver.ListScenariosOutput, error) {
-	res, err := b.dispatchScenariosRequest(ctx, p.MCPClientName, ScenariosPath, in.RegistryName)
+	res, err := b.dispatchScenariosRequest(ctx, p, ScenariosPath, in.RegistryName)
 	if err != nil {
 		return mcpserver.ListScenariosOutput{}, err
 	}
@@ -575,7 +577,7 @@ func (b *mcpBackend) ListScenarios(ctx context.Context, p mcpserver.Principal, i
 
 // GetScenarioDetail dispatches POST /api/v1/scenarios/detail/{name}.
 func (b *mcpBackend) GetScenarioDetail(ctx context.Context, p mcpserver.Principal, in mcpserver.ScenarioDetailInput) (mcpserver.ScenarioDetailOutput, error) {
-	res, err := b.dispatchScenarioDetail(ctx, p.MCPClientName, in.ScenarioName, in.RegistryName)
+	res, err := b.dispatchScenarioDetail(ctx, p, in.ScenarioName, in.RegistryName)
 	if err != nil {
 		return mcpserver.ScenarioDetailOutput{}, err
 	}
@@ -611,13 +613,13 @@ func scenarioDetailToOutput(resp ScenarioDetailResponse) mcpserver.ScenarioDetai
 }
 
 // dispatchScenariosRequest dispatches a scenarios catalog request as mcpClient.
-func (b *mcpBackend) dispatchScenariosRequest(ctx context.Context, mcpClientName, path, registryName string) (dispatchResult, error) {
+func (b *mcpBackend) dispatchScenariosRequest(ctx context.Context, p mcpserver.Principal, path, registryName string) (dispatchResult, error) {
 	req := ScenariosRequest{}
 	if registryName != "" {
 		name := registryName
 		req.RegistryName = &name
 	}
-	res, err := b.h.dispatchAsMCPClient(ctx, mcpClientName, "POST", path, nil, req, nil, b.h.PostScenarios)
+	res, err := b.h.dispatchAsCaller(ctx, p, "POST", path, nil, req, nil, b.h.PostScenarios)
 	if err != nil {
 		return dispatchResult{}, errMCPInternal()
 	}
@@ -628,14 +630,14 @@ func (b *mcpBackend) dispatchScenariosRequest(ctx context.Context, mcpClientName
 }
 
 // dispatchScenarioDetail dispatches the detail request as mcpClient.
-func (b *mcpBackend) dispatchScenarioDetail(ctx context.Context, mcpClientName, scenarioName, registryName string) (dispatchResult, error) {
+func (b *mcpBackend) dispatchScenarioDetail(ctx context.Context, p mcpserver.Principal, scenarioName, registryName string) (dispatchResult, error) {
 	req := ScenariosRequest{}
 	if registryName != "" {
 		name := registryName
 		req.RegistryName = &name
 	}
 	path := ScenariosDetailPath + "/" + scenarioName
-	res, err := b.h.dispatchAsMCPClient(ctx, mcpClientName, "POST", path, nil, req, nil, b.h.PostScenarioDetail)
+	res, err := b.h.dispatchAsCaller(ctx, p, "POST", path, nil, req, nil, b.h.PostScenarioDetail)
 	if err != nil {
 		return dispatchResult{}, errMCPInternal()
 	}
@@ -648,15 +650,15 @@ func (b *mcpBackend) dispatchScenarioDetail(ctx context.Context, mcpClientName, 
 // ListAvailableResources lists registries, cloud credentials and files
 // available to the mcpClient, copying only non-secret fields.
 func (b *mcpBackend) ListAvailableResources(ctx context.Context, p mcpserver.Principal, _ struct{}) (mcpserver.AvailableResourcesOutput, error) {
-	registries, err := b.listAvailableRegistries(ctx, p.MCPClientName)
+	registries, err := b.listAvailableRegistries(ctx, p)
 	if err != nil {
 		return mcpserver.AvailableResourcesOutput{}, err
 	}
-	creds, err := b.listAvailableCloudCredentials(ctx, p.MCPClientName)
+	creds, err := b.listAvailableCloudCredentials(ctx, p)
 	if err != nil {
 		return mcpserver.AvailableResourcesOutput{}, err
 	}
-	filesOut, err := b.listAvailableFiles(ctx, p.MCPClientName)
+	filesOut, err := b.listAvailableFiles(ctx, p)
 	if err != nil {
 		return mcpserver.AvailableResourcesOutput{}, err
 	}
@@ -668,8 +670,8 @@ func (b *mcpBackend) ListAvailableResources(ctx context.Context, p mcpserver.Pri
 }
 
 // listAvailableRegistries dispatches the available-registries handler.
-func (b *mcpBackend) listAvailableRegistries(ctx context.Context, mcpClientName string) ([]mcpserver.NamedResourceOutput, error) {
-	res, err := b.h.dispatchAsMCPClient(ctx, mcpClientName, "GET", RegistriesAvailablePath, nil, nil, nil, b.h.ListAvailableRegistries)
+func (b *mcpBackend) listAvailableRegistries(ctx context.Context, p mcpserver.Principal) ([]mcpserver.NamedResourceOutput, error) {
+	res, err := b.h.dispatchAsCaller(ctx, p, "GET", RegistriesAvailablePath, nil, nil, nil, b.h.ListAvailableRegistries)
 	if err != nil {
 		return nil, errMCPInternal()
 	}
@@ -688,8 +690,8 @@ func (b *mcpBackend) listAvailableRegistries(ctx context.Context, mcpClientName 
 }
 
 // listAvailableCloudCredentials dispatches the available-credentials handler.
-func (b *mcpBackend) listAvailableCloudCredentials(ctx context.Context, mcpClientName string) ([]mcpserver.NamedResourceOutput, error) {
-	res, err := b.h.dispatchAsMCPClient(ctx, mcpClientName, "GET", CloudCredentialsAvailablePath, nil, nil, nil, b.h.ListAvailableCloudCredentials)
+func (b *mcpBackend) listAvailableCloudCredentials(ctx context.Context, p mcpserver.Principal) ([]mcpserver.NamedResourceOutput, error) {
+	res, err := b.h.dispatchAsCaller(ctx, p, "GET", CloudCredentialsAvailablePath, nil, nil, nil, b.h.ListAvailableCloudCredentials)
 	if err != nil {
 		return nil, errMCPInternal()
 	}
@@ -708,8 +710,8 @@ func (b *mcpBackend) listAvailableCloudCredentials(ctx context.Context, mcpClien
 }
 
 // listAvailableFiles dispatches the available-files handler.
-func (b *mcpBackend) listAvailableFiles(ctx context.Context, mcpClientName string) ([]mcpserver.FileResourceOutput, error) {
-	res, err := b.h.dispatchAsMCPClient(ctx, mcpClientName, "GET", FilesAvailablePath, nil, nil, nil, b.h.ListAvailableFiles)
+func (b *mcpBackend) listAvailableFiles(ctx context.Context, p mcpserver.Principal) ([]mcpserver.FileResourceOutput, error) {
+	res, err := b.h.dispatchAsCaller(ctx, p, "GET", FilesAvailablePath, nil, nil, nil, b.h.ListAvailableFiles)
 	if err != nil {
 		return nil, errMCPInternal()
 	}

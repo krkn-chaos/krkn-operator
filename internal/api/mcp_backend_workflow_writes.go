@@ -52,7 +52,7 @@ import (
 // assignment to the mcpClient's own group; a duplicate logical name conflicts.
 // The returned workflowId is usable by the existing get/run workflow tools.
 func (b *mcpBackend) CreateWorkflow(ctx context.Context, p mcpserver.Principal, req workflows.CreateWorkflowRequest) (workflows.CreateWorkflowResponse, error) {
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, http.MethodPost, WorkflowsPath, nil, req, nil, b.h.CreateWorkflow)
+	res, err := b.h.dispatchAsCaller(ctx, p, http.MethodPost, WorkflowsPath, nil, req, nil, b.h.CreateWorkflow)
 	if err != nil {
 		return workflows.CreateWorkflowResponse{}, errMCPInternal()
 	}
@@ -78,7 +78,7 @@ func (b *mcpBackend) UpdateWorkflow(ctx context.Context, p mcpserver.Principal, 
 	if err := b.checkWorkflowReference(ctx, p, workflowID); err != nil {
 		return workflows.UpdateWorkflowResponse{}, err
 	}
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, http.MethodPut, WorkflowsPath+"/"+workflowID, nil, req, nil, b.h.UpdateWorkflow)
+	res, err := b.h.dispatchAsCaller(ctx, p, http.MethodPut, WorkflowsPath+"/"+workflowID, nil, req, nil, b.h.UpdateWorkflow)
 	if err != nil {
 		return workflows.UpdateWorkflowResponse{}, errMCPInternal()
 	}
@@ -96,7 +96,7 @@ func (b *mcpBackend) DeleteWorkflow(ctx context.Context, p mcpserver.Principal, 
 	if err := b.checkWorkflowReference(ctx, p, workflowID); err != nil {
 		return workflows.DeleteWorkflowResponse{}, err
 	}
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, http.MethodDelete, WorkflowsPath+"/"+workflowID, nil, nil, nil, b.h.DeleteWorkflow)
+	res, err := b.h.dispatchAsCaller(ctx, p, http.MethodDelete, WorkflowsPath+"/"+workflowID, nil, nil, nil, b.h.DeleteWorkflow)
 	if err != nil {
 		return workflows.DeleteWorkflowResponse{}, errMCPInternal()
 	}
@@ -110,7 +110,7 @@ func (b *mcpBackend) DeleteWorkflow(ctx context.Context, p mcpserver.Principal, 
 // verifies it is a workflow template. Missing, inaccessible and non-workflow
 // references fail closed before any mutation is dispatched.
 func (b *mcpBackend) checkWorkflowReference(ctx context.Context, p mcpserver.Principal, workflowID string) error {
-	fileResp, err := b.h.getFileByIDInternal(withMCPClientClaims(ctx, p.MCPClientName), workflowID)
+	fileResp, err := b.h.getFileByIDInternal(withPrincipalClaims(ctx, p), workflowID)
 	if err != nil {
 		return errMCPNotFound("workflow %q not found", workflowID)
 	}

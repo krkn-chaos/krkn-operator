@@ -65,11 +65,11 @@ func validateIdempotencyKey(key string) error {
 // as the KrknScenarioRun resource name, so a retry or concurrent duplicate
 // submission with the same key hits Kubernetes name uniqueness and the create
 // fails with AlreadyExists — making the key atomic with creation, with no
-// create-then-label window. The mcpClient name is hashed in so keys are scoped per
-// mcpClient, and the "mcp-idem-" prefix namespaces the derived name away from
-// client-supplied custom run names.
-func idempotentRunName(mcpClientName, key string) string {
-	sum := sha256.Sum256([]byte("mcpclient:" + mcpClientName + "\x00" + key))
+// create-then-label window. The caller's principal ID is hashed in so keys
+// are scoped per caller, and the "mcp-idem-" prefix namespaces the derived
+// name away from client-supplied custom run names.
+func idempotentRunName(principalID, key string) string {
+	sum := sha256.Sum256([]byte(principalID + "\x00" + key))
 	return "mcp-idem-" + hex.EncodeToString(sum[:8])
 }
 
@@ -121,7 +121,7 @@ func (b *mcpBackend) findIdempotencyScenarioRun(ctx context.Context, p mcpserver
 
 	cands := make([]idempotencyCandidate, 0, len(runs.Items))
 	for i := range runs.Items {
-		if runs.Items[i].Spec.OwnerUserID == "mcpclient:"+p.MCPClientName {
+		if runs.Items[i].Spec.OwnerUserID == p.ID() {
 			cands = append(cands, idempotencyCandidate{
 				name:    runs.Items[i].Name,
 				created: runs.Items[i].CreationTimestamp,
@@ -155,7 +155,7 @@ func (b *mcpBackend) resolveIdempotencyScenarioConflict(ctx context.Context, p m
 	if err := b.h.client.Get(ctx, client.ObjectKey{Name: runName, Namespace: b.h.namespace}, run); err != nil {
 		return mcpserver.RunStartedOutput{}, false
 	}
-	if run.Spec.OwnerUserID != "mcpclient:"+p.MCPClientName {
+	if run.Spec.OwnerUserID != p.ID() {
 		return mcpserver.RunStartedOutput{}, false
 	}
 	if run.Labels[mcpIdempotencyKeyLabel] != key && runName != derivedName {
@@ -208,7 +208,7 @@ func (b *mcpBackend) findIdempotencyGraphRun(ctx context.Context, p mcpserver.Pr
 
 	cands := make([]idempotencyCandidate, 0, len(runs.Items))
 	for i := range runs.Items {
-		if runs.Items[i].Spec.OwnerUserID == "mcpclient:"+p.MCPClientName {
+		if runs.Items[i].Spec.OwnerUserID == p.ID() {
 			cands = append(cands, idempotencyCandidate{
 				name:    runs.Items[i].Name,
 				created: runs.Items[i].CreationTimestamp,
@@ -271,7 +271,7 @@ func (b *mcpBackend) RunScenario(ctx context.Context, p mcpserver.Principal, in 
 	customRunName := in.CustomRunName
 	derivedRunName := ""
 	if in.IdempotencyKey != "" && customRunName == "" {
-		derivedRunName = idempotentRunName(p.MCPClientName, in.IdempotencyKey)
+		derivedRunName = idempotentRunName(p.ID(), in.IdempotencyKey)
 		customRunName = derivedRunName
 	}
 
@@ -290,7 +290,7 @@ func (b *mcpBackend) RunScenario(ctx context.Context, p mcpserver.Principal, in 
 		ResiliencyScoreEnabled:  in.ResiliencyScoreEnabled,
 	}
 
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "POST", ScenariosRunPath, nil, req, nil, b.h.PostScenarioRun)
+	res, err := b.h.dispatchAsCaller(ctx, p, "POST", ScenariosRunPath, nil, req, nil, b.h.PostScenarioRun)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -378,7 +378,7 @@ func (b *mcpBackend) ReplayScenarioRun(ctx context.Context, p mcpserver.Principa
 			"original target request is unavailable; call krkn_list_clusters and pass targetRequestId")
 	}
 
-	payload, err := b.h.reconstructScenarioRunPayload(withMCPClientClaims(ctx, p.MCPClientName), run)
+	payload, err := b.h.reconstructScenarioRunPayload(withPrincipalClaims(ctx, p), run)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -388,7 +388,7 @@ func (b *mcpBackend) ReplayScenarioRun(ctx context.Context, p mcpserver.Principa
 	}
 	payload.ScenarioImage = ""
 
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "POST", ScenariosRunPath, nil, payload, nil, b.h.PostScenarioRun)
+	res, err := b.h.dispatchAsCaller(ctx, p, "POST", ScenariosRunPath, nil, payload, nil, b.h.PostScenarioRun)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -442,7 +442,7 @@ func (b *mcpBackend) CancelJob(ctx context.Context, p mcpserver.Principal, in mc
 		}
 	}
 
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "DELETE", ScenariosRunJobsPath+"/"+in.JobID, nil, nil, nil, b.h.DeleteSingleJob)
+	res, err := b.h.dispatchAsCaller(ctx, p, "DELETE", ScenariosRunJobsPath+"/"+in.JobID, nil, nil, nil, b.h.DeleteSingleJob)
 	if err != nil {
 		return mcpserver.ActionOutput{}, errMCPInternal()
 	}
@@ -479,7 +479,7 @@ func (b *mcpBackend) requireJobCancelPermission(ctx context.Context, p mcpserver
 	if job.ClusterAPIURL == "" {
 		return denied
 	}
-	allowed, err := groupauth.HasClusterPermission(ctx, b.h.client, "mcpclient:"+p.MCPClientName, b.h.namespace, job.ClusterAPIURL, groupauth.ActionCancel)
+	allowed, err := groupauth.HasClusterPermission(ctx, b.h.client, p.ID(), b.h.namespace, job.ClusterAPIURL, groupauth.ActionCancel)
 	if err != nil {
 		return errMCPInternal()
 	}
@@ -497,7 +497,7 @@ func (b *mcpBackend) DeleteCompleteScenarioRun(ctx context.Context, p mcpserver.
 		return mcpserver.ActionOutput{}, err
 	}
 
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "DELETE", ScenariosRunPath+"/"+in.ScenarioRunName, nil, nil, nil, b.h.DeleteScenarioRunComplete)
+	res, err := b.h.dispatchAsCaller(ctx, p, "DELETE", ScenariosRunPath+"/"+in.ScenarioRunName, nil, nil, nil, b.h.DeleteScenarioRunComplete)
 	if err != nil {
 		return mcpserver.ActionOutput{}, errMCPInternal()
 	}
@@ -522,7 +522,7 @@ func (b *mcpBackend) RunWorkflow(ctx context.Context, p mcpserver.Principal, in 
 		}
 	}
 
-	fileResp, err := b.h.getFileByIDInternal(withMCPClientClaims(ctx, p.MCPClientName), in.WorkflowID)
+	fileResp, err := b.h.getFileByIDInternal(withPrincipalClaims(ctx, p), in.WorkflowID)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPNotFound("workflow %q not found", in.WorkflowID)
 	}
@@ -555,7 +555,7 @@ func (b *mcpBackend) RunWorkflow(ctx context.Context, p mcpserver.Principal, in 
 		MaxRetries:         in.MaxRetries,
 	}
 
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "POST", GraphRunsPath, nil, req, headers, b.h.CreateGraphRun)
+	res, err := b.h.dispatchAsCaller(ctx, p, "POST", GraphRunsPath, nil, req, headers, b.h.CreateGraphRun)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -610,7 +610,7 @@ func (b *mcpBackend) ReplayGraphRun(ctx context.Context, p mcpserver.Principal, 
 	// owner must be able to replay with a fresh targetRequestId. A non-owner
 	// in that situation gets not_found (fail closed) — supplying a fresh
 	// targetRequestId must not expose a graph the mcpClient cannot view.
-	if _, urlErr := b.h.graphTargetURLs(ctx, gr); urlErr != nil && gr.Spec.OwnerUserID == "mcpclient:"+p.MCPClientName {
+	if _, urlErr := b.h.graphTargetURLs(ctx, gr); urlErr != nil && gr.Spec.OwnerUserID == p.ID() {
 		logMCP(ctx, "graph run target request unresolvable; owner may replay with a fresh targetRequestId", "graphRun", gr.Name)
 	} else if _, ok := b.graphRunVisible(ctx, p, gr); !ok {
 		return mcpserver.RunStartedOutput{}, errMCPNotFound("graph run %q not found", in.GraphRunName)
@@ -628,7 +628,7 @@ func (b *mcpBackend) ReplayGraphRun(ctx context.Context, p mcpserver.Principal, 
 			"original target request is unavailable; call krkn_list_clusters and pass targetRequestId")
 	}
 
-	categories, err := b.h.visibleRunCategoryNames(withMCPClientClaims(ctx, p.MCPClientName), gr.Labels)
+	categories, err := b.h.visibleRunCategoryNames(withPrincipalClaims(ctx, p), gr.Labels)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -654,7 +654,7 @@ func (b *mcpBackend) ReplayGraphRun(ctx context.Context, p mcpserver.Principal, 
 		MaxRetries:         &gr.Spec.MaxRetries,
 	}
 
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "POST", GraphRunsPath, nil, req, headers, b.h.CreateGraphRun)
+	res, err := b.h.dispatchAsCaller(ctx, p, "POST", GraphRunsPath, nil, req, headers, b.h.CreateGraphRun)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -677,11 +677,11 @@ func (b *mcpBackend) DeleteGraphRun(ctx context.Context, p mcpserver.Principal, 
 	if _, ok := b.graphRunVisible(ctx, p, gr); !ok {
 		return mcpserver.ActionOutput{}, errMCPNotFound("graph run %q not found", in.GraphRunName)
 	}
-	if err := b.h.mcpClientCanDeleteGraphRun(ctx, p.MCPClientName, gr); err != nil {
+	if err := b.h.mcpClientCanDeleteGraphRun(ctx, p.ID(), gr); err != nil {
 		return mcpserver.ActionOutput{}, err
 	}
 
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "DELETE", GraphRunsPath+"/"+in.GraphRunName, nil, nil, nil, b.h.DeleteGraphRun)
+	res, err := b.h.dispatchAsCaller(ctx, p, "DELETE", GraphRunsPath+"/"+in.GraphRunName, nil, nil, nil, b.h.DeleteGraphRun)
 	if err != nil {
 		return mcpserver.ActionOutput{}, errMCPInternal()
 	}
@@ -694,15 +694,15 @@ func (b *mcpBackend) DeleteGraphRun(ctx context.Context, p mcpserver.Principal, 
 // mcpClientCanDeleteGraphRun enforces the mcpClient-specific deletion rule: the mcpClient
 // must own the run AND hold cancel on every target cluster. An unresolvable
 // target denies.
-func (h *Handler) mcpClientCanDeleteGraphRun(ctx context.Context, mcpClientName string, gr *krknv1alpha1.KrknGraphRun) error {
-	if gr.Spec.OwnerUserID != "mcpclient:"+mcpClientName {
+func (h *Handler) mcpClientCanDeleteGraphRun(ctx context.Context, principalID string, gr *krknv1alpha1.KrknGraphRun) error {
+	if gr.Spec.OwnerUserID != principalID {
 		return &mcpserver.BackendError{Code: mcpserver.CodeForbidden, Message: "mcpClients can only delete graph runs they created"}
 	}
 	urls, err := h.graphTargetURLs(ctx, gr)
 	if err != nil {
 		return &mcpserver.BackendError{Code: mcpserver.CodeForbidden, Message: "cannot verify cancel permission on all target clusters"}
 	}
-	perms, err := h.mcpClientClusterPerms(ctx, mcpClientName)
+	perms, err := h.mcpClientClusterPerms(ctx, principalID)
 	if err != nil {
 		return errMCPInternal()
 	}

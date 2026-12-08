@@ -30,9 +30,14 @@ type ClusterPermissionOutput struct {
 // WhoAmIOutput is the output of the krkn_whoami tool.
 type WhoAmIOutput struct {
 	MCPClientName  string                    `json:"mcpClientName" jsonschema:"name of the mcpClient account"`
-	Groups         []string                  `json:"groups" jsonschema:"group memberships of the mcpClient"`
+	Groups         []string                  `json:"groups" jsonschema:"group memberships of the caller"`
 	TokenExpiresAt time.Time                 `json:"tokenExpiresAt" jsonschema:"expiry time of the current token"`
-	Permissions    []ClusterPermissionOutput `json:"permissions" jsonschema:"per-cluster permissions of the mcpClient"`
+	Permissions    []ClusterPermissionOutput `json:"permissions" jsonschema:"per-cluster permissions of the caller"`
+	// PrincipalKind is "mcpClient" or "user" depending on the caller type.
+	PrincipalKind string `json:"principalKind" jsonschema:"mcpClient or user"`
+	// UserID and Username identify a human caller; empty for mcpClients.
+	UserID   string `json:"userId,omitempty" jsonschema:"stable user ID of a human caller"`
+	Username string `json:"username,omitempty" jsonschema:"display username of a human caller"`
 }
 
 // JobOutput is a single cluster job of a scenario run, as visible to a mcpClient.

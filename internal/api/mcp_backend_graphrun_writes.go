@@ -51,7 +51,7 @@ import (
 // X-Resiliency-* headers are never exposed by this path (resiliency scoring
 // stays console-only).
 func (b *mcpBackend) CreateGraphRunDirect(ctx context.Context, p mcpserver.Principal, req GraphRunCreateRequest) (mcpserver.RunStartedOutput, error) {
-	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, http.MethodPost, GraphRunsPath, nil, req, nil, b.h.CreateGraphRun)
+	res, err := b.h.dispatchAsCaller(ctx, p, http.MethodPost, GraphRunsPath, nil, req, nil, b.h.CreateGraphRun)
 	if err != nil {
 		return mcpserver.RunStartedOutput{}, errMCPInternal()
 	}
@@ -151,7 +151,7 @@ func (b *mcpBackend) CancelGraphRun(ctx context.Context, p mcpserver.Principal, 
 		return GraphRunCancelResult{}, errMCPNotFound("graph run %q not found", graphRunName)
 	}
 
-	perms, err := b.h.mcpClientClusterPerms(ctx, p.MCPClientName)
+	perms, err := b.h.mcpClientClusterPerms(ctx, p.ID())
 	if err != nil {
 		return GraphRunCancelResult{}, errMCPInternal()
 	}

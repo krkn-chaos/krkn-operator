@@ -45,6 +45,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"sort"
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 	"github.com/krkn-chaos/krkn-operator/internal/mcpserver"
@@ -60,7 +61,7 @@ func (h *Handler) AgentDownloadReport(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -79,7 +80,7 @@ func (h *Handler) AgentDownloadReport(w http.ResponseWriter, r *http.Request) {
 
 	// Precheck visibility so hidden and missing runs are indistinguishable
 	// not-founds (the dispatched handler re-runs its own checks).
-	run, err := (&mcpBackend{h: h}).getVisibleScenarioRun(r.Context(), mcpClient.Principal(), req.ScenarioRunName)
+	run, err := (&mcpBackend{h: h}).getVisibleScenarioRun(r.Context(), caller.Principal(), req.ScenarioRunName)
 	if err != nil {
 		agentWriteBackendError(w, r, err)
 		return
@@ -114,7 +115,7 @@ func (h *Handler) AgentDownloadReport(w http.ResponseWriter, r *http.Request) {
 	// Authenticated, in-process delivery through the operator's own
 	// DownloadReport path (run-wide + per-report source-job view checks).
 	path := ScenariosRunPath + "/" + req.ScenarioRunName + "/reports/summary." + format
-	res, err := h.dispatchAsMCPClient(r.Context(), mcpClient.Principal().MCPClientName,
+	res, err := h.dispatchAsCaller(r.Context(), caller.Principal(),
 		http.MethodGet, path, nil, nil, nil, h.DownloadReport)
 	if err != nil {
 		agentWriteEnvelope(w, r, AgentInternalError())
@@ -150,7 +151,7 @@ func (h *Handler) AgentGetGraphRunConfig(w http.ResponseWriter, r *http.Request)
 	if !agentRequirePost(w, r) {
 		return
 	}
-	mcpClient, ok := h.agentAuthenticate(w, r)
+	caller, r, ok := h.agentAuthenticate(w, r)
 	if !ok {
 		return
 	}
@@ -163,7 +164,7 @@ func (h *Handler) AgentGetGraphRunConfig(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	res, err := h.dispatchAsMCPClient(r.Context(), mcpClient.Principal().MCPClientName,
+	res, err := h.dispatchAsCaller(r.Context(), caller.Principal(),
 		http.MethodGet, GraphRunsPath+"/"+req.GraphRunName+"/config", nil, nil, nil, h.GetGraphRunConfig)
 	if err != nil {
 		agentWriteEnvelope(w, r, AgentInternalError())
@@ -201,15 +202,30 @@ func (h *Handler) AgentGetGraphRunConfig(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// sortedEnvKeys returns the environment variable names in sorted order (nil
+// when there are none); values are dropped.
+func sortedEnvKeys(env map[string]string) []string {
+	if len(env) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(env))
+	for key := range env {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 // agentGraphConfigNodeFrom projects one node of the operator's replay-safe
 // payload into the facade DTO. Explicit allowlist: every GraphScenarioNode
-// field except the legacy ignored Image is mirrored field-for-field.
+// field except the legacy ignored Image is mirrored, with the environment
+// reduced to its sorted names so no value can leave the operator.
 func agentGraphConfigNodeFrom(node krknv1alpha1.GraphScenarioNode) AgentGraphConfigNodeOutput {
 	out := AgentGraphConfigNodeOutput{
 		Comment:            node.Comment,
 		Name:               node.Name,
 		RegistryName:       node.RegistryName,
-		Env:                node.Env,
+		EnvKeys:            sortedEnvKeys(node.Env),
 		Volumes:            node.Volumes,
 		RollbackEnabled:    node.RollbackEnabled,
 		ResiliencyWeight:   node.ResiliencyWeight,

@@ -33,6 +33,7 @@ import (
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 	"github.com/krkn-chaos/krkn-operator/internal/mcpserver"
+	"github.com/krkn-chaos/krkn-operator/pkg/auth"
 )
 
 // Typed authentication errors for the agent facade. They carry no token
@@ -44,7 +45,7 @@ var (
 	// single well-formed "Bearer <token>" value (401).
 	errAgentAuthMalformedHeader = errors.New("malformed authorization header")
 	// errAgentTokenInvalid: the presented token failed verification for a
-	// reason other than expiry or revocation (401).
+	// reason other than account-level denial (401).
 	errAgentTokenInvalid = errors.New("invalid agent token")
 	// errAgentTokenExpired: the token was correctly issued but its TTL has
 	// elapsed (403).
@@ -52,69 +53,146 @@ var (
 	// errAgentTokenRevoked: the token was revoked (secret deleted) or its
 	// mcpClient is disabled (403).
 	errAgentTokenRevoked = errors.New("agent token revoked")
+	// errAgentAccountForbidden: the credential verified, but the account it
+	// belongs to is blocked or disabled (403). Only reachable after the
+	// signature or token hash proved possession.
+	errAgentAccountForbidden = errors.New("agent account forbidden")
 )
 
-// AgentMCPClientContext is the verified identity of a mcpClient principal behind an
+// AgentCallerKind distinguishes machine and human callers on the agent
+// facade. Both are authorized with their krkn groups; neither gains admin
+// powers through the agent surface.
+type AgentCallerKind string
+
+const (
+	// AgentCallerMCPClient is a machine caller holding an opaque
+	// KrknMCPClient token.
+	AgentCallerMCPClient AgentCallerKind = "mcpClient"
+	// AgentCallerUser is a human caller presenting a token issued by an
+	// identity provider the operator trusts.
+	AgentCallerUser AgentCallerKind = "user"
+)
+
+// AgentCallerContext is the verified identity of the principal behind an
 // authenticated agent request. It is a snapshot taken at authentication time
 // and deliberately excludes all credential material: only identity and token
 // lifecycle metadata are exposed. Authentication is re-run on every request;
 // callers must not cache contexts across requests.
-type AgentMCPClientContext struct {
-	// MCPClientName is the name of the verified KrknMCPClient.
+type AgentCallerContext struct {
+	// Kind selects which of the identity fields below is populated.
+	Kind AgentCallerKind
+	// PrincipalID is the ownership and authorization identifier: a
+	// "mcpclient:<name>" principal for machine callers, the KrknUser's
+	// Spec.UserID for human callers.
+	PrincipalID string
+	// MCPClientName and MCPClientUID identify the verified KrknMCPClient
+	// (Kind == mcpClient). Tokens are UID-bound, so a recreated mcpClient
+	// with the same name never authenticates with a predecessor's token.
 	MCPClientName string
-	// MCPClientUID is the UID of the verified mcpClient incarnation. Tokens are
-	// UID-bound, so a recreated mcpClient with the same name never authenticates
-	// with a predecessor's token.
-	MCPClientUID string
+	MCPClientUID  string
+	// UserID, Username, Provider, Groups and the External* fields describe
+	// the verified human caller (Kind == user). Groups are the exact values
+	// of the provider's groups claim.
+	UserID          string
+	Username        string
+	Provider        string
+	Groups          []string
+	ExternalIssuer  string
+	ExternalSubject string
+	AccountUID      string
 	// ExpiresAt is when the verified token expires.
 	ExpiresAt time.Time
 	// ValidatedAt is when verification succeeded (the snapshot time).
 	ValidatedAt time.Time
 }
 
-// Principal returns the mcpserver principal for the verified mcpClient, the same
-// way the MCP mount resolves mcpClient principals.
-func (c AgentMCPClientContext) Principal() mcpserver.Principal {
-	return mcpPrincipal(c.MCPClientName)
+// Principal returns the mcpserver principal for the verified caller: the
+// mcpClient principal for machine callers, the user principal for humans.
+func (c AgentCallerContext) Principal() mcpserver.Principal {
+	if c.Kind == AgentCallerUser {
+		return mcpserver.Principal{UserID: c.UserID}
+	}
+	return mcpserver.Principal{MCPClientName: c.MCPClientName}
 }
 
-// AuthenticateAgent authenticates a request to the (future) typed
-// /api/v1/agent routes using a mcpClient opaque Bearer token. The mcpClient is
-// resolved FROM the token, never from a name header or any other request
-// attribute; there is no fallback to human JWTs, service accounts, headers or
-// query parameters.
+// authContext returns ctx extended with the caller's session claims for
+// human callers, so group authorization resolves the caller's external
+// groups exactly as console sign-in does. Machine callers return ctx
+// unchanged: their groups resolve through the KrknMCPClient resource. The
+// role is always "user": the agent surface never grants admin powers, even
+// when the underlying KrknUser was promoted in the console.
+func (c AgentCallerContext) authContext(ctx context.Context) context.Context {
+	if c.Kind != AgentCallerUser {
+		return ctx
+	}
+	return context.WithValue(ctx, auth.UserClaimsKey, &auth.Claims{
+		UserID:          c.UserID,
+		Role:            "user",
+		Provider:        c.Provider,
+		Groups:          c.Groups,
+		ExternalIssuer:  c.ExternalIssuer,
+		ExternalSubject: c.ExternalSubject,
+		AccountUID:      c.AccountUID,
+	})
+}
+
+// AuthenticateAgent authenticates a request to the typed /api/v1/agent
+// routes. Two credential types are accepted:
 //
-// Verification reuses the operator's mcpClient token service (UID-bound hash
-// comparison, expiry, revocation) on every call. Failures are closed and
-// mapped to typed errors: errAgentAuthMissingToken, errAgentAuthMalformedHeader
-// and errAgentTokenInvalid are suitable for 401 responses;
-// errAgentTokenExpired and errAgentTokenRevoked for 403. Any other error is an
-// infrastructure failure and should surface as 500.
-func (h *Handler) AuthenticateAgent(ctx context.Context, r *http.Request) (AgentMCPClientContext, error) {
+//   - Opaque mcpClient tokens (prefix krkn_mcpclient_): resolved through the
+//     operator's mcpClient token service (UID-bound hash comparison, expiry,
+//     revocation). The mcpClient is resolved FROM the token, never from a
+//     name header or any other request attribute.
+//   - Tokens issued by an identity provider the operator trusts: verified
+//     against the provider that configured agent tokens (signature, issuer,
+//     audience, expiry) and mapped to the operator user account for the
+//     verified external identity.
+//
+// There is no fallback to headers or query parameters. Failures are closed
+// and mapped to typed errors: errAgentAuthMissingToken,
+// errAgentAuthMalformedHeader, errAgentTokenInvalid and errAgentTokenExpired
+// are suitable for 401 responses; errAgentTokenRevoked and
+// errAgentAccountForbidden for 403. Any other error is an infrastructure
+// failure and should surface as 500.
+func (h *Handler) AuthenticateAgent(ctx context.Context, r *http.Request) (AgentCallerContext, error) {
 	token, err := agentBearerToken(r)
 	if err != nil {
-		return AgentMCPClientContext{}, err
+		return AgentCallerContext{}, err
 	}
 
+	switch {
+	case strings.HasPrefix(token, mcpClientTokenPrefix):
+		return h.authenticateAgentMCPClient(ctx, token)
+	case looksLikeJWT(token):
+		return h.authenticateAgentIdPToken(ctx, token)
+	default:
+		return AgentCallerContext{}, errAgentTokenInvalid
+	}
+}
+
+// authenticateAgentMCPClient verifies an opaque mcpClient bearer token.
+func (h *Handler) authenticateAgentMCPClient(ctx context.Context, token string) (AgentCallerContext, error) {
 	identity, err := h.mcpClientTokens.Verify(ctx, token)
 	if err != nil {
 		if errors.Is(err, errMCPClientTokenInvalid) {
 			// Verify intentionally collapses every authentication failure
 			// into one sentinel; classify the failure so callers can answer
 			// 401 vs 403. Classification never turns a failure into success.
-			return AgentMCPClientContext{}, h.classifyMCPClientTokenFailure(ctx, token)
+			return AgentCallerContext{}, h.classifyMCPClientTokenFailure(ctx, token)
 		}
-		return AgentMCPClientContext{}, fmt.Errorf("agent authentication failed: %w", err)
+		return AgentCallerContext{}, fmt.Errorf("agent authentication failed: %w", err)
 	}
 
 	// Verify confirms name and expiry but does not return the mcpClient UID; load
 	// the (just-verified) mcpClient to snapshot it.
 	mcpClient := &krknv1alpha1.KrknMCPClient{}
 	if err := h.client.Get(ctx, client.ObjectKey{Name: identity.Name, Namespace: h.namespace}, mcpClient); err != nil {
-		return AgentMCPClientContext{}, fmt.Errorf("failed to load mcpClient %q after token verification: %w", identity.Name, err)
+		return AgentCallerContext{}, fmt.Errorf("failed to load mcpClient %q after token verification: %w", identity.Name, err)
 	}
 
-	return AgentMCPClientContext{
+	return AgentCallerContext{
+		Kind:          AgentCallerMCPClient,
+		PrincipalID:   "mcpclient:" + identity.Name,
 		MCPClientName: identity.Name,
 		MCPClientUID:  string(mcpClient.UID),
 		ExpiresAt:     identity.ExpiresAt,
@@ -134,6 +212,20 @@ func agentBearerToken(r *http.Request) (string, error) {
 		return "", errAgentAuthMalformedHeader
 	}
 	return token, nil
+}
+
+// looksLikeJWT reports whether token has the three-segment shape of a JWS.
+// It is a routing hint only: segments are neither decoded nor trusted here.
+func looksLikeJWT(token string) bool {
+	if len(token) > 16384 {
+		return false
+	}
+	first, rest, ok := strings.Cut(token, ".")
+	if !ok || first == "" {
+		return false
+	}
+	second, third, ok := strings.Cut(rest, ".")
+	return ok && second != "" && third != ""
 }
 
 // classifyMCPClientTokenFailure distinguishes expiry and revocation from other
@@ -192,7 +284,8 @@ func (h *Handler) classifyMCPClientTokenFailure(ctx context.Context, token strin
 // status a handler should respond with.
 func agentAuthErrorStatus(err error) int {
 	switch {
-	case errors.Is(err, errAgentTokenExpired), errors.Is(err, errAgentTokenRevoked):
+	case errors.Is(err, errAgentTokenExpired), errors.Is(err, errAgentTokenRevoked),
+		errors.Is(err, errAgentAccountForbidden):
 		return http.StatusForbidden
 	case errors.Is(err, errAgentAuthMissingToken), errors.Is(err, errAgentAuthMalformedHeader), errors.Is(err, errAgentTokenInvalid):
 		return http.StatusUnauthorized
