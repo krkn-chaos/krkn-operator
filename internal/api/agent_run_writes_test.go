@@ -65,26 +65,6 @@ func setJobPhase(t *testing.T, c client.Client, runName, jobID, phase string) {
 	require.NoError(t, c.Status().Update(t.Context(), run))
 }
 
-// issueViewOnlyToken creates a view-only mcpClient (group "viewers" holding
-// only the view action on the given cluster URLs) and returns its token.
-func issueViewOnlyToken(t *testing.T, h *Handler, urls ...string) string {
-	t.Helper()
-	perms := make(map[string]krknv1alpha1.ClusterPermissionSet, len(urls))
-	for _, u := range urls {
-		perms[u] = krknv1alpha1.ClusterPermissionSet{Actions: []string{"view"}}
-	}
-	require.NoError(t, h.client.Create(t.Context(), &krknv1alpha1.KrknUserGroup{
-		ObjectMeta: metav1.ObjectMeta{Name: "viewers", Namespace: "default"},
-		Spec:       krknv1alpha1.KrknUserGroupSpec{Name: "viewers", ClusterPermissions: perms},
-	}))
-	viewer := mcpClientFixture("viewer-bot", false)
-	viewer.Labels = map[string]string{"group.krkn.krkn-chaos.dev/viewers": "true"}
-	require.NoError(t, h.client.Create(t.Context(), viewer))
-	issued, err := h.mcpClientTokens.Issue(t.Context(), "viewer-bot")
-	require.NoError(t, err)
-	return issued.Token
-}
-
 func TestAgentRunWritesCancelJob(t *testing.T) {
 	t.Run("missing token is 401 unauthenticated envelope", func(t *testing.T) {
 		h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1())

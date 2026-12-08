@@ -143,7 +143,7 @@ func TestAgentCreateGraphRunDirectHappyPath(t *testing.T) {
 			found = true
 		}
 	}
-	assert.True(t, found, "created run must appear in the Q10 list")
+	assert.True(t, found, "created run must appear in the list")
 
 	w = httptest.NewRecorder()
 	h.AgentGetGraphRun(w, agentDiscoveryPost(AgentGraphRunsGetPath, token,
@@ -266,9 +266,8 @@ func TestAgentCreateGraphRunDirectNegativeMaxRetries(t *testing.T) {
 // TestAgentCancelGraphRunRunning covers graph-run cancel allow: cancelling a running
 // graph run records CancelRequested on the active child job, the run record
 // remains available after cancellation, and repeat cancellation is IDEMPOTENT
-// (recorded actual behavior: the per-job cancel path re-sets CancelRequested
-// and never conflicts — an expected terminal conflict does not exist
-// in the operator's DeleteSingleJob).
+// while the job is still active (the per-job cancel path re-sets
+// CancelRequested; only a job in a terminal phase conflicts).
 func TestAgentCancelGraphRunRunning(t *testing.T) {
 	gr := cancelGraphRunFixture("gc-run", "Running",
 		krknv1alpha1.NodeStatus{NodeID: "node-1", NodeName: "n1", Phase: "Running", ScenarioRunRef: "child-1"})
@@ -498,5 +497,87 @@ func TestAgentGraphRunWritesAuth(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 		env := decodeAgentEnvelope(t, w)
 		assert.Equal(t, CodeInvalidArgument, env.Error.Code)
+	})
+}
+
+// issueViewOnlyToken creates a view-only mcpClient (group "viewers" holding
+// only the view action on the given cluster URLs) and returns its token.
+func issueViewOnlyToken(t *testing.T, h *Handler, urls ...string) string {
+	t.Helper()
+	perms := make(map[string]krknv1alpha1.ClusterPermissionSet, len(urls))
+	for _, u := range urls {
+		perms[u] = krknv1alpha1.ClusterPermissionSet{Actions: []string{"view"}}
+	}
+	require.NoError(t, h.client.Create(t.Context(), &krknv1alpha1.KrknUserGroup{
+		ObjectMeta: metav1.ObjectMeta{Name: "viewers", Namespace: "default"},
+		Spec:       krknv1alpha1.KrknUserGroupSpec{Name: "viewers", ClusterPermissions: perms},
+	}))
+	viewer := mcpClientFixture("viewer-bot", false)
+	viewer.Labels = map[string]string{"group.krkn.krkn-chaos.dev/viewers": "true"}
+	require.NoError(t, h.client.Create(t.Context(), viewer))
+	issued, err := h.mcpClientTokens.Issue(t.Context(), "viewer-bot")
+	require.NoError(t, err)
+	return issued.Token
+}
+
+// TestAgentCancelGraphRunTerminalAuthorizesFirst proves the authorization
+// check is not skipped on the terminal (no active job) path: a view-only
+// caller is denied with 403 and nothing changes, a caller that cannot see the
+// run gets the indistinguishable 404, and an authorized owner still gets the
+// benign no-op.
+func TestAgentCancelGraphRunTerminalAuthorizesFirst(t *testing.T) {
+	newTerminalFixture := func(t *testing.T) (*Handler, client.Client) {
+		gr := cancelGraphRunFixture("gc-term", "Completed",
+			krknv1alpha1.NodeStatus{NodeID: "node-1", NodeName: "n1", Phase: "Completed", ScenarioRunRef: "child-t"})
+		child := childScenarioRun("child-t", runningJob("job-t", "cluster-a", urlA))
+		child.Status.ClusterJobs[0].Phase = "Succeeded"
+		child.Status.Phase = "Succeeded"
+		h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1(), gr, child)
+		return h, c
+	}
+	assertUnchanged := func(t *testing.T, c client.Client) {
+		t.Helper()
+		assert.False(t, childJobCancelRequested(t, c, "child-t", "job-t"), "terminal job must not be mutated")
+		gr := &krknv1alpha1.KrknGraphRun{}
+		require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: "gc-term", Namespace: "default"}, gr))
+		assert.Equal(t, "Completed", gr.Status.Phase)
+	}
+
+	t.Run("view-only caller is forbidden with no state change", func(t *testing.T) {
+		h, c := newTerminalFixture(t)
+		viewerToken := issueViewOnlyToken(t, h, urlA)
+
+		w := agentCancelGraphRun(t, h, viewerToken, "gc-term")
+
+		require.Equal(t, http.StatusForbidden, w.Code, "body: %s", w.Body.String())
+		assert.Equal(t, CodeForbidden, decodeAgentEnvelope(t, w).Error.Code)
+		assert.NotContains(t, w.Body.String(), "no active jobs", "the run state must not leak to a denied caller")
+		assertUnchanged(t, c)
+	})
+
+	t.Run("caller without view permission gets the hidden not_found", func(t *testing.T) {
+		h, c := newTerminalFixture(t)
+		viewerToken := issueViewOnlyToken(t, h, urlB) // sees only cluster B
+
+		w := agentCancelGraphRun(t, h, viewerToken, "gc-term")
+		missing := agentCancelGraphRun(t, h, viewerToken, "no-such-run")
+
+		require.Equal(t, http.StatusNotFound, w.Code, "body: %s", w.Body.String())
+		assert.Equal(t, missing.Body.String(), w.Body.String(), "hidden must equal missing")
+		assertUnchanged(t, c)
+	})
+
+	t.Run("authorized owner gets the benign no-op", func(t *testing.T) {
+		h, c := newTerminalFixture(t)
+		token := issueCIBotToken(t, h)
+
+		w := agentCancelGraphRun(t, h, token, "gc-term")
+
+		require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+		var resp AgentCancelGraphRunResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Zero(t, resp.Requested)
+		assert.Contains(t, resp.Message, "no active jobs")
+		assertUnchanged(t, c)
 	})
 }

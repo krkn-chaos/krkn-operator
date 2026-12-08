@@ -101,6 +101,27 @@ type GraphRunCancelResult struct {
 	Failed int
 }
 
+// requireGraphCancelPermission verifies the mcpClient holds cancel permission
+// on every declared target cluster of the graph run. An unresolvable target
+// denies (fail closed).
+func (b *mcpBackend) requireGraphCancelPermission(ctx context.Context, gr *krknv1alpha1.KrknGraphRun, perms clusterPerms) error {
+	urls, err := b.h.graphTargetURLs(ctx, gr)
+	if err != nil {
+		return &mcpserver.BackendError{Code: mcpserver.CodeForbidden, Message: "permission denied"}
+	}
+	for _, clusters := range gr.Spec.TargetClusters {
+		for _, name := range clusters {
+			if url, ok := urls[name]; !ok || !perms.can(url, groupauth.ActionCancel) {
+				return &mcpserver.BackendError{
+					Code:    mcpserver.CodeForbidden,
+					Message: "cancel permission is required on every target cluster",
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // CancelGraphRun cancels a graph run by fanning out the existing per-job
 // cancellation over every ACTIVE child scenario-run job. No
 // graph-level cancellation endpoint exists (KrknGraphRun has no cancellation
@@ -117,9 +138,10 @@ type GraphRunCancelResult struct {
 //
 // Each job cancel is a single explicit write with no auto-retry; a partial
 // failure returns per-job results. Jobs that already reached a terminal phase
-// are skipped (recorded actual behavior: per-job cancellation sets
-// CancelRequested idempotently and never conflicts on terminal state, so the
-// facade's skip is what keeps repeat cancellation a no-op).
+// are skipped, so repeat cancellation of a finished graph run is a benign
+// no-op — but only for callers authorized to cancel it: when no job is
+// active, cancel permission on every declared target cluster is still
+// required before the no-op is reported.
 func (b *mcpBackend) CancelGraphRun(ctx context.Context, p mcpserver.Principal, graphRunName string) (GraphRunCancelResult, error) {
 	gr := &krknv1alpha1.KrknGraphRun{}
 	if err := b.h.client.Get(ctx, client.ObjectKey{Name: graphRunName, Namespace: b.h.namespace}, gr); err != nil {
@@ -168,6 +190,16 @@ func (b *mcpBackend) CancelGraphRun(ctx context.Context, p mcpserver.Principal, 
 				jobID:           job.JobID,
 				clusterName:     job.ClusterName,
 			})
+		}
+	}
+
+	// Authorization must not depend on run state: with no active job the
+	// request would otherwise succeed as a no-op for any caller that merely
+	// has view permission. Require cancel on every declared target cluster
+	// (the same bar as graph-run deletion) before reporting the no-op.
+	if len(targets) == 0 {
+		if err := b.requireGraphCancelPermission(ctx, gr, perms); err != nil {
+			return GraphRunCancelResult{}, err
 		}
 	}
 
