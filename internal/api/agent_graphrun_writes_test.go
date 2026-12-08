@@ -36,8 +36,8 @@ import (
 )
 
 // boundedTwoNodeGraphJSON is a bounded two-node runnable graph fixture.
-const boundedTwoNodeGraphJSON = `{"node-1":{"name":"s1"},` +
-	`"node-2":{"name":"s2","depends_on":"node-1"}}`
+const boundedTwoNodeGraphJSON = `{"node-1":{"scenario":{"name":"s1","private":false}},` +
+	`"node-2":{"scenario":{"name":"s2","private":false},"depends_on":"node-1"}}`
 
 // directCreateBody builds a direct graph-run create request body against the tr1 target
 // request.
@@ -186,6 +186,46 @@ func TestAgentCreateGraphRunDirectPendingTargetRequest(t *testing.T) {
 	assert.Equal(t, CodeInvalidArgument, env.Error.Code)
 
 	assert.Zero(t, countGraphRuns(t, c), "pending target request must create nothing")
+}
+
+// TestAgentCreateGraphRunDirectRejectsInvalidNodes proves the facade rejects
+// graph nodes without a complete scenario reference with 400 invalid_argument
+// BEFORE anything is created (the legacy node.name must not be promoted to a
+// scenario identity), and rejects malformed targetRequestIds the same way.
+func TestAgentCreateGraphRunDirectRejectsInvalidNodes(t *testing.T) {
+	clusters := `{"krkn-operator":["cluster-a"]}`
+	cases := []struct {
+		name  string
+		graph string
+		body  string
+	}{
+		{name: "node with only a legacy name", graph: `{"n1":{"name":"x"}}`},
+		{name: "node with no scenario at all", graph: `{"n1":{}}`},
+		{name: "scenario with empty name", graph: `{"n1":{"scenario":{"name":"","private":false}}}`},
+		{name: "scenario missing private", graph: `{"n1":{"scenario":{"name":"x"}}}`},
+		{name: "second node invalid", graph: `{"n1":{"scenario":{"name":"x","private":false}},"n2":{"name":"y","depends_on":"n1"}}`},
+		{name: "private without registry", graph: `{"n1":{"scenario":{"name":"x","private":true}}}`},
+		{name: "malformed targetRequestId", graph: boundedTwoNodeGraphJSON,
+			body: `{"graph":` + boundedTwoNodeGraphJSON + `,"targetRequestId":"../tr 1","targetClusters":` + clusters + `}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1())
+			token := issueCIBotToken(t, h)
+			baseline := countGraphRuns(t, c)
+			body := tc.body
+			if body == "" {
+				body = directCreateBody(tc.graph, clusters)
+			}
+
+			w := httptest.NewRecorder()
+			h.AgentCreateGraphRun(w, agentDiscoveryPost(AgentGraphRunCreatePath, token, body))
+
+			require.Equal(t, http.StatusBadRequest, w.Code, "body: %s", w.Body.String())
+			assert.Equal(t, CodeInvalidArgument, decodeAgentEnvelope(t, w).Error.Code)
+			assert.Equal(t, baseline, countGraphRuns(t, c), "a rejected request must create nothing")
+		})
+	}
 }
 
 // TestAgentCreateGraphRunDirectEmptyGraph records the empty-draft vs

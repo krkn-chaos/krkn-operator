@@ -55,6 +55,12 @@ func (h *Handler) AgentCreateGraphRun(w http.ResponseWriter, r *http.Request) {
 	if !agentDecodeBody(w, r, &req) {
 		return
 	}
+	// Validate before anything is created: every node needs a complete
+	// scenario reference and the target request ID must be well formed.
+	if agentRejectInvalid(w, r, agentValidateGraphNodes(req.Graph)) ||
+		agentRejectInvalid(w, r, agentValidateTargetRequestID(req.TargetRequestID)) {
+		return
+	}
 
 	out, err := (&mcpBackend{h: h}).CreateGraphRunDirect(r.Context(), mcpClient.Principal(), GraphRunCreateRequest{
 		Graph:              agentGraphToAPI(req.Graph),

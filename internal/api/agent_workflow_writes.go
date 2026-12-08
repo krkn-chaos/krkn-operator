@@ -56,6 +56,9 @@ func (h *Handler) AgentCreateWorkflow(w http.ResponseWriter, r *http.Request) {
 	if !agentDecodeBody(w, r, &req) {
 		return
 	}
+	if agentRejectInvalid(w, r, agentValidateGraphNodes(req.Graph)) {
+		return
+	}
 
 	out, err := (&mcpBackend{h: h}).CreateWorkflow(r.Context(), mcpClient.Principal(), workflows.CreateWorkflowRequest{
 		WorkflowName:   req.WorkflowName,
@@ -89,6 +92,9 @@ func (h *Handler) AgentUpdateWorkflow(w http.ResponseWriter, r *http.Request) {
 	}
 	var req AgentUpdateWorkflowRequest
 	if !agentDecodeBody(w, r, &req) {
+		return
+	}
+	if agentRejectInvalid(w, r, agentValidateGraphNodes(req.Graph)) {
 		return
 	}
 

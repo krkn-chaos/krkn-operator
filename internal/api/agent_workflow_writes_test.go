@@ -159,6 +159,68 @@ func TestAgentWorkflowCreateRejectsCyclicGraph(t *testing.T) {
 	assert.Empty(t, resp.Workflows, "no workflow may be created from a cyclic graph")
 }
 
+// TestAgentWorkflowRejectsInvalidNodes proves create and update reject a node
+// without a complete scenario reference with 400 invalid_argument (including a
+// scenario ref missing private, which previously surfaced as conflict) and
+// that nothing is created or changed.
+func TestAgentWorkflowRejectsInvalidNodes(t *testing.T) {
+	graphs := map[string]string{
+		"legacy name only":         `{"n1":{"name":"x"}}`,
+		"no scenario":              `{"n1":{}}`,
+		"scenario missing name":    `{"n1":{"scenario":{"private":false}}}`,
+		"scenario missing private": `{"n1":{"scenario":{"name":"x"}}}`,
+	}
+	for name, graph := range graphs {
+		t.Run(name, func(t *testing.T) {
+			h := newMCPGraphsTestHandler(t)
+			token := issueCIBotToken(t, h)
+
+			w := httptest.NewRecorder()
+			h.AgentCreateWorkflow(w, agentDiscoveryPost(AgentWorkflowCreatePath, token,
+				createWorkflowBody("bad-wf", graph, `"groups":["sre"]`)))
+			require.Equal(t, http.StatusBadRequest, w.Code, "body: %s", w.Body.String())
+			assert.Equal(t, CodeInvalidArgument, decodeAgentEnvelope(t, w).Error.Code)
+
+			// A second identical request must still be a validation 400, never
+			// a duplicate-name conflict: the first one created nothing.
+			w = httptest.NewRecorder()
+			h.AgentCreateWorkflow(w, agentDiscoveryPost(AgentWorkflowCreatePath, token,
+				createWorkflowBody("bad-wf", graph, `"groups":["sre"]`)))
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+
+			list := httptest.NewRecorder()
+			h.AgentListWorkflows(list, agentDiscoveryPost(AgentWorkflowsListPath, token, "{}"))
+			require.Equal(t, http.StatusOK, list.Code)
+			var resp AgentListWorkflowsResponse
+			require.NoError(t, json.Unmarshal(list.Body.Bytes(), &resp))
+			assert.Empty(t, resp.Workflows, "rejected create must not create a workflow")
+		})
+	}
+
+	t.Run("update", func(t *testing.T) {
+		h := newMCPGraphsTestHandler(t)
+		token := issueCIBotToken(t, h)
+		w := httptest.NewRecorder()
+		h.AgentCreateWorkflow(w, agentDiscoveryPost(AgentWorkflowCreatePath, token,
+			createWorkflowBody("upd-wf", singleNodeGraphJSON, `"groups":["sre"]`)))
+		require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+		var created AgentCreateWorkflowResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+
+		w = httptest.NewRecorder()
+		h.AgentUpdateWorkflow(w, agentDiscoveryPost(AgentWorkflowUpdatePath, token,
+			`{"workflowId":"`+created.WorkflowID+`","workflowName":"upd-wf","graph":{"n1":{"name":"x"}},"groups":["sre"]}`))
+		require.Equal(t, http.StatusBadRequest, w.Code, "body: %s", w.Body.String())
+		assert.Equal(t, CodeInvalidArgument, decodeAgentEnvelope(t, w).Error.Code)
+
+		w = agentWorkflowGet(t, h, token, created.WorkflowID)
+		require.Equal(t, http.StatusOK, w.Code)
+		var got AgentGetWorkflowResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		assert.Equal(t, "first", got.Description, "rejected update must not change the workflow")
+	})
+}
+
 // TestAgentWorkflowCreateForeignGroupDenied proves a group reference the
 // mcpClient does not belong to is denied (mapped to forbidden;
 // the operator renders it as 400 with a fixed message) and nothing is

@@ -22,11 +22,46 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"sort"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 )
+
+// agentValidateGraphNodes requires every non-metadata node (IDs starting with
+// "_" are metadata and skipped, matching the operator) to carry a complete,
+// valid scenario reference: a non-empty name, an explicit private flag and a
+// consistent registryName. The legacy node.name field is NOT accepted as a
+// substitute; the operator would otherwise promote it to the scenario name and
+// create a graph run whose scenario identity the caller never stated.
+// Nodes are checked in sorted order so the reported node is deterministic.
+// An empty graph is valid here (callers enforce their own emptiness rules).
+func agentValidateGraphNodes(graph map[string]AgentGraphScenarioNodeInput) error {
+	ids := make([]string, 0, len(graph))
+	for id := range graph {
+		if strings.HasPrefix(id, "_") {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		ref := graph[id].Scenario
+		if ref.Name == "" {
+			return fmt.Errorf("node '%s': scenario is required (scenario.name must not be empty)", id)
+		}
+		if err := (krknv1alpha1.ScenarioReference{
+			Name:         ref.Name,
+			Private:      ref.Private,
+			RegistryName: ref.RegistryName,
+		}).Validate(); err != nil {
+			return fmt.Errorf("node '%s': %w", id, err)
+		}
+	}
+	return nil
+}
 
 // agentValidateScenarioName rejects scenario names that are not valid
 // container tags (the operator's scenario-name pattern), so names carrying
