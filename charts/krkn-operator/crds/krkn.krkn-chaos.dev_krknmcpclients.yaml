@@ -67,12 +67,12 @@ spec:
               endpoint. Group membership is expressed via group labels on the resource.
             properties:
               description:
-                description: Description is a human-readable description of the mcpClient's
-                  purpose
+                description: Description is a human-readable description of the MCP
+                  client's purpose
                 maxLength: 256
                 type: string
               disabled:
-                description: 'Disabled disables the mcpClient: token verification
+                description: 'Disabled disables the MCP client: token verification
                   fails immediately'
                 type: boolean
             type: object
@@ -80,8 +80,8 @@ spec:
             description: KrknMCPClientStatus defines the observed state of KrknMCPClient.
             properties:
               lastUsedAt:
-                description: LastUsedAt is the timestamp of the mcpClient's last authenticated
-                  request
+                description: LastUsedAt is the timestamp of the MCP client's last
+                  authenticated request
                 format: date-time
                 type: string
               tokenExpiresAt:
