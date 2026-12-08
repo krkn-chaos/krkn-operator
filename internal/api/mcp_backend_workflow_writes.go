@@ -141,5 +141,9 @@ func workflowMutationDispatchError(res dispatchResult) error {
 			return &mcpserver.BackendError{Code: mcpserver.CodeForbidden, Message: "permission denied"}
 		}
 	}
-	return backendErrorFromDispatch(res)
+	err := backendErrorFromDispatch(res)
+	if isForeignGroupAssignment(err) {
+		return &mcpserver.BackendError{Code: mcpserver.CodeForbidden, Message: "permission denied"}
+	}
+	return err
 }

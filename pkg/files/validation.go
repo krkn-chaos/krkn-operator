@@ -60,18 +60,32 @@ func ValidateFileContent(content string) error {
 	return fmt.Errorf("content must be valid JSON or YAML format")
 }
 
+// ValidationError marks a failure caused by invalid caller input (as opposed
+// to an internal failure), so HTTP handlers can render it as a 4xx instead of
+// a 500. Its message is safe to return to the caller.
+type ValidationError struct {
+	Message string
+}
+
+// Error implements the error interface.
+func (e *ValidationError) Error() string { return e.Message }
+
+func newValidationError(format string, args ...any) error {
+	return &ValidationError{Message: fmt.Sprintf(format, args...)}
+}
+
 // ValidateFileGroups validates file group assignment rules.
 // - Maximum 1 group per file (1:1 relationship)
 // - Cannot have both groups and availableToAll=true
 func ValidateFileGroups(groups []string, availableToAll bool) error {
 	// Check 1:1 relationship (max 1 group)
 	if len(groups) > 1 {
-		return fmt.Errorf("file can be assigned to at most 1 group, got %d groups", len(groups))
+		return newValidationError("file can be assigned to at most 1 group, got %d groups", len(groups))
 	}
 
 	// Check mutual exclusivity
 	if len(groups) > 0 && availableToAll {
-		return fmt.Errorf("file cannot be both assigned to a group and available to all")
+		return newValidationError("file cannot be both assigned to a group and available to all")
 	}
 
 	return nil
@@ -91,7 +105,7 @@ func ValidateUserFilePermissions(isAdmin bool, groups []string, availableToAll b
 	if len(groups) == 0 {
 		// No group assignment - must be public
 		if !availableToAll {
-			return fmt.Errorf("file must be either public or assigned to your group")
+			return newValidationError("file must be either public or assigned to your group")
 		}
 		return nil
 	}
@@ -108,12 +122,12 @@ func ValidateUserFilePermissions(isAdmin bool, groups []string, availableToAll b
 		}
 
 		if !userBelongsToGroup {
-			return fmt.Errorf("you can only assign files to your own group (you belong to: %v)", userGroups)
+			return newValidationError("you can only assign files to your own group (you belong to: %v)", userGroups)
 		}
 
 		// If assigning to group, must not be public
 		if availableToAll {
-			return fmt.Errorf("file cannot be both assigned to a group and available to all")
+			return newValidationError("file cannot be both assigned to a group and available to all")
 		}
 	}
 
