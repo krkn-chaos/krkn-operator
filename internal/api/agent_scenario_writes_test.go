@@ -271,3 +271,36 @@ func TestAgentScenarioWritesReplayScenarioRun(t *testing.T) {
 		assert.Equal(t, CodeInvalidArgument, env.Error.Code)
 	})
 }
+
+// TestAgentScenarioWritesTargetRequestIDValidation proves an unknown
+// targetRequestId is a 404 not_found (it used to render 500 internal) and a
+// malformed one is a 400 invalid_argument, with no run created either way.
+func TestAgentScenarioWritesTargetRequestIDValidation(t *testing.T) {
+	cases := []struct {
+		name       string
+		id         string
+		wantStatus int
+		wantCode   AgentErrorCode
+	}{
+		{name: "unknown targetRequestId", id: "no-such-request", wantStatus: http.StatusNotFound, wantCode: CodeNotFound},
+		{name: "malformed targetRequestId", id: "../tr 1", wantStatus: http.StatusBadRequest, wantCode: CodeInvalidArgument},
+		{name: "uppercase targetRequestId", id: "TR_1", wantStatus: http.StatusBadRequest, wantCode: CodeInvalidArgument},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1())
+			token := issueCIBotToken(t, h)
+			before := countScenarioRuns(t, c)
+
+			w := httptest.NewRecorder()
+			h.AgentRunScenario(w, agentDiscoveryPost(AgentScenarioRunStartPath, token,
+				`{"targetRequestId":"`+tc.id+`","targetClusters":{"krkn-operator":["cluster-a"]},"scenarioName":"scenario-x"}`))
+
+			require.Equal(t, tc.wantStatus, w.Code, "body: %s", w.Body.String())
+			env := decodeAgentEnvelope(t, w)
+			assert.Equal(t, tc.wantCode, env.Error.Code)
+			assert.NotContains(t, w.Body.String(), "internal", "no internal detail may leak")
+			assert.Equal(t, before, countScenarioRuns(t, c), "a rejected start must create nothing")
+		})
+	}
+}

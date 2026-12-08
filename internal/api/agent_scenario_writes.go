@@ -60,6 +60,9 @@ func (h *Handler) AgentRunScenario(w http.ResponseWriter, r *http.Request) {
 	if !agentDecodeBody(w, r, &req) {
 		return
 	}
+	if agentRejectInvalid(w, r, agentValidateTargetRequestID(req.TargetRequestID)) {
+		return
+	}
 
 	in := mcpserver.RunScenarioInput{
 		TargetRequestID:         req.TargetRequestID,
@@ -100,6 +103,9 @@ func (h *Handler) AgentReplayScenarioRun(w http.ResponseWriter, r *http.Request)
 	}
 	var req AgentReplayScenarioRunRequest
 	if !agentDecodeBody(w, r, &req) {
+		return
+	}
+	if agentRejectInvalid(w, r, agentValidateTargetRequestID(req.TargetRequestID)) {
 		return
 	}
 

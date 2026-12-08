@@ -63,6 +63,9 @@ func (h *Handler) AgentRunWorkflow(w http.ResponseWriter, r *http.Request) {
 	if !agentDecodeBody(w, r, &req) {
 		return
 	}
+	if agentRejectInvalid(w, r, agentValidateTargetRequestID(req.TargetRequestID)) {
+		return
+	}
 
 	in := mcpserver.RunWorkflowInput{
 		WorkflowID:             req.WorkflowID,
@@ -100,6 +103,9 @@ func (h *Handler) AgentReplayGraphRun(w http.ResponseWriter, r *http.Request) {
 	}
 	var req AgentReplayGraphRunRequest
 	if !agentDecodeBody(w, r, &req) {
+		return
+	}
+	if agentRejectInvalid(w, r, agentValidateTargetRequestID(req.TargetRequestID)) {
 		return
 	}
 

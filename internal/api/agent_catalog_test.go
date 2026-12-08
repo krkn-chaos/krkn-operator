@@ -237,3 +237,21 @@ func TestAgentCatalogScenarioDetailConverter(t *testing.T) {
 		assert.Contains(t, string(encoded), tag)
 	}
 }
+
+// TestAgentCatalogScenarioDetailRejectsInvalidNames proves scenario names with
+// path or shell metacharacters are a 400 invalid_argument at the facade (they
+// used to reach the registry provider and render 500 internal).
+func TestAgentCatalogScenarioDetailRejectsInvalidNames(t *testing.T) {
+	h, _, _ := newMCPRunsTestHandler(t)
+	token := issueCIBotToken(t, h)
+	for _, name := range []string{"a/b", "../etc/passwd", "x;rm -rf /", "$(id)", "name with space", "`id`", "a?b=c", ""} {
+		t.Run(name, func(t *testing.T) {
+			body, err := json.Marshal(AgentGetScenarioDetailRequest{ScenarioName: name})
+			require.NoError(t, err)
+			w := httptest.NewRecorder()
+			h.AgentGetScenarioDetail(w, agentDiscoveryPost(AgentScenarioDetailPath, token, string(body)))
+			assert.Equal(t, http.StatusBadRequest, w.Code, "body: %s", w.Body.String())
+			assert.Equal(t, CodeInvalidArgument, decodeAgentEnvelope(t, w).Error.Code)
+		})
+	}
+}

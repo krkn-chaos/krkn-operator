@@ -84,6 +84,9 @@ func (h *Handler) AgentGetScenarioDetail(w http.ResponseWriter, r *http.Request)
 	if !agentDecodeBody(w, r, &req) {
 		return
 	}
+	if agentRejectInvalid(w, r, agentValidateScenarioName(req.ScenarioName)) {
+		return
+	}
 
 	in := mcpserver.ScenarioDetailInput{
 		ScenarioName: req.ScenarioName,
