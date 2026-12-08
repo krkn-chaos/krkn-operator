@@ -266,7 +266,9 @@ func (b *mcpBackend) ListScenarioRuns(ctx context.Context, p mcpserver.Principal
 		runs = append(runs, out)
 	}
 
-	sort.Slice(runs, func(i, j int) bool { return runs[i].CreatedAt.After(runs[j].CreatedAt) })
+	sort.Slice(runs, func(i, j int) bool {
+		return runOrderBefore(runs[i].CreatedAt, runs[i].Name, runs[j].CreatedAt, runs[j].Name)
+	})
 
 	limit, offset := clampPage(in.Limit, in.Offset)
 	total := len(runs)
@@ -284,6 +286,16 @@ func (b *mcpBackend) ListScenarioRuns(ctx context.Context, p mcpserver.Principal
 		Limit:  limit,
 		Offset: offset,
 	}, nil
+}
+
+// runOrderBefore is the total order for agent run lists: creation time
+// descending, then name descending. Kubernetes timestamps have one-second
+// resolution, so the name tiebreaker is what makes offset/limit pages stable.
+func runOrderBefore(ti time.Time, ni string, tj time.Time, nj string) bool {
+	if !ti.Equal(tj) {
+		return ti.After(tj)
+	}
+	return ni > nj
 }
 
 // clampPage applies the documented pagination rules.

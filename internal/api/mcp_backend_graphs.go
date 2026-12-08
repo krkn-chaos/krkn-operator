@@ -72,7 +72,9 @@ func (b *mcpBackend) ListGraphRuns(ctx context.Context, p mcpserver.Principal, i
 		runs = append(runs, out)
 	}
 
-	sort.Slice(runs, func(i, j int) bool { return runs[i].CreatedAt.After(runs[j].CreatedAt) })
+	sort.Slice(runs, func(i, j int) bool {
+		return runOrderBefore(runs[i].CreatedAt, runs[i].Name, runs[j].CreatedAt, runs[j].Name)
+	})
 
 	limit, offset := clampPage(in.Limit, in.Offset)
 	total := len(runs)
