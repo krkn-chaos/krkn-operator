@@ -160,6 +160,7 @@ func TestMCPEndToEnd_WriteTools_RealClient(t *testing.T) {
 
 	handler, c, _ := newMCPRunsTestHandler(t, targetRequestTR1())
 	baseline := countScenarioRuns(t, c)
+	setJobPhase(t, c, "r1", jobAFixture, "Running") // a terminal job cannot be cancelled
 
 	issued, err := handler.mcpClientTokens.Issue(context.Background(), "ci-bot")
 	if err != nil {

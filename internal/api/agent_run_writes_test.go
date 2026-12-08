@@ -51,6 +51,40 @@ func runOnlyOnA(name string) *krknv1alpha1.KrknScenarioRun {
 	}
 }
 
+// setJobPhase sets the phase of one job of a scenario run. The shared r1
+// fixture's job-a is Succeeded (terminal), which cancellation now rejects with
+// a conflict, so tests that exercise an accepted cancel make it Running first.
+func setJobPhase(t *testing.T, c client.Client, runName, jobID, phase string) {
+	t.Helper()
+	run := getScenarioRun(t, c, runName)
+	for i := range run.Status.ClusterJobs {
+		if run.Status.ClusterJobs[i].JobID == jobID {
+			run.Status.ClusterJobs[i].Phase = phase
+		}
+	}
+	require.NoError(t, c.Status().Update(t.Context(), run))
+}
+
+// issueViewOnlyToken creates a view-only mcpClient (group "viewers" holding
+// only the view action on the given cluster URLs) and returns its token.
+func issueViewOnlyToken(t *testing.T, h *Handler, urls ...string) string {
+	t.Helper()
+	perms := make(map[string]krknv1alpha1.ClusterPermissionSet, len(urls))
+	for _, u := range urls {
+		perms[u] = krknv1alpha1.ClusterPermissionSet{Actions: []string{"view"}}
+	}
+	require.NoError(t, h.client.Create(t.Context(), &krknv1alpha1.KrknUserGroup{
+		ObjectMeta: metav1.ObjectMeta{Name: "viewers", Namespace: "default"},
+		Spec:       krknv1alpha1.KrknUserGroupSpec{Name: "viewers", ClusterPermissions: perms},
+	}))
+	viewer := mcpClientFixture("viewer-bot", false)
+	viewer.Labels = map[string]string{"group.krkn.krkn-chaos.dev/viewers": "true"}
+	require.NoError(t, h.client.Create(t.Context(), viewer))
+	issued, err := h.mcpClientTokens.Issue(t.Context(), "viewer-bot")
+	require.NoError(t, err)
+	return issued.Token
+}
+
 func TestAgentRunWritesCancelJob(t *testing.T) {
 	t.Run("missing token is 401 unauthenticated envelope", func(t *testing.T) {
 		h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1())
@@ -64,7 +98,8 @@ func TestAgentRunWritesCancelJob(t *testing.T) {
 	})
 
 	t.Run("cancel on a cluster with cancel permission is accepted", func(t *testing.T) {
-		h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1())
+		h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1())
+		setJobPhase(t, c, "r1", jobAFixture, "Running")
 		token := issueCIBotToken(t, h)
 
 		w := httptest.NewRecorder()
@@ -197,6 +232,59 @@ func TestAgentRunWritesDeleteScenarioRun(t *testing.T) {
 		h.AgentDeleteScenarioRun(missing, agentDiscoveryPost(AgentScenarioRunDeletePath, token,
 			`{"scenarioRunName":"no-such-run"}`))
 		assert.Equal(t, http.StatusNotFound, missing.Code)
+		assert.Equal(t, missing.Body.String(), w.Body.String())
+	})
+}
+
+// TestAgentRunWritesCancelJobTerminalState proves cancelling a job that has
+// already reached a terminal phase is a 409 conflict (it used to report
+// "cancellation requested"), that authorization runs before the state check
+// (a view-only caller gets 403, a caller that cannot see the run gets the
+// hidden 404) and that nothing is mutated.
+func TestAgentRunWritesCancelJobTerminalState(t *testing.T) {
+	for _, phase := range []string{"Succeeded", "Cancelled", "MaxRetriesExceeded"} {
+		t.Run(phase+" job is a conflict with zero mutation", func(t *testing.T) {
+			run := runOnlyOnA("r-term")
+			run.Status.ClusterJobs[0].Phase = phase
+			h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1(), run)
+			token := issueCIBotToken(t, h)
+
+			w := httptest.NewRecorder()
+			h.AgentCancelJob(w, agentDiscoveryPost(AgentScenarioRunCancelJobPath, token,
+				`{"scenarioRunName":"r-term","jobId":"job-a3"}`))
+
+			require.Equal(t, http.StatusConflict, w.Code, "body: %s", w.Body.String())
+			assert.Equal(t, CodeConflict, decodeAgentEnvelope(t, w).Error.Code)
+			assert.False(t, getScenarioRun(t, c, "r-term").Status.ClusterJobs[0].CancelRequested,
+				"a conflicting cancel must not set CancelRequested")
+		})
+	}
+
+	t.Run("view-only caller is forbidden, not conflict", func(t *testing.T) {
+		h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1(), runOnlyOnA("r-term"))
+		viewerToken := issueViewOnlyToken(t, h, urlA)
+
+		w := httptest.NewRecorder()
+		h.AgentCancelJob(w, agentDiscoveryPost(AgentScenarioRunCancelJobPath, viewerToken,
+			`{"scenarioRunName":"r-term","jobId":"job-a3"}`))
+
+		require.Equal(t, http.StatusForbidden, w.Code, "body: %s", w.Body.String())
+		assert.Equal(t, CodeForbidden, decodeAgentEnvelope(t, w).Error.Code)
+		assert.False(t, getScenarioRun(t, c, "r-term").Status.ClusterJobs[0].CancelRequested)
+	})
+
+	t.Run("caller that cannot see the run gets the hidden not_found", func(t *testing.T) {
+		h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1(), runOnlyOnA("r-term"))
+		viewerToken := issueViewOnlyToken(t, h, urlB)
+
+		w := httptest.NewRecorder()
+		h.AgentCancelJob(w, agentDiscoveryPost(AgentScenarioRunCancelJobPath, viewerToken,
+			`{"scenarioRunName":"r-term","jobId":"job-a3"}`))
+		missing := httptest.NewRecorder()
+		h.AgentCancelJob(missing, agentDiscoveryPost(AgentScenarioRunCancelJobPath, viewerToken,
+			`{"scenarioRunName":"no-such-run","jobId":"job-a3"}`))
+
+		assert.Equal(t, http.StatusNotFound, w.Code)
 		assert.Equal(t, missing.Body.String(), w.Body.String())
 	})
 }

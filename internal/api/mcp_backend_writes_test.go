@@ -582,7 +582,8 @@ func TestMCPReplayScenarioRun_StaleTargetRequest(t *testing.T) {
 }
 
 func TestMCPCancelJob_RequiresCancelOnJobCluster(t *testing.T) {
-	h, _, _ := newMCPRunsTestHandler(t, targetRequestTR1())
+	h, c, _ := newMCPRunsTestHandler(t, targetRequestTR1())
+	setJobPhase(t, c, "r1", jobAFixture, "Running") // r1's job-a is terminal by default
 	backend := &mcpBackend{h: h}
 
 	out, err := backend.CancelJob(context.Background(), mcpClientPrincipalFixture(), mcpserver.CancelJobInput{ScenarioRunName: "r1", JobID: jobAFixture})

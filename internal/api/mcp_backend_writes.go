@@ -416,15 +416,30 @@ func (b *mcpBackend) CancelJob(ctx context.Context, p mcpserver.Principal, in mc
 	if err != nil {
 		return mcpserver.ActionOutput{}, err
 	}
+	var job krknv1alpha1.ClusterJobStatus
 	found := false
-	for _, job := range run.Status.ClusterJobs {
-		if job.JobID == in.JobID {
+	for _, candidate := range run.Status.ClusterJobs {
+		if candidate.JobID == in.JobID {
+			job = candidate
 			found = true
 			break
 		}
 	}
 	if !found {
 		return mcpserver.ActionOutput{}, errMCPNotFound("job %q not found", in.JobID)
+	}
+
+	// Authorization runs BEFORE any state-based decision: a caller without
+	// cancel permission on the job's cluster must get forbidden for a terminal
+	// job exactly as for a active one, and must not learn the job's state.
+	if err := b.requireJobCancelPermission(ctx, p, job); err != nil {
+		return mcpserver.ActionOutput{}, err
+	}
+	if isTerminalJobPhase(job.Phase) {
+		return mcpserver.ActionOutput{}, &mcpserver.BackendError{
+			Code:    mcpserver.CodeConflict,
+			Message: "job has already reached a terminal phase",
+		}
 	}
 
 	res, err := b.h.dispatchAsMCPClient(ctx, p.MCPClientName, "DELETE", ScenariosRunJobsPath+"/"+in.JobID, nil, nil, nil, b.h.DeleteSingleJob)
@@ -435,6 +450,43 @@ func (b *mcpBackend) CancelJob(ctx context.Context, p mcpserver.Principal, in mc
 		return mcpserver.ActionOutput{}, err
 	}
 	return mcpserver.ActionOutput{Message: "cancellation requested for job " + in.JobID}, nil
+}
+
+// Cluster job phases that can no longer be cancelled.
+const (
+	jobPhaseSucceeded          = "Succeeded"
+	jobPhaseCancelled          = "Cancelled"
+	jobPhaseMaxRetriesExceeded = "MaxRetriesExceeded"
+)
+
+// isTerminalJobPhase reports whether a cluster job can no longer be cancelled:
+// the same set the scenario run controller skips (Succeeded, Cancelled,
+// MaxRetriesExceeded). Failed is deliberately not terminal because the
+// controller retries failed jobs until MaxRetriesExceeded.
+func isTerminalJobPhase(phase string) bool {
+	switch phase {
+	case jobPhaseSucceeded, jobPhaseCancelled, jobPhaseMaxRetriesExceeded:
+		return true
+	}
+	return false
+}
+
+// requireJobCancelPermission verifies the mcpClient holds cancel permission on
+// the job's cluster, mirroring checkJobAccess (a job without a cluster API URL
+// is denied). The denial carries the generic write-denial message.
+func (b *mcpBackend) requireJobCancelPermission(ctx context.Context, p mcpserver.Principal, job krknv1alpha1.ClusterJobStatus) error {
+	denied := &mcpserver.BackendError{Code: mcpserver.CodeForbidden, Message: "permission denied"}
+	if job.ClusterAPIURL == "" {
+		return denied
+	}
+	allowed, err := groupauth.HasClusterPermission(ctx, b.h.client, "mcpclient:"+p.MCPClientName, b.h.namespace, job.ClusterAPIURL, groupauth.ActionCancel)
+	if err != nil {
+		return errMCPInternal()
+	}
+	if !allowed {
+		return denied
+	}
+	return nil
 }
 
 // DeleteCompleteScenarioRun dispatches DELETE /api/v1/scenarios/run/{name} with

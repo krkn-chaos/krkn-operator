@@ -45,7 +45,9 @@ import (
 // AgentCancelJob serves POST /api/v1/agent/scenario-runs/cancel-job
 // (krkn_cancel_job). The run must be visible and the job must belong to
 // it; the backend then checks cancel permission on that job's cluster only —
-// this is not a global delete permission.
+// this is not a global delete permission. Authorization runs before the state
+// check: a job already in a terminal phase (Succeeded, Cancelled,
+// MaxRetriesExceeded) is a 409 conflict for an authorized caller.
 func (h *Handler) AgentCancelJob(w http.ResponseWriter, r *http.Request) {
 	if !agentRequirePost(w, r) {
 		return
