@@ -19,6 +19,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -70,35 +71,40 @@ func errMCPInternal() error {
 }
 
 // ListClusters discovers target clusters for the mcpClient.
+//
+// An explicit TargetRequestID that does not exist is not_found. With no ID the
+// backend reuses the newest completed mcpClient-owned request only if it still
+// exists and is not being deleted; a missing, terminating or just-created-but-
+// not-yet-visible request never surfaces not_found on this implicit path.
 func (b *mcpBackend) ListClusters(ctx context.Context, p mcpserver.Principal, in mcpserver.ListClustersInput) (mcpserver.ListClustersOutput, error) {
-	h := b.h
 	trID := in.TargetRequestID
+	var tr *krknv1alpha1.KrknTargetRequest
 
-	if trID == "" {
-		reused, err := b.recentMCPClientTargetRequest(ctx, p.MCPClientName)
+	if trID != "" {
+		got, err := b.getTargetRequest(ctx, trID)
 		if err != nil {
-			return mcpserver.ListClustersOutput{}, errMCPInternal()
+			return mcpserver.ListClustersOutput{}, err
+		}
+		tr = got
+	} else {
+		reused, err := b.reusableMCPClientTargetRequest(ctx, p.MCPClientName)
+		if err != nil {
+			return mcpserver.ListClustersOutput{}, err
 		}
 		if reused != nil {
-			trID = reused.Name
+			tr, trID = reused, reused.Name
 		} else {
 			created, err := b.createMCPClientTargetRequest(ctx, p.MCPClientName)
 			if err != nil {
 				return mcpserver.ListClustersOutput{}, err
 			}
+			// The cached client may not see the new request yet; the poll
+			// below tolerates that and reports Pending instead of not_found.
 			trID = created
 		}
 	}
 
-	tr := &krknv1alpha1.KrknTargetRequest{}
-	if err := h.client.Get(ctx, client.ObjectKey{Name: trID, Namespace: h.namespace}, tr); err != nil {
-		if apierrors.IsNotFound(err) {
-			return mcpserver.ListClustersOutput{}, errMCPNotFound("target request %q not found", trID)
-		}
-		return mcpserver.ListClustersOutput{}, errMCPInternal()
-	}
-
-	if tr.Status.Status != "Completed" {
+	if tr == nil || tr.Status.Status != "Completed" {
 		completed := b.pollTargetRequest(ctx, trID)
 		if completed == nil {
 			return mcpserver.ListClustersOutput{TargetRequestID: trID, Status: "Pending"}, nil
@@ -109,6 +115,44 @@ func (b *mcpBackend) ListClusters(ctx context.Context, p mcpserver.Principal, in
 	}
 
 	return b.buildClusterList(ctx, p, tr)
+}
+
+// getTargetRequest fetches a target request, mapping a missing one to not_found.
+func (b *mcpBackend) getTargetRequest(ctx context.Context, trID string) (*krknv1alpha1.KrknTargetRequest, error) {
+	tr := &krknv1alpha1.KrknTargetRequest{}
+	if err := b.h.client.Get(ctx, client.ObjectKey{Name: trID, Namespace: b.h.namespace}, tr); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, errMCPNotFound("target request %q not found", trID)
+		}
+		return nil, errMCPInternal()
+	}
+	return tr, nil
+}
+
+// reusableMCPClientTargetRequest returns the newest recent completed request
+// that is still live (re-read, not terminating), or nil when there is none.
+// A candidate deleted since it was listed (for example garbage-collected with
+// the scenario run that owned it) is skipped, never an error.
+func (b *mcpBackend) reusableMCPClientTargetRequest(ctx context.Context, mcpClientName string) (*krknv1alpha1.KrknTargetRequest, error) {
+	candidate, err := b.recentMCPClientTargetRequest(ctx, mcpClientName)
+	if err != nil {
+		return nil, errMCPInternal()
+	}
+	if candidate == nil || candidate.DeletionTimestamp != nil {
+		return nil, nil
+	}
+	live, err := b.getTargetRequest(ctx, candidate.Name)
+	if err != nil {
+		var be *mcpserver.BackendError
+		if errors.As(err, &be) && be.Code == mcpserver.CodeNotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if live.DeletionTimestamp != nil || live.Status.Status != "Completed" {
+		return nil, nil
+	}
+	return live, nil
 }
 
 // recentMCPClientTargetRequest returns the newest completed mcpClient-owned target
