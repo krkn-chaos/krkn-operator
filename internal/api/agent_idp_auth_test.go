@@ -200,6 +200,10 @@ func TestAgentIdPAuth_WhoAmI(t *testing.T) {
 		if resp.UserID == "" {
 			t.Error("expected a user ID")
 		}
+		// The test issuer sets preferred_username to "user-<sub>".
+		if resp.Username != "user-user-1" {
+			t.Errorf("expected username user-user-1 from the verified token, got %q", resp.Username)
+		}
 		if len(resp.Groups) != 1 || resp.Groups[0] != "sre" {
 			t.Errorf("expected external group sre, got %v", resp.Groups)
 		}
@@ -277,6 +281,9 @@ func TestAgentIdPAuth_WhoAmI(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
 		var resp AgentWhoAmIResponse
 		must(t, json.Unmarshal(w.Body.Bytes(), &resp), "decode")
+		if resp.Username != "" || resp.UserID != "" {
+			t.Errorf("machine callers carry no user identity, got userId=%q username=%q", resp.UserID, resp.Username)
+		}
 		if resp.PrincipalKind != "mcpClient" || resp.MCPClientName != "ci-bot" {
 			t.Errorf("expected mcpClient ci-bot, got kind=%q name=%q", resp.PrincipalKind, resp.MCPClientName)
 		}

@@ -76,6 +76,11 @@ func (h *Handler) AgentWhoAmI(w http.ResponseWriter, r *http.Request) {
 		agentWriteBackendError(w, r, err)
 		return
 	}
+	// The backend principal carries only the stable user ID; the display
+	// username comes from the verified token and is known only here.
+	if caller.Kind == AgentCallerUser {
+		out.Username = caller.Username
+	}
 	writeJSON(w, http.StatusOK, agentWhoAmIResponseFrom(out))
 }
 
