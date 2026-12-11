@@ -19,14 +19,30 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/krkn-chaos/krkn-operator/internal/kubeconfig"
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
+	"github.com/krkn-chaos/krknctl/pkg/backup"
+	"github.com/krkn-chaos/krknctl/pkg/backupstore"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -74,6 +90,7 @@ func TestPostBackupReturnsErrorOnEmptyCluster(t *testing.T) {
 	handler := createTestHandler()
 
 	req := httptest.NewRequest("POST", BackupPath, nil)
+	req.Header.Set("X-Backup-Allow-Unencrypted", "true")
 	w := httptest.NewRecorder()
 	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
 		UserID: "admin",
@@ -84,6 +101,243 @@ func TestPostBackupReturnsErrorOnEmptyCluster(t *testing.T) {
 
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("Expected 500 Internal Server Error on empty cluster, got %d", w.Code)
+	}
+}
+
+func TestPostBackupRequiresPassphraseByDefault(t *testing.T) {
+	handler := createTestHandler()
+	defer handler.Shutdown()
+
+	req := httptest.NewRequest("POST", BackupPath, nil)
+	w := httptest.NewRecorder()
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+
+	handler.PostBackup(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("PostBackup() status = %d, want %d", w.Code, http.StatusBadRequest)
+	}
+	var errResp ErrorResponse
+	if err := json.NewDecoder(w.Body).Decode(&errResp); err != nil {
+		t.Fatalf("Failed to decode error response: %v", err)
+	}
+	if errResp.Error != "passphrase_required" {
+		t.Fatalf("error code = %q, want passphrase_required", errResp.Error)
+	}
+}
+
+func TestPostBackupS3ReturnsPresignedDownloadJSON(t *testing.T) {
+	dynamicClient := newTestDynamicClient()
+	_, err := dynamicClient.Resource(schema.GroupVersionResource{
+		Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krknusers",
+	}).Namespace("default").Create(context.Background(), &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "krkn.krkn-chaos.dev/v1alpha1",
+		"kind":       "KrknUser",
+		"metadata": map[string]interface{}{
+			"name":      "backup-user",
+			"namespace": "default",
+		},
+	}}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("failed to create backup fixture: %v", err)
+	}
+
+	store := &recordingBackupStore{location: backupstore.Location{
+		Key:         "krkn-operator/backups/backup.tar.gz",
+		Reference:   "s3://backup-bucket/krkn-operator/backups/backup.tar.gz",
+		DownloadURL: "https://s3.example.test/backup.tar.gz?signature=test",
+	}}
+	handler := newHandler(
+		fake.NewClientBuilder().Build(),
+		nil,
+		"default",
+		"",
+		&auth.SecretManager{},
+		KrknAIServiceConfig{},
+		dynamicClient,
+		store,
+	)
+	defer handler.Shutdown()
+
+	req := httptest.NewRequest(http.MethodPost, BackupPath, nil)
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+	req.Header.Set("X-Backup-Passphrase", base64.StdEncoding.EncodeToString([]byte("test-passphrase")))
+	w := httptest.NewRecorder()
+
+	handler.PostBackup(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("S3 backup status = %d, want %d: %s", w.Code, http.StatusOK, w.Body.String())
+	}
+	var response BackupDownloadResponse
+	if err := json.NewDecoder(w.Body).Decode(&response); err != nil {
+		t.Fatalf("decode S3 backup response: %v", err)
+	}
+	if response.DownloadURL != store.location.DownloadURL {
+		t.Errorf("download URL = %q, want %q", response.DownloadURL, store.location.DownloadURL)
+	}
+	if response.Filename == "" {
+		t.Error("backup filename should not be empty")
+	}
+	if response.RemoteURL != store.location.Reference {
+		t.Errorf("remote URL = %q, want %q", response.RemoteURL, store.location.Reference)
+	}
+	if len(store.uploaded) == 0 {
+		t.Error("S3 store received an empty archive")
+	}
+}
+
+func TestPostBackupFallsBackToLocalWhenS3UploadFails(t *testing.T) {
+	dynamicClient := newTestDynamicClient()
+	_, err := dynamicClient.Resource(schema.GroupVersionResource{
+		Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krknusers",
+	}).Namespace("default").Create(context.Background(), &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "krkn.krkn-chaos.dev/v1alpha1",
+		"kind":       "KrknUser",
+		"metadata": map[string]interface{}{
+			"name":      "backup-user",
+			"namespace": "default",
+		},
+	}}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("failed to create backup fixture: %v", err)
+	}
+
+	store := &recordingBackupStore{putErr: errors.New("S3 unavailable")}
+	handler := newHandler(
+		fake.NewClientBuilder().Build(),
+		nil,
+		"default",
+		"",
+		&auth.SecretManager{},
+		KrknAIServiceConfig{},
+		dynamicClient,
+		store,
+	)
+	defer handler.Shutdown()
+
+	req := httptest.NewRequest(http.MethodPost, BackupPath, nil)
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+	req.Header.Set("X-Backup-Passphrase", base64.StdEncoding.EncodeToString([]byte("test-passphrase")))
+	req.Header.Set(allowLocalFallbackHeader, "true")
+	w := httptest.NewRecorder()
+
+	handler.PostBackup(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("fallback backup status = %d, want %d: %s", w.Code, http.StatusOK, w.Body.String())
+	}
+	if got := w.Header().Get(backupStorageHeader); got != "local-fallback" {
+		t.Errorf("storage header = %q, want local-fallback", got)
+	}
+	if got := w.Header().Get("Content-Disposition"); !strings.Contains(got, ".tar.gz.enc") {
+		t.Errorf("content disposition = %q, want encrypted archive", got)
+	}
+	if w.Body.Len() == 0 {
+		t.Error("local fallback returned an empty archive")
+	}
+}
+
+func TestPostBackupCanBypassConfiguredRemoteStore(t *testing.T) {
+	dynamicClient := newTestDynamicClient()
+	_, err := dynamicClient.Resource(schema.GroupVersionResource{
+		Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krknusers",
+	}).Namespace("default").Create(context.Background(), &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "krkn.krkn-chaos.dev/v1alpha1",
+		"kind":       "KrknUser",
+		"metadata": map[string]interface{}{
+			"name":      "backup-user",
+			"namespace": "default",
+		},
+	}}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("failed to create backup fixture: %v", err)
+	}
+
+	store := &recordingBackupStore{putErr: errors.New("S3 unavailable")}
+	handler := newHandler(
+		fake.NewClientBuilder().Build(),
+		nil,
+		"default",
+		"",
+		&auth.SecretManager{},
+		KrknAIServiceConfig{},
+		dynamicClient,
+		store,
+	)
+	defer handler.Shutdown()
+
+	req := httptest.NewRequest(http.MethodPost, BackupPath, nil)
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+	req.Header.Set("X-Backup-Passphrase", base64.StdEncoding.EncodeToString([]byte("test-passphrase")))
+	req.Header.Set(preferLocalHeader, "true")
+	w := httptest.NewRecorder()
+
+	handler.PostBackup(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("local-only backup status = %d, want %d: %s", w.Code, http.StatusOK, w.Body.String())
+	}
+	if got := w.Header().Get(backupStorageHeader); got != "local" {
+		t.Errorf("storage header = %q, want local", got)
+	}
+	if len(store.uploaded) != 0 {
+		t.Error("configured remote store was used for a local-only backup")
+	}
+}
+
+func TestPostBackupRejectsUnallowlistedRemoteUploadURL(t *testing.T) {
+	t.Setenv(remoteUploadHostsEnv, "storage.example.test")
+	handler := createTestHandler()
+	defer handler.Shutdown()
+
+	req := httptest.NewRequest(http.MethodPost, BackupPath, nil)
+	req.Header.Set("X-Backup-Passphrase", base64.StdEncoding.EncodeToString([]byte("test-passphrase")))
+	req.Header.Set(remoteUploadURLHeader, "https://other.example.test/backup.tar.gz")
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{UserID: "admin", Role: "admin"}))
+	w := httptest.NewRecorder()
+
+	handler.PostBackup(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("PostBackup() status = %d, want %d", w.Code, http.StatusBadRequest)
+	}
+	var response ErrorResponse
+	if err := json.NewDecoder(w.Body).Decode(&response); err != nil {
+		t.Fatalf("decode error response: %v", err)
+	}
+	if response.Error != "upload_url_not_allowed" {
+		t.Errorf("error = %q, want upload_url_not_allowed", response.Error)
+	}
+}
+
+func TestPostBackupRejectsUnsafeRemoteUploadURL(t *testing.T) {
+	t.Setenv(remoteUploadHostsEnv, "storage.example.test")
+	handler := createTestHandler()
+	defer handler.Shutdown()
+
+	req := httptest.NewRequest(http.MethodPost, BackupPath, nil)
+	req.Header.Set("X-Backup-Passphrase", base64.StdEncoding.EncodeToString([]byte("test-passphrase")))
+	req.Header.Set(remoteUploadURLHeader, "https://user:password@storage.example.test/backup.tar.gz")
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{UserID: "admin", Role: "admin"}))
+	w := httptest.NewRecorder()
+
+	handler.PostBackup(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("PostBackup() status = %d, want %d", w.Code, http.StatusBadRequest)
 	}
 }
 
@@ -146,6 +400,19 @@ func TestPostRestoreNoFile(t *testing.T) {
 	}
 }
 
+func TestIsRequestBodyTooLarge(t *testing.T) {
+	wrapped := fmt.Errorf("multipart parse failed: %w", &http.MaxBytesError{Limit: maxUploadSize})
+	if !isRequestBodyTooLarge(wrapped) {
+		t.Fatal("expected wrapped MaxBytesError to be recognized")
+	}
+	if !isRequestBodyTooLarge(fmt.Errorf("multipart parse failed: %w", multipart.ErrMessageTooLarge)) {
+		t.Fatal("expected ErrMessageTooLarge to be recognized")
+	}
+	if isRequestBodyTooLarge(fmt.Errorf("unrelated parse error")) {
+		t.Fatal("did not expect unrelated error to be recognized as a size error")
+	}
+}
+
 func TestPostRestoreMissingFileField(t *testing.T) {
 	handler := createTestHandler()
 
@@ -191,14 +458,61 @@ func TestPostRestoreInvalidExtension(t *testing.T) {
 
 	var errResp ErrorResponse
 	json.NewDecoder(w.Body).Decode(&errResp)
-	if errResp.Message != "Backup file must be a .tar.gz archive" {
+	if errResp.Message != "Backup file must be a .tar.gz or .tar.gz.enc archive" {
 		t.Errorf("Expected extension validation error, got: %s", errResp.Message)
+	}
+}
+
+func TestPostRestoreInvalidPassphraseRemovesTemporaryFile(t *testing.T) {
+	handler := createTestHandler()
+	defer handler.Shutdown()
+
+	before, err := filepath.Glob(filepath.Join(os.TempDir(), "krkn-restore-*.tar.gz"))
+	if err != nil {
+		t.Fatalf("Glob() error = %v", err)
+	}
+	beforeSet := make(map[string]struct{}, len(before))
+	for _, path := range before {
+		beforeSet[path] = struct{}{}
+	}
+
+	body, contentType := createMultipartBody(t, "backup", "test.tar.gz", []byte("fake archive"))
+	req := httptest.NewRequest(http.MethodPost, RestorePath, body)
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("X-Backup-Passphrase", "not-base64!")
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+	w := httptest.NewRecorder()
+
+	handler.PostRestore(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request, got %d", w.Code)
+	}
+	var errResp ErrorResponse
+	if err := json.NewDecoder(w.Body).Decode(&errResp); err != nil {
+		t.Fatalf("Failed to decode error response: %v", err)
+	}
+	if errResp.Error != "invalid_passphrase" {
+		t.Fatalf("Expected invalid_passphrase error, got %q", errResp.Error)
+	}
+
+	after, err := filepath.Glob(filepath.Join(os.TempDir(), "krkn-restore-*.tar.gz"))
+	if err != nil {
+		t.Fatalf("Glob() error = %v", err)
+	}
+	for _, path := range after {
+		if _, existed := beforeSet[path]; !existed {
+			t.Errorf("temporary restore file was not removed: %s", path)
+		}
 	}
 }
 
 func TestPostRestoreRejectsWhenAnotherRestoreIsActive(t *testing.T) {
 	handler := createTestHandler()
-	handler.restoreSlots <- struct{}{}
+	handler.backupHandler.restoreSlots <- struct{}{}
 
 	body, contentType := createMultipartBody(t, "backup", "test.tar.gz", []byte("fake"))
 	req := httptest.NewRequest("POST", RestorePath, body)
@@ -240,8 +554,8 @@ func TestPostRestoreReleasesSlotOnInvalidRequest(t *testing.T) {
 		t.Fatalf("Expected 400 Bad Request, got %d", w.Code)
 	}
 	select {
-	case handler.restoreSlots <- struct{}{}:
-		<-handler.restoreSlots
+	case handler.backupHandler.restoreSlots <- struct{}{}:
+		<-handler.backupHandler.restoreSlots
 	default:
 		t.Fatal("restore slot was not released after request failure")
 	}
@@ -253,6 +567,7 @@ func TestPostRestoreAcceptsUpload(t *testing.T) {
 	body, contentType := createMultipartBody(t, "backup", "my-backup.tar.gz", []byte("fake archive content"))
 	req := httptest.NewRequest("POST", RestorePath, body)
 	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("X-Backup-Allow-Unencrypted", "true")
 	w := httptest.NewRecorder()
 	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
 		UserID: "admin",
@@ -278,6 +593,399 @@ func TestPostRestoreAcceptsUpload(t *testing.T) {
 	}
 }
 
+func TestPostRestoreRejectsUnencryptedByDefault(t *testing.T) {
+	handler := createTestHandler()
+	defer handler.Shutdown()
+
+	body, contentType := createMultipartBody(t, "backup", "my-backup.tar.gz", []byte("fake archive content"))
+	req := httptest.NewRequest(http.MethodPost, RestorePath, body)
+	req.Header.Set("Content-Type", contentType)
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+	w := httptest.NewRecorder()
+
+	handler.PostRestore(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("PostRestore() status = %d, want %d", w.Code, http.StatusBadRequest)
+	}
+	var errResp ErrorResponse
+	if err := json.NewDecoder(w.Body).Decode(&errResp); err != nil {
+		t.Fatalf("Failed to decode error response: %v", err)
+	}
+	if errResp.Error != "unencrypted_not_allowed" {
+		t.Fatalf("error code = %q, want unencrypted_not_allowed", errResp.Error)
+	}
+}
+
+func TestPostRestoreRefreshesRestoredTargetStatus(t *testing.T) {
+	dynamicClient := newTestDynamicClient()
+	const namespace = "default"
+	const targetName = "target-one"
+	const secretName = "target-secret"
+
+	kubeconfigBase64, err := kubeconfig.GenerateFromToken(targetName, "http://127.0.0.1:1", "", "token", true)
+	if err != nil {
+		t.Fatalf("GenerateFromToken() error = %v", err)
+	}
+	secretData, err := kubeconfig.MarshalSecretData(kubeconfigBase64)
+	if err != nil {
+		t.Fatalf("MarshalSecretData() error = %v", err)
+	}
+	secret := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "v1",
+		"kind":       "Secret",
+		"metadata": map[string]interface{}{
+			"name":      secretName,
+			"namespace": namespace,
+			"labels": map[string]interface{}{
+				"krkn-target-uuid": targetName,
+			},
+		},
+		"data": map[string]interface{}{
+			"kubeconfig": base64.StdEncoding.EncodeToString(secretData),
+		},
+	}}
+	_, err = dynamicClient.Resource(secretResource).Namespace(namespace).Create(context.Background(), secret, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("Create(secret) error = %v", err)
+	}
+	_, err = dynamicClient.Resource(krknOperatorTargetResource).Namespace(namespace).Create(context.Background(), newTargetStatusObject(targetName, secretName, true), metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("Create(target) error = %v", err)
+	}
+
+	archivePath, err := backup.CreateBackup(context.Background(), dynamicClient, backup.BackupConfig{
+		Namespace:  namespace,
+		OutputDir:  t.TempDir(),
+		BackupName: "restore-target-status",
+		Passphrase: "test-passphrase",
+	})
+	if err != nil {
+		t.Fatalf("CreateBackup() error = %v", err)
+	}
+	archive, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+
+	handler := newHandler(fake.NewClientBuilder().Build(), nil, namespace, "", &auth.SecretManager{}, KrknAIServiceConfig{}, dynamicClient, nil)
+	defer handler.Shutdown()
+	body, contentType := createMultipartBody(t, "backup", "restore-target-status.tar.gz.enc", archive)
+	req := httptest.NewRequest(http.MethodPost, RestorePath, body)
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("X-Backup-Passphrase", base64.StdEncoding.EncodeToString([]byte("test-passphrase")))
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+	w := httptest.NewRecorder()
+	handler.PostRestore(w, req)
+
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("PostRestore() status = %d, want %d: %s", w.Code, http.StatusAccepted, w.Body.String())
+	}
+	var response RestoreResponse
+	if err := json.NewDecoder(w.Body).Decode(&response); err != nil {
+		t.Fatalf("Decode(response) error = %v", err)
+	}
+
+	var job JobStatus
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var ok bool
+		job, ok = handler.backupHandler.jobTracker.Get(response.JobID)
+		if !ok {
+			t.Fatalf("restore job %q was not tracked", response.JobID)
+		}
+		if job.Status != "in_progress" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("restore job did not finish: %+v", job)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if job.Status != "completed" {
+		t.Fatalf("restore job status = %q, want completed; error = %q", job.Status, job.Error)
+	}
+
+	assertTargetStatus(t, dynamicClient, targetName, false)
+}
+
+func TestPostRestoreFromURLMethodNotAllowed(t *testing.T) {
+	handler := createTestHandler()
+
+	req := httptest.NewRequest("GET", RestoreFromURLPath, nil)
+	w := httptest.NewRecorder()
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+
+	handler.PostRestoreFromURL(w, req)
+
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("Expected 405 Method Not Allowed, got %d", w.Code)
+	}
+}
+
+func TestPostRestoreFromURLAdminOnly(t *testing.T) {
+	handler := createTestHandler()
+
+	body, _ := json.Marshal(RestoreFromURLRequest{URL: "https://example.com/backup.tar.gz"})
+	req := httptest.NewRequest("POST", RestoreFromURLPath, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "user1",
+		Role:   "user",
+	}))
+
+	handler.PostRestoreFromURL(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Errorf("Expected 403 Forbidden, got %d", w.Code)
+	}
+}
+
+func TestPostRestoreFromURLRejectsHTTP(t *testing.T) {
+	handler := createTestHandler()
+
+	body, _ := json.Marshal(RestoreFromURLRequest{URL: "http://example.com/backup.tar.gz"})
+	req := httptest.NewRequest("POST", RestoreFromURLPath, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+
+	handler.PostRestoreFromURL(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("Expected 400 Bad Request for HTTP URL, got %d", w.Code)
+	}
+	var errResp ErrorResponse
+	json.NewDecoder(w.Body).Decode(&errResp)
+	if errResp.Message != "Only HTTPS URLs or S3 URIs are allowed" {
+		t.Errorf("Expected HTTPS-only error, got: %s", errResp.Message)
+	}
+}
+
+func TestPostRestoreFromURLDownloadsS3Object(t *testing.T) {
+	t.Setenv(backupstore.BucketEnv, "backup-bucket")
+	store := &recordingBackupStore{archive: []byte("not a valid archive")}
+	handler := newHandler(
+		fake.NewClientBuilder().Build(),
+		nil,
+		"default",
+		"",
+		&auth.SecretManager{},
+		KrknAIServiceConfig{},
+		newTestDynamicClient(),
+		store,
+	)
+	defer handler.Shutdown()
+
+	body, _ := json.Marshal(RestoreFromURLRequest{URL: "s3://backup-bucket/krkn-operator/backups/backup.tar.gz"})
+	req := httptest.NewRequest("POST", RestoreFromURLPath, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+	w := httptest.NewRecorder()
+
+	handler.PostRestoreFromURL(w, req)
+
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("Expected 202 Accepted for S3 restore, got %d: %s", w.Code, w.Body.String())
+	}
+	// Download is async — wait briefly for the goroutine to call Get()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if store.getRequestedKey() != "" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if key := store.getRequestedKey(); key != "krkn-operator/backups/backup.tar.gz" {
+		t.Fatalf("S3 restore requested key %q", key)
+	}
+}
+
+func TestPostRestoreFromURLRejectsUnconfiguredS3Bucket(t *testing.T) {
+	t.Setenv(backupstore.BucketEnv, "configured-bucket")
+	handler := createTestHandler()
+	defer handler.Shutdown()
+
+	body, _ := json.Marshal(RestoreFromURLRequest{URL: "s3://other-bucket/backup.tar.gz"})
+	req := httptest.NewRequest("POST", RestoreFromURLPath, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+	w := httptest.NewRecorder()
+
+	handler.PostRestoreFromURL(w, req)
+
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("Expected 422 for unconfigured S3 restore, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestPostRestoreFromURLRejectsInvalidURL(t *testing.T) {
+	handler := createTestHandler()
+
+	body, _ := json.Marshal(RestoreFromURLRequest{URL: "not-a-url"})
+	req := httptest.NewRequest("POST", RestoreFromURLPath, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+
+	handler.PostRestoreFromURL(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("Expected 400 Bad Request for invalid URL, got %d", w.Code)
+	}
+}
+
+func TestPostRestoreFromURLRejectsEmptyBody(t *testing.T) {
+	handler := createTestHandler()
+
+	req := httptest.NewRequest("POST", RestoreFromURLPath, bytes.NewReader([]byte("{}")))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+
+	handler.PostRestoreFromURL(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("Expected 400 Bad Request for empty URL, got %d", w.Code)
+	}
+}
+
+func TestPostRestoreFromURLRejectsWhenRestoreActive(t *testing.T) {
+	handler := createTestHandler()
+	handler.backupHandler.restoreSlots <- struct{}{}
+
+	body, _ := json.Marshal(RestoreFromURLRequest{URL: "https://example.com/backup.tar.gz"})
+	req := httptest.NewRequest("POST", RestoreFromURLPath, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+
+	handler.PostRestoreFromURL(w, req)
+
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("Expected 429 Too Many Requests, got %d", w.Code)
+	}
+}
+
+func TestPostRestoreFromURLRejectsLoopback(t *testing.T) {
+	handler := createTestHandler()
+	defer handler.Shutdown()
+
+	for _, addr := range []string{"https://127.0.0.1/backup.tar.gz", "https://localhost/backup.tar.gz", "https://[::1]/backup.tar.gz"} {
+		body, _ := json.Marshal(RestoreFromURLRequest{URL: addr})
+		req := httptest.NewRequest("POST", RestoreFromURLPath, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+			UserID: "admin",
+			Role:   "admin",
+		}))
+		w := httptest.NewRecorder()
+
+		handler.PostRestoreFromURL(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("Expected 400 for %q, got %d: %s", addr, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestPostRestoreFromURLRejectsPrivateIP(t *testing.T) {
+	handler := createTestHandler()
+	defer handler.Shutdown()
+
+	for _, addr := range []string{"https://10.0.0.1/backup.tar.gz", "https://192.168.1.1/backup.tar.gz", "https://169.254.169.254/latest"} {
+		body, _ := json.Marshal(RestoreFromURLRequest{URL: addr})
+		req := httptest.NewRequest("POST", RestoreFromURLPath, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+			UserID: "admin",
+			Role:   "admin",
+		}))
+		w := httptest.NewRecorder()
+
+		handler.PostRestoreFromURL(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("Expected 400 for %q, got %d: %s", addr, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestPostRestoreFromURLRejectsEmbeddedCredentialsAndFragments(t *testing.T) {
+	handler := createTestHandler()
+	defer handler.Shutdown()
+
+	for _, source := range []string{
+		"https://user:password@example.com/backup.tar.gz",
+		"https://example.com/backup.tar.gz#fragment",
+	} {
+		body, _ := json.Marshal(RestoreFromURLRequest{URL: source})
+		req := httptest.NewRequest("POST", RestoreFromURLPath, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+			UserID: "admin",
+			Role:   "admin",
+		}))
+		w := httptest.NewRecorder()
+
+		handler.PostRestoreFromURL(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("expected 400 for %q, got %d: %s", source, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestPostRestoreFromURLAcceptsPublicURL(t *testing.T) {
+	handler := createTestHandler()
+	defer handler.Shutdown()
+
+	body, _ := json.Marshal(RestoreFromURLRequest{URL: "https://s3.amazonaws.com/bucket/backup.tar.gz"})
+	req := httptest.NewRequest("POST", RestoreFromURLPath, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+	w := httptest.NewRecorder()
+
+	handler.PostRestoreFromURL(w, req)
+
+	// 202 means it passed validation and started the async job
+	// (the download will fail in the background since it's not a real URL)
+	if w.Code != http.StatusAccepted {
+		t.Errorf("Expected 202 for public URL, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestGetRestoreStatusUnknownJob(t *testing.T) {
 	handler := createTestHandler()
 
@@ -298,7 +1006,7 @@ func TestGetRestoreStatusUnknownJob(t *testing.T) {
 func TestGetRestoreStatusTrackedJob(t *testing.T) {
 	handler := createTestHandler()
 
-	handler.jobTracker.Start("restore-job-1", "restore")
+	handler.backupHandler.jobTracker.Start("restore-job-1", "restore")
 
 	req := httptest.NewRequest("GET", RestorePath+"/restore-job-1", nil)
 	w := httptest.NewRecorder()
@@ -431,7 +1139,7 @@ func TestJobTrackerEviction(t *testing.T) {
 func TestHandlerShutdownCancelsContext(t *testing.T) {
 	handler := createTestHandler()
 
-	ctx := handler.baseCtx
+	ctx := handler.backupHandler.baseCtx
 	select {
 	case <-ctx.Done():
 		t.Fatal("Context should not be cancelled before Shutdown")
@@ -468,5 +1176,56 @@ func createMultipartBody(t *testing.T, fieldName, filename string, content []byt
 // createTestHandler creates a handler with a fake K8s client for testing.
 func createTestHandler() *Handler {
 	fakeClient := fake.NewClientBuilder().Build()
-	return NewHandler(fakeClient, nil, "default", "", &auth.SecretManager{}, KrknAIServiceConfig{Enabled: true})
+	dynamicClient := newTestDynamicClient()
+	return newHandler(fakeClient, nil, "default", "", &auth.SecretManager{}, KrknAIServiceConfig{Enabled: true}, dynamicClient, nil)
+}
+
+func newTestDynamicClient() *dynamicfake.FakeDynamicClient {
+	scheme := runtime.NewScheme()
+	listKinds := map[schema.GroupVersionResource]string{
+		{Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krkncategories"}:              "KrknCategoryList",
+		{Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krkngraphruns"}:               "KrknGraphRunList",
+		{Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krknscenarioruns"}:            "KrknScenarioRunList",
+		{Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krknusers"}:                   "KrknUserList",
+		{Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krknusergroups"}:              "KrknUserGroupList",
+		{Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krknoperatortargets"}:         "KrknOperatorTargetList",
+		{Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krknoperatortargetproviders"}: "KrknOperatorTargetProviderList",
+		{Group: "", Version: "v1", Resource: "secrets"}:                                              "SecretList",
+		{Group: "", Version: "v1", Resource: "configmaps"}:                                           "ConfigMapList",
+	}
+	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, listKinds)
+}
+
+type recordingBackupStore struct {
+	mu           sync.Mutex
+	location     backupstore.Location
+	uploaded     []byte
+	archive      []byte
+	requestedKey string
+	putErr       error
+}
+
+func (s *recordingBackupStore) Put(_ context.Context, _ string, source io.Reader, _ int64) (backupstore.Location, error) {
+	if s.putErr != nil {
+		return backupstore.Location{}, s.putErr
+	}
+	data, err := io.ReadAll(source)
+	if err != nil {
+		return backupstore.Location{}, err
+	}
+	s.uploaded = data
+	return s.location, nil
+}
+
+func (s *recordingBackupStore) Get(_ context.Context, key string) (io.ReadCloser, int64, error) {
+	s.mu.Lock()
+	s.requestedKey = key
+	s.mu.Unlock()
+	return io.NopCloser(strings.NewReader(string(s.archive))), int64(len(s.archive)), nil
+}
+
+func (s *recordingBackupStore) getRequestedKey() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.requestedKey
 }

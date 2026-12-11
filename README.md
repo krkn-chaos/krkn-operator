@@ -709,19 +709,97 @@ is disabled; only the enforcement result is ignored.
 
 ## Backup and Restore
 
-Admin users can back up and restore operator configuration (users, groups, targets, credentials) for disaster recovery and cross-cluster migration using the web console.
+Administrators can back up and restore operator-managed configuration from the
+Backup & Restore tab for disaster recovery and cross-cluster migration.
 
-**To download a backup:** Click "Download Backup" in the Backup & Restore card.
+Programmatic clients use the admin-only `/api/v1/backup`, `/api/v1/restore`,
+and `/api/v1/restore/url` endpoints. Send the passphrase as a Base64-encoded
+`X-Backup-Passphrase` header and use HTTPS; Base64 only encodes the value and
+does not encrypt it. Plaintext backup or restore requires the explicit
+`X-Backup-Allow-Unencrypted: true` header.
 
-**To restore from a backup:** Click "Upload & Restore" in the Backup & Restore card, select your backup archive, and confirm. The console will monitor restore progress in real time.
+For example, start an encrypted restore from a remote HTTPS archive with:
 
-**Important:** Restore runs asynchronously. Poll the restore job until it completes, then refresh the page if the restored settings are not visible.
+```bash
+curl -X POST https://operator.example.com/api/v1/restore/url \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "X-Backup-Passphrase: <base64-passphrase>" \
+  --data '{"url":"https://storage.example.com/krkn-backup.tar.gz.enc"}'
+```
+
+Remote restore accepts HTTPS URLs or configured-bucket `s3://` references;
+embedded URL credentials and fragments are rejected. Treat presigned URLs and
+backup archives as sensitive bearer data.
+
+Backups include users, groups, categories, targets, completed/failed/partially
+failed scenario and graph run history (with preserved status), selected Secrets,
+cloud credentials, Elasticsearch configurations, private registries, workflow
+templates, generated reports, and provider registrations. Active runs and
+unrelated runtime state are excluded. The JWT signing Secret is excluded.
+Provider registrations are backed up for inventory but are not restored to the
+destination; standalone krknctl warns and skips provider settings, while the
+operator integration can migrate compatible provider settings. Backup archives
+contain sensitive data and must be stored securely.
+
+**To download a backup:** Click **Download Backup**. Encryption is enabled by
+default. Enter a passphrase of 15–1024 characters to download an encrypted
+`.tar.gz.enc` archive. Spaces and Unicode are allowed. To intentionally create
+a plaintext `.tar.gz` archive, uncheck encryption and acknowledge the warning;
+only use this for an approved, trusted destination.
+
+To store a backup directly on an HTTPS file-server or presigned PUT URL, enter
+the optional **Remote backup upload URL**. The operator uploads the archive with
+HTTPS `PUT` and does not send it through the browser. For safety, the URL host
+must be listed exactly in the operator's comma-separated
+`KRKN_BACKUP_UPLOAD_ALLOWED_HOSTS` environment variable; embedded URL
+credentials, fragments, and plaintext HTTP URLs are rejected. A destination
+intended for later remote restore must also allow `GET` for the stored object.
+Treat a signed URL as a secret; query parameters are accepted for presigned
+uploads but are redacted from the API response and logs.
+
+To use operator-managed S3 storage, set `KRKN_BACKUP_S3_BUCKET` and provide
+credentials through the AWS SDK default credential chain (for example, a
+workload identity or IAM role). Optional settings are
+`KRKN_BACKUP_S3_PREFIX`, `KRKN_BACKUP_S3_REGION`, `KRKN_BACKUP_S3_ENDPOINT`,
+`KRKN_BACKUP_S3_FORCE_PATH_STYLE`, `KRKN_BACKUP_S3_PRESIGN_TTL`, and
+`KRKN_BACKUP_S3_KMS_KEY_ID`. Custom S3 endpoints must use HTTPS so AWS
+credentials are not sent over plaintext transport. S3 uploads use server-side encryption; the
+presigned download URL is short-lived (15 minutes by default). The console can also restore from an
+HTTPS URL or an `s3://` object reference; S3 restore uses the configured
+bucket and operator credentials.
+
+The console enables local fallback by default: if an S3 upload fails after the
+archive is created, the encrypted archive is streamed to the administrator and
+the console shows a persistent warning. Administrators can disable this option
+in **Advanced: remote backup upload**, or choose **Download locally (ignore
+remote storage)** for a single backup. Programmatic clients can request the
+same behavior with `X-Backup-Allow-Local-Fallback: true`, or bypass remote
+storage with `X-Backup-Prefer-Local: true`.
+
+**To restore a backup:** Click **Upload & Restore**, select a `.tar.gz` or
+`.tar.gz.enc` archive, and confirm. Encrypted archives require the matching
+passphrase. Plaintext archives are rejected by default; enable **Allow
+unencrypted restore (unsafe)** only for a trusted plaintext archive. Restore
+updates resources represented in the archive and creates missing resources. It
+does not delete unrelated destination resources. Verify the archive and
+destination namespace before proceeding.
+
+Restore runs asynchronously. The console polls the restore job until it
+completes or fails. Refresh the page after a successful restore if the restored
+settings are not immediately visible.
 
 **Limits:**
-- Maximum upload size: 100 MB
-- Maximum active restore: 1
-- Maximum tracked job records: 1000
-- Backup history: Not persisted — status is lost on operator restart
+
+- Maximum archive size: 100 MiB; the restore HTTP request limit is 128 MiB,
+  including multipart overhead
+- Maximum active restore operations: 1
+- Maximum tracked restore job records: 1000
+- Restore job status is stored in memory and is lost when the operator restarts
+- Without S3, backup archives are streamed directly to the administrator. With
+  S3 enabled, archives are stored in the configured bucket
+- A remote HTTPS upload URL is a per-request opt-in and takes precedence over
+  configured S3 storage for that request
 
 ## License
 
