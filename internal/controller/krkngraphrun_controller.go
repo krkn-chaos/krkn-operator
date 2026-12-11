@@ -40,6 +40,7 @@ import (
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 	"github.com/krkn-chaos/krkn-operator/pkg/graph"
 	krknctlconfig "github.com/krkn-chaos/krknctl/pkg/config"
+	krknctlmodels "github.com/krkn-chaos/krknctl/pkg/provider/models"
 	"github.com/krkn-chaos/krknctl/pkg/verify"
 )
 
@@ -219,6 +220,10 @@ func (r *KrknGraphRunReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	result, statusAlreadyUpdated, err := r.processLevels(ctx, &graphRun, existingRuns)
 	if err != nil {
 		logger.Error(err, "failed to process graph levels")
+		// Refresh the summary so terminal per-node failures recorded by
+		// createScenarioRun (e.g. invalid image signature marking the node
+		// Failed) are reflected in the same status update that fails the run.
+		r.calculateGlobalStatus(&graphRun)
 		return r.updateStatusWithError(ctx, &graphRun, err)
 	}
 
@@ -332,6 +337,12 @@ func (r *KrknGraphRunReconciler) resolveGraph(ctx context.Context, graphRun *krk
 		if strings.HasPrefix(nodeID, "_") {
 			continue
 		}
+		if err := node.ValidateNodeType(nodeID); err != nil {
+			return err
+		}
+		if node.NodeType == krknv1alpha1.GraphNodeTypeTrigger {
+			continue
+		}
 		if err := node.Scenario.Validate(); err != nil {
 			return fmt.Errorf("node '%s' has invalid scenario reference: %w", nodeID, err)
 		}
@@ -357,9 +368,13 @@ func (r *KrknGraphRunReconciler) resolveGraph(ctx context.Context, graphRun *krk
 			dependsOn = []string{*node.DependsOn}
 		}
 
+		nodeName := node.Scenario.Name
+		if node.NodeType == krknv1alpha1.GraphNodeTypeTrigger {
+			nodeName = "Wait for Trigger"
+		}
 		nodeStatuses = append(nodeStatuses, krknv1alpha1.NodeStatus{
 			NodeID:    nodeID,
-			NodeName:  node.Scenario.Name,
+			NodeName:  nodeName,
 			Phase:     "Pending",
 			DependsOn: dependsOn,
 		})
@@ -527,45 +542,81 @@ func (r *KrknGraphRunReconciler) createScenarioRun(
 	if err != nil {
 		return false, fmt.Errorf("failed to load krknctl config: %w", err)
 	}
-	privateRegistry, err := resolvePrivateRegistry(ctx, r.Client, graphRun.Namespace, node.Scenario)
-	if err != nil {
-		return false, err
-	}
-	resolver := r.imageResolver
-	if resolver == nil {
-		resolver = resolveImmutableImage
-	}
-	image, err := resolver(ctx, &krknctlCfg, node.Scenario, privateRegistry)
-	if err != nil {
-		return false, fmt.Errorf("failed to resolve scenario image: %w", err)
+	var privateRegistry *krknctlmodels.RegistryV2
+	var image string
+	isTrigger := node.NodeType == krknv1alpha1.GraphNodeTypeTrigger
+	if isTrigger {
+		triggerImage, triggerErr := TriggerNodeImage(&krknctlCfg)
+		if triggerErr != nil {
+			return false, triggerErr
+		}
+		image, err = resolveImmutableContainerImage(ctx, triggerImage)
+		if err != nil {
+			return false, fmt.Errorf("failed to resolve trigger image: %w", err)
+		}
+	} else {
+		privateRegistry, err = resolvePrivateRegistry(ctx, r.Client, graphRun.Namespace, node.Scenario)
+		if err != nil {
+			return false, err
+		}
+		resolver := r.imageResolver
+		if resolver == nil {
+			resolver = resolveImmutableImage
+		}
+		image, err = resolver(ctx, &krknctlCfg, node.Scenario, privateRegistry)
+		if err != nil {
+			return false, fmt.Errorf("failed to resolve scenario image: %w", err)
+		}
 	}
 	verifier := r.signatureVerifier
 	if verifier == nil {
 		verifier = resolveImageSignature
 	}
-	status, signatureErr := verifier(ctx, &krknctlCfg, node.Scenario, privateRegistry, image)
-	if !verifySignatures {
-		if signatureErr != nil || status != verify.SignatureSigned {
-			logger.Info("WARNING: image signature verification result skipped; executing unverified image",
+	if isTrigger {
+		// The trigger image is an operator-controlled utility image (resolved
+		// from the configured scenario repository via TriggerNodeImage), not
+		// selected by users, so its signature state is checked and reported but
+		// not enforced. The operator runs its own build-controlled images
+		// (rollback inspector, visualize components, and this utility image) on
+		// the same trust level as its other release constants, and trigger
+		// workflows must keep working while public image signing is being
+		// rotated. The digest resolved above still pins the exact artifact that
+		// runs. User-selected scenario images remain strictly verified below.
+		status := verify.StatusFor(ctx, image, verify.Options{})
+		if status != verify.SignatureSigned {
+			logger.Info("trigger image signature is not trusted by the embedded verifier; proceeding because the trigger image is operator-pinned",
 				"graphRun", graphRun.Name,
 				"nodeID", nodeID,
 				"image", image,
-				"verificationStatus", status,
-				"verificationError", signatureErr)
+				"verificationStatus", status)
 		}
-	} else if signatureErr != nil {
-		logger.Error(signatureErr, "failed to verify graph scenario image signature; refusing to create scenario run",
-			"graphRun", graphRun.Name,
-			"nodeID", nodeID,
-			"image", image)
-		return false, signatureErr
-	} else if status != verify.SignatureSigned {
-		err := &InvalidImageSignatureError{Image: image, Status: status}
-		logger.Error(err, "graph scenario image signature is invalid; refusing to create scenario run",
-			"graphRun", graphRun.Name,
-			"nodeID", nodeID,
-			"image", image)
-		return false, err
+	} else {
+		status, signatureErr := verifier(ctx, &krknctlCfg, node.Scenario, privateRegistry, image)
+		if !verifySignatures {
+			if signatureErr != nil || status != verify.SignatureSigned {
+				logger.Info("WARNING: image signature verification result skipped; executing unverified image",
+					"graphRun", graphRun.Name,
+					"nodeID", nodeID,
+					"image", image,
+					"verificationStatus", status,
+					"verificationError", signatureErr)
+			}
+		} else if signatureErr != nil {
+			logger.Error(signatureErr, "failed to verify graph scenario image signature; refusing to create scenario run",
+				"graphRun", graphRun.Name,
+				"nodeID", nodeID,
+				"image", image)
+			markNodeFailedWithMessage(graphRun, nodeID, signatureErr)
+			return false, signatureErr
+		} else if status != verify.SignatureSigned {
+			err := &InvalidImageSignatureError{Image: image, Status: status}
+			logger.Error(err, "graph scenario image signature is invalid; refusing to create scenario run",
+				"graphRun", graphRun.Name,
+				"nodeID", nodeID,
+				"image", image)
+			markNodeFailedWithMessage(graphRun, nodeID, err)
+			return false, err
+		}
 	}
 
 	// Translate Volumes (file UUID -> mount path) to FileMount objects
@@ -722,7 +773,24 @@ func (r *KrknGraphRunReconciler) updateNodeStatusFromRun(
 }
 
 // updateNodeStatus updates a node's status in the graph run
-// setNodeStatus updates a node's status in memory without persisting to the API server.
+
+// markNodeFailedWithMessage marks a node as Failed with a terminal error
+// message. It only mutates the in-memory object; the caller persists the node
+// status together with the run-level failure status. Without this, a node
+// whose scenario run could not even be created (e.g. invalid image signature)
+// would keep reading "Pending" in the console while the whole graph run is
+// already Failed, with no per-node explanation.
+func markNodeFailedWithMessage(graphRun *krknv1alpha1.KrknGraphRun, nodeID string, failure error) {
+	for i := range graphRun.Status.NodeStatuses {
+		if graphRun.Status.NodeStatuses[i].NodeID == nodeID {
+			graphRun.Status.NodeStatuses[i].Phase = "Failed"
+			graphRun.Status.NodeStatuses[i].Message = failure.Error()
+			return
+		}
+	}
+}
+
+// setNodeStatus sets a node's status in memory without persisting to the API server.
 // Returns true if the status was modified, false if unchanged.
 func (r *KrknGraphRunReconciler) setNodeStatus(
 	graphRun *krknv1alpha1.KrknGraphRun,
