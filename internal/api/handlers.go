@@ -356,6 +356,11 @@ type Handler struct {
 	restoreSlots chan struct{}
 	baseCtx      context.Context
 	baseCancel   context.CancelFunc
+	// mcpClientTokens issues and verifies mcpClient account bearer tokens.
+	mcpClientTokens *mcpClientTokenService
+	// agentVerifiers caches access token verifiers for identity providers
+	// that opted in to agent tokens.
+	agentVerifiers *agentVerifierCache
 }
 
 // KrknAIServiceConfig supplies installation-level feature state and artifact credentials.
@@ -390,6 +395,8 @@ func NewHandler(k8sClient client.Client, clientset kubernetes.Interface, namespa
 		restoreSlots:                 make(chan struct{}, maxActiveRestores),
 		baseCtx:                      bgCtx,
 		baseCancel:                   bgCancel,
+		mcpClientTokens:              newMCPClientTokenService(k8sClient, namespace),
+		agentVerifiers:               newAgentVerifierCache(),
 	}
 }
 
@@ -1506,6 +1513,22 @@ func extractPathSuffix(path string, prefix string) (string, error) {
 	return suffix, nil
 }
 
+// writeTargetRequestFetchError renders a failed KrknTargetRequest lookup: a
+// missing request is a 404, anything else an opaque 500.
+func writeTargetRequestFetchError(w http.ResponseWriter, err error) {
+	if apierrors.IsNotFound(err) {
+		writeJSONError(w, http.StatusNotFound, ErrorResponse{
+			Error:   "not_found",
+			Message: "Target request not found",
+		})
+		return
+	}
+	writeJSONError(w, http.StatusInternalServerError, ErrorResponse{
+		Error:   "internal_error",
+		Message: "Failed to fetch target request",
+	})
+}
+
 // PostScenarioDetail handles POST /api/v1/scenarios/detail/{scenario_name} endpoint
 // It returns detailed information about a specific scenario including input fields
 //
@@ -1635,7 +1658,13 @@ func (h *Handler) PostScenarioGlobals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	scenarioProvider, err := createScenarioProvider(mode)
+	// Provider resolution mirrors the scenarios-list path: the injectable
+	// factory (tests) with the production factory as fallback.
+	globalsProviderFactory := h.scenarioProviderFactory
+	if globalsProviderFactory == nil {
+		globalsProviderFactory = createScenarioProvider
+	}
+	scenarioProvider, err := globalsProviderFactory(mode)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{
 			Error:   "internal_error",
@@ -1805,10 +1834,7 @@ func (h *Handler) PostScenarioRun(w http.ResponseWriter, r *http.Request) {
 		Namespace: h.namespace,
 	}, targetRequest); err != nil {
 		logger.Error(err, "Failed to fetch target request", "targetRequestId", req.TargetRequestID)
-		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{
-			Error:   "internal_error",
-			Message: "Failed to fetch target request",
-		})
+		writeTargetRequestFetchError(w, err)
 		return
 	}
 

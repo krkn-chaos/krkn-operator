@@ -282,6 +282,88 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(IdentityBlocksPath+"/", authMw.RequireAuth(http.HandlerFunc(handler.IdentityBlocks)))
 	mux.Handle(GroupsPath+"/", authMw.RequireAuth(http.HandlerFunc(handler.GroupsRouter)))
 
+	// MCPClient account management endpoints - admin only
+	mux.Handle(MCPClientsPath, authMw.RequireAuth(http.HandlerFunc(handler.MCPClientsRouter)))
+	mux.Handle(MCPClientsPath+"/", authMw.RequireAuth(http.HandlerFunc(handler.MCPClientsRouter)))
+
+	// Typed agent facade endpoints - mcpClient bearer tokens only,
+	// authenticated per-request inside the handlers; independent of the
+	// MCP endpoint toggle above.
+	mux.Handle(AgentWhoAmIPath, http.HandlerFunc(handler.AgentWhoAmI))
+	mux.Handle(AgentClustersDiscoverPath, http.HandlerFunc(handler.AgentListClusters))
+	mux.Handle(AgentScenarioRunStartPath, http.HandlerFunc(handler.AgentRunScenario))
+	mux.Handle(AgentScenarioRunReplayPath, http.HandlerFunc(handler.AgentReplayScenarioRun))
+	mux.Handle(AgentScenarioRunCancelJobPath, http.HandlerFunc(handler.AgentCancelJob))
+	mux.Handle(AgentScenarioRunDeletePath, http.HandlerFunc(handler.AgentDeleteScenarioRun))
+	mux.Handle(AgentGraphRunStartWorkflowPath, http.HandlerFunc(handler.AgentRunWorkflow))
+	mux.Handle(AgentGraphRunReplayPath, http.HandlerFunc(handler.AgentReplayGraphRun))
+	mux.Handle(AgentGraphRunDeletePath, http.HandlerFunc(handler.AgentDeleteGraphRun))
+
+	// Scenario run reads and run detail reads.
+	mux.Handle(AgentScenarioRunsListPath, http.HandlerFunc(handler.AgentListScenarioRuns))
+	mux.Handle(AgentScenarioRunsGetPath, http.HandlerFunc(handler.AgentGetScenarioRun))
+	mux.Handle(AgentScenarioRunJobLogsPath, http.HandlerFunc(handler.AgentGetJobLogs))
+	mux.Handle(AgentScenarioRunConfigPath, http.HandlerFunc(handler.AgentGetScenarioRunConfig))
+	mux.Handle(AgentScenarioRunReportStatusPath, http.HandlerFunc(handler.AgentGetReportStatus))
+
+	// Catalog and available-resources reads.
+	mux.Handle(AgentScenariosListPath, http.HandlerFunc(handler.AgentListScenarios))
+	mux.Handle(AgentScenarioDetailPath, http.HandlerFunc(handler.AgentGetScenarioDetail))
+	mux.Handle(AgentResourcesAvailablePath, http.HandlerFunc(handler.AgentListAvailableResources))
+
+	// Graph run reads.
+	mux.Handle(AgentGraphRunsListPath, http.HandlerFunc(handler.AgentListGraphRuns))
+	mux.Handle(AgentGraphRunsGetPath, http.HandlerFunc(handler.AgentGetGraphRun))
+
+	// Workflow reads.
+	mux.Handle(AgentWorkflowsListPath, http.HandlerFunc(handler.AgentListWorkflows))
+	mux.Handle(AgentWorkflowGetPath, http.HandlerFunc(handler.AgentGetWorkflow))
+
+	// Platform resource reads: registries, registered targets and
+	// provider config — read-only metadata, never credentials.
+	mux.Handle(AgentRegistriesListPath, http.HandlerFunc(handler.AgentListRegistries))
+	mux.Handle(AgentTargetsListPath, http.HandlerFunc(handler.AgentListRegisteredTargets))
+	mux.Handle(AgentProvidersConfigPath, http.HandlerFunc(handler.AgentGetProviderConfig))
+
+	// Elasticsearch reads and active-run summary: access-filtered
+	// config list, scoped typed queries and a visibility-scoped (not
+	// global) active-run overview.
+	mux.Handle(AgentElasticsearchConfigsListPath, http.HandlerFunc(handler.AgentListElasticsearchConfigs))
+	mux.Handle(AgentElasticsearchQueryPath, http.HandlerFunc(handler.AgentQueryElasticsearch))
+	mux.Handle(AgentActiveRunsPath, http.HandlerFunc(handler.AgentGetActiveRuns))
+	// Run-scoped rollback eligibility + trigger, both bound to a run
+	// the mcpClient can view; the trigger rechecks eligibility at execution.
+	mux.Handle(AgentScenarioRunRollbackAvailabilityPath, http.HandlerFunc(handler.AgentGetRollbackAvailability))
+	mux.Handle(AgentScenarioRunRollbackPath, http.HandlerFunc(handler.AgentTriggerRollback))
+
+	// Signature verification and scenario globals reads (reads only;
+	// update directions are not routed).
+	mux.Handle(AgentSignatureVerificationGetPath, http.HandlerFunc(handler.AgentGetSignatureVerification))
+	mux.Handle(AgentScenarioGlobalsGetPath, http.HandlerFunc(handler.AgentGetScenarioGlobals))
+	// File list/upload/delete.
+	mux.Handle(AgentFilesListPath, http.HandlerFunc(handler.AgentListFiles))
+	mux.Handle(AgentFilesUploadPath, http.HandlerFunc(handler.AgentUploadFile))
+	mux.Handle(AgentFilesDeletePath, http.HandlerFunc(handler.AgentDeleteFile))
+
+	// Report download and graph run config.
+	mux.Handle(AgentScenarioRunReportPath, http.HandlerFunc(handler.AgentDownloadReport))
+	mux.Handle(AgentGraphRunConfigPath, http.HandlerFunc(handler.AgentGetGraphRunConfig))
+	// Workflow writes.
+	// Workflow writes and direct graph runs.
+	mux.Handle(AgentWorkflowCreatePath, http.HandlerFunc(handler.AgentCreateWorkflow))
+	mux.Handle(AgentWorkflowUpdatePath, http.HandlerFunc(handler.AgentUpdateWorkflow))
+	mux.Handle(AgentWorkflowDeletePath, http.HandlerFunc(handler.AgentDeleteWorkflow))
+	mux.Handle(AgentGraphRunCreatePath, http.HandlerFunc(handler.AgentCreateGraphRun))
+	mux.Handle(AgentGraphRunCancelPath, http.HandlerFunc(handler.AgentCancelGraphRun))
+
+	// MCP endpoint - opt-in, mcpClient bearer tokens only
+	if os.Getenv(MCPEnabledEnv) == "true" {
+		mux.Handle(MCPPath, handler.newMCPHTTPHandler())
+		log.Log.WithName("mcp").Info("MCP endpoint enabled", "path", MCPPath)
+	} else {
+		log.Log.WithName("mcp").Info("MCP endpoint disabled", "path", MCPPath)
+	}
+
 	// Registry management endpoints - CRUD: admin only, available: all users
 	mux.Handle(RegistriesPath, authMw.RequireAuth(http.HandlerFunc(handler.RegistriesRouter)))
 	mux.Handle(RegistriesPath+"/", authMw.RequireAuth(http.HandlerFunc(handler.RegistriesRouter)))

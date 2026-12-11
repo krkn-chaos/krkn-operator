@@ -65,7 +65,7 @@ func TestInspectAIImagesUsesPrivateAuthAndReturnsDigestPinnedRuntimeImages(t *te
 			return
 		}
 		if strings.Contains(r.URL.Path, "/manifests/") || strings.Contains(r.URL.Path, "/blobs/") {
-			if r.Header.Get("Authorization") != "Basic "+base64.StdEncoding.EncodeToString([]byte("robot:private-password")) {
+			if r.Header.Get("Authorization") != "Basic "+base64.StdEncoding.EncodeToString([]byte("mcpclient:private-password")) {
 				w.Header().Set("WWW-Authenticate", `Basic realm="test-registry"`)
 				w.WriteHeader(http.StatusUnauthorized)
 				return
@@ -91,7 +91,7 @@ func TestInspectAIImagesUsesPrivateAuthAndReturnsDigestPinnedRuntimeImages(t *te
 	defer server.Close()
 
 	registryHost := strings.TrimPrefix(server.URL, "http://")
-	configJSON, err := BuildDockerConfigJSON(registryHost, "robot", "private-password")
+	configJSON, err := BuildDockerConfigJSON(registryHost, "mcpclient", "private-password")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -29,6 +29,8 @@ import (
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
+
+	"github.com/go-logr/logr"
 )
 
 const (
@@ -100,6 +102,12 @@ func GetUserGroups(ctx context.Context, k8sClient client.Client, userID, namespa
 		return matched, nil
 	}
 
+	// MCPClient principals resolve through their KrknMCPClient CR instead of a
+	// KrknUser, so every permission check applies to mcpClients unchanged.
+	if mcpClientName, ok := auth.ParseMCPClientPrincipalID(userID); ok {
+		return getMCPClientGroups(ctx, k8sClient, mcpClientName, namespace, logger)
+	}
+
 	// Fetch KrknUser by email
 	userName, err := SanitizeUserIDForResourceName(userID)
 	if err != nil {
@@ -117,9 +125,53 @@ func GetUserGroups(ctx context.Context, k8sClient client.Client, userID, namespa
 		return []krknv1alpha1.KrknUserGroup{}, nil
 	}
 
-	// Fetch KrknUserGroup CRs by name
-	groups := make([]krknv1alpha1.KrknUserGroup, 0, len(groupNames))
-	for _, groupName := range groupNames {
+	groups := fetchGroupsByName(ctx, k8sClient, groupNames, namespace, logger)
+
+	logger.V(1).Info("Fetched user groups", "userID", userID, "groupCount", len(groups))
+	return groups, nil
+}
+
+// getMCPClientGroups resolves a mcpClient principal's groups from its KrknMCPClient CR.
+// A missing mcpClient CR is an error; a disabled mcpClient has no groups.
+func getMCPClientGroups(
+	ctx context.Context,
+	k8sClient client.Client,
+	mcpClientName, namespace string,
+	logger logr.Logger,
+) ([]krknv1alpha1.KrknUserGroup, error) {
+	mcpClient := &krknv1alpha1.KrknMCPClient{}
+	if err := k8sClient.Get(ctx, client.ObjectKey{Name: mcpClientName, Namespace: namespace}, mcpClient); err != nil {
+		return nil, fmt.Errorf("failed to get mcpClient %s: %w", mcpClientName, err)
+	}
+
+	if mcpClient.Spec.Disabled {
+		logger.V(1).Info("MCPClient is disabled", "mcpClient", mcpClientName)
+		return []krknv1alpha1.KrknUserGroup{}, nil
+	}
+
+	groupNames := ExtractGroupNamesFromLabels(mcpClient.Labels)
+	if len(groupNames) == 0 {
+		logger.V(1).Info("MCPClient has no group memberships", "mcpClient", mcpClientName)
+		return []krknv1alpha1.KrknUserGroup{}, nil
+	}
+
+	groups := fetchGroupsByName(ctx, k8sClient, groupNames, namespace, logger)
+
+	logger.V(1).Info("Fetched mcpClient groups", "mcpClient", mcpClientName, "groupCount", len(groups))
+	return groups, nil
+}
+
+// fetchGroupsByName fetches KrknUserGroup CRs by name, skipping groups that
+// no longer exist (logged at V(1), matching the pre-existing behavior).
+func fetchGroupsByName(
+	ctx context.Context,
+	k8sClient client.Client,
+	names []string,
+	namespace string,
+	logger logr.Logger,
+) []krknv1alpha1.KrknUserGroup {
+	groups := make([]krknv1alpha1.KrknUserGroup, 0, len(names))
+	for _, groupName := range names {
 		group := &krknv1alpha1.KrknUserGroup{}
 		if err := k8sClient.Get(ctx, client.ObjectKey{Name: groupName, Namespace: namespace}, group); err != nil {
 			// Log warning but continue - group may have been deleted
@@ -128,9 +180,7 @@ func GetUserGroups(ctx context.Context, k8sClient client.Client, userID, namespa
 		}
 		groups = append(groups, *group)
 	}
-
-	logger.V(1).Info("Fetched user groups", "userID", userID, "groupCount", len(groups))
-	return groups, nil
+	return groups
 }
 
 // AggregateClusterPermissions aggregates permissions from all user groups.
@@ -267,6 +317,9 @@ func CountGroupMembers(ctx context.Context, k8sClient client.Client, groupName, 
 //
 // Example: "user@example.com" -> "krknuser-user-example-com"
 func SanitizeUserIDForResourceName(email string) (string, error) {
+	if _, ok := auth.ParseMCPClientPrincipalID(email); ok {
+		return "", fmt.Errorf("mcpClient principals have no KrknUser resource")
+	}
 	label, err := SanitizeUserIDForLabel(email)
 	if err != nil {
 		return "", err
@@ -290,6 +343,15 @@ func SanitizeUserIDForResourceName(email string) (string, error) {
 //
 // Example: "user@example.com" -> "user-example-com"
 func SanitizeUserIDForLabel(email string) (string, error) {
+	// MCPClient principals map to "mcpClient.<name>". Sanitized emails never
+	// contain ".", so this form never collides with a human user's label.
+	if mcpClientName, ok := auth.ParseMCPClientPrincipalID(email); ok {
+		label := "mcpclient." + mcpClientName
+		if len(label) > maxLabelValueLength || !labelValueRegexp.MatchString(label) {
+			return "", fmt.Errorf("user ID %q does not produce a valid Kubernetes label value", email)
+		}
+		return label, nil
+	}
 	if strings.TrimSpace(email) == "" {
 		return "", fmt.Errorf("cannot sanitize an empty user ID")
 	}

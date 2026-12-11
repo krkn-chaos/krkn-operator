@@ -17,6 +17,7 @@ limitations under the License.
 package files
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -264,4 +265,22 @@ func findSubstring(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+func TestValidationErrorsAreTyped(t *testing.T) {
+	errs := map[string]error{
+		"two groups":       ValidateFileGroups([]string{"a", "b"}, false),
+		"group and public": ValidateFileGroups([]string{"a"}, true),
+		"private file":     ValidateUserFilePermissions(false, nil, false, []string{"a"}),
+		"foreign group":    ValidateUserFilePermissions(false, []string{"b"}, false, []string{"a"}),
+	}
+	for name, err := range errs {
+		var ve *ValidationError
+		if !errors.As(err, &ve) {
+			t.Errorf("%s: expected *ValidationError, got %T (%v)", name, err, err)
+		}
+	}
+	if err := ValidateFileGroups([]string{"a"}, false); err != nil {
+		t.Errorf("valid groups must not error: %v", err)
+	}
 }

@@ -48,6 +48,7 @@ import (
 	"github.com/krkn-chaos/krkn-operator/internal/kubeconfig"
 
 	"github.com/google/uuid"
+	"github.com/krkn-chaos/krkn-operator/pkg/auth"
 	"github.com/krkn-chaos/krkn-operator/pkg/cloudcreds"
 	"github.com/krkn-chaos/krkn-operator/pkg/workspace"
 	krknctlconfig "github.com/krkn-chaos/krknctl/pkg/config"
@@ -205,6 +206,11 @@ func (r *KrknScenarioRunReconciler) cancellationRequested(
 func getOwnerLabel(scenarioRun *krknv1alpha1.KrknScenarioRun) string {
 	if scenarioRun.Spec.OwnerUserID == "" {
 		return ""
+	}
+	// MCPClient principals use "mcpClient.<name>", which is a valid label value and
+	// cannot collide with sanitized emails (which never contain ".").
+	if mcpClientName, ok := auth.ParseMCPClientPrincipalID(scenarioRun.Spec.OwnerUserID); ok {
+		return "mcpclient." + mcpClientName
 	}
 	sanitized := strings.ReplaceAll(scenarioRun.Spec.OwnerUserID, "@", "-")
 	sanitized = strings.ReplaceAll(sanitized, ".", "-")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -23,6 +24,11 @@ import (
 )
 
 const oidcStateCookie = "krkn_oidc_state"
+
+// errExternalUserDenied marks an external-identity denial (blocked, disabled
+// or mismatched account) as distinct from an infrastructure failure, so
+// callers can answer 403 instead of 500 without string matching.
+var errExternalUserDenied = errors.New("external user denied")
 
 // oidcLoginConfig reads the current provider Secret on each login. This keeps
 // enable/disable and credential rotation consistent across operator replicas.
@@ -221,7 +227,7 @@ func (h *Handler) ensureExternalUser(ctx context.Context, key identity.ExternalI
 	if block, err := h.getOIDCBlock(ctx, key); err != nil {
 		return nil, err
 	} else if block != nil {
-		return nil, fmt.Errorf("OIDC identity is blocked")
+		return nil, fmt.Errorf("%w: OIDC identity is blocked", errExternalUserDenied)
 	}
 	userID, err := key.UserID()
 	if err != nil {
@@ -250,7 +256,7 @@ func (h *Handler) ensureExternalUser(ctx context.Context, key identity.ExternalI
 	}
 	if user.Spec.UserID != userID || user.Spec.AuthProvider != key.Provider ||
 		user.Spec.ExternalIssuer != key.Issuer || user.Spec.ExternalSubject != key.Subject || user.UID == "" {
-		return nil, fmt.Errorf("OIDC account is mismatched")
+		return nil, fmt.Errorf("%w: OIDC account is mismatched", errExternalUserDenied)
 	}
 	// A failed first status update leaves a matching account with no creation
 	// timestamp. Retrying that initial activation permits the next login to heal
@@ -263,13 +269,13 @@ func (h *Handler) ensureExternalUser(ctx context.Context, key identity.ExternalI
 		}
 	}
 	if !user.Status.Active {
-		return nil, fmt.Errorf("OIDC account is inactive")
+		return nil, fmt.Errorf("%w: OIDC account is inactive", errExternalUserDenied)
 	}
 	// Recheck after account creation to close the block-versus-login race.
 	if block, err := h.getOIDCBlock(ctx, key); err != nil {
 		return nil, err
 	} else if block != nil {
-		return nil, fmt.Errorf("OIDC identity is blocked")
+		return nil, fmt.Errorf("%w: OIDC identity is blocked", errExternalUserDenied)
 	}
 	return &user, nil
 }

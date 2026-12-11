@@ -152,7 +152,8 @@ func (h *Handler) CreateWorkflow(w http.ResponseWriter, r *http.Request) {
 		// Distinguish validation errors (4xx) from internal errors (5xx)
 		statusCode := http.StatusInternalServerError
 		errorCode := "internal_error"
-		if strings.Contains(err.Error(), "you can only assign files to your own group") {
+		var validationErr *files.ValidationError
+		if errors.As(err, &validationErr) {
 			statusCode = http.StatusBadRequest
 			errorCode = "bad_request"
 		}
@@ -496,6 +497,14 @@ func (h *Handler) UpdateWorkflow(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusConflict, ErrorResponse{
 				Error:   "conflict",
 				Message: dupErr.Error(),
+			})
+			return
+		}
+		var validationErr *files.ValidationError
+		if errors.As(err, &validationErr) {
+			writeJSONError(w, http.StatusBadRequest, ErrorResponse{
+				Error:   "bad_request",
+				Message: err.Error(),
 			})
 			return
 		}

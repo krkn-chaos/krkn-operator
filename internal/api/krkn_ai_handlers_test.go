@@ -1348,12 +1348,12 @@ func TestKrknAIConfigOwnerCanListAndReadSavedConfig(t *testing.T) {
 	handler := newKrknAITestHandler(t, "http://unused")
 	ownedConfig := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "ai-robot-shop-example-c241ebb4",
+			Name:      "ai-mcpClient-shop-example-c241ebb4",
 			Namespace: "default",
 			Labels: files.BuildFileLabels(
-				"config-file-id", nil, false, files.FilePurposeKrknAIConfig, "ai-robot-shop-example-c241ebb4",
+				"config-file-id", nil, false, files.FilePurposeKrknAIConfig, "ai-mcpClient-shop-example-c241ebb4",
 			),
-			Annotations: files.BuildFileAnnotations("", "owner@example.com", "ai-robot-shop-example-c241ebb4"),
+			Annotations: files.BuildFileAnnotations("", "owner@example.com", "ai-mcpClient-shop-example-c241ebb4"),
 		},
 		Data: map[string]string{files.KrknAIConfigFileName: "generations: 1\n"},
 	}

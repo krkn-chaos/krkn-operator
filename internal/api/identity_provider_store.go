@@ -45,6 +45,14 @@ type identityProviderConfig struct {
 	Deleting          bool
 	SessionEpoch      string
 	Source            string
+	// AgentTokensEnabled opts this provider in to issuing tokens that the
+	// agent facade accepts. Off by default: existing installs keep accepting
+	// only mcpClient opaque tokens on /api/v1/agent/*.
+	AgentTokensEnabled bool
+	// AgentAudience is the token audience agent callers must present. It is
+	// required when AgentTokensEnabled is true so a token issued for another
+	// consumer of the same identity provider is never accepted.
+	AgentAudience string
 }
 
 type identityProviderStore struct {
@@ -82,7 +90,8 @@ func secretProvider(secret *corev1.Secret) (identityProviderConfig, error) {
 		AdminClientSecret: string(data["adminClientSecret"]), CACert: string(data["caCert"]),
 		SkipTLSVerify: string(data["skipTLSVerify"]) == "true", Enabled: string(data["enabled"]) == "true",
 		Deleting:     string(data["deleting"]) == "true",
-		SessionEpoch: string(data["sessionEpoch"]), Source: "secret"}
+		SessionEpoch: string(data["sessionEpoch"]), Source: "secret",
+		AgentTokensEnabled: string(data["agentTokensEnabled"]) == "true", AgentAudience: string(data["agentAudience"])}
 	if err := validateProviderConfig(config); err != nil {
 		return identityProviderConfig{}, fmt.Errorf("invalid identity provider %q: %w", id, err)
 	}
@@ -98,7 +107,8 @@ func (c identityProviderConfig) secret(namespace string) *corev1.Secret {
 			"adminClientId": []byte(c.AdminClientID), "adminClientSecret": []byte(c.AdminClientSecret),
 			"caCert": []byte(c.CACert), "skipTLSVerify": []byte(fmt.Sprint(c.SkipTLSVerify)),
 			"enabled": []byte(fmt.Sprint(c.Enabled)), "deleting": []byte(fmt.Sprint(c.Deleting)),
-			"sessionEpoch": []byte(c.SessionEpoch),
+			"sessionEpoch":       []byte(c.SessionEpoch),
+			"agentTokensEnabled": []byte(fmt.Sprint(c.AgentTokensEnabled)), "agentAudience": []byte(c.AgentAudience),
 		}}
 }
 
@@ -107,7 +117,10 @@ func legacyKeycloakConfig() (identityProviderConfig, bool) {
 		Issuer: os.Getenv("KEYCLOAK_ISSUER_URL"), ClientID: os.Getenv("KEYCLOAK_OIDC_CLIENT_ID"),
 		ClientSecret: os.Getenv("KEYCLOAK_OIDC_CLIENT_SECRET"), RedirectURL: os.Getenv("KEYCLOAK_OIDC_REDIRECT_URL"),
 		AdminClientID: os.Getenv("KEYCLOAK_ADMIN_CLIENT_ID"), AdminClientSecret: os.Getenv("KEYCLOAK_ADMIN_CLIENT_SECRET"),
-		Enabled: true, Source: "environment"}
+		Enabled: true, Source: "environment",
+		AgentAudience: os.Getenv("KEYCLOAK_AGENT_AUDIENCE")}
+	// An agent audience in the environment is an explicit opt-in to agent tokens.
+	c.AgentTokensEnabled = c.AgentAudience != ""
 	return c, c.Issuer != "" && c.ClientID != "" && c.ClientSecret != "" && c.RedirectURL != ""
 }
 
@@ -198,6 +211,15 @@ func validateProviderConfig(c identityProviderConfig) error {
 	if c.CACert != "" {
 		if err := identity.ValidateCACert(c.CACert); err != nil {
 			return fmt.Errorf("invalid CA certificate: %w", err)
+		}
+	}
+	if c.AgentTokensEnabled {
+		audience := strings.TrimSpace(c.AgentAudience)
+		if audience == "" {
+			return fmt.Errorf("agentAudience is required when agentTokensEnabled is true")
+		}
+		if len(audience) > 255 || strings.ContainsAny(audience, " \t\r\n") {
+			return fmt.Errorf("agentAudience must be a single non-whitespace token of at most 255 characters")
 		}
 	}
 	return nil

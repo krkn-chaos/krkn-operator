@@ -36,6 +36,8 @@ type IdentityProviderResponse struct {
 	Source               string `json:"source"`
 	HasClientSecret      bool   `json:"hasClientSecret"`
 	HasAdminClientSecret bool   `json:"hasAdminClientSecret"`
+	AgentTokensEnabled   bool   `json:"agentTokensEnabled"`
+	AgentAudience        string `json:"agentAudience"`
 }
 
 func providerResponse(c identityProviderConfig) IdentityProviderResponse {
@@ -43,35 +45,76 @@ func providerResponse(c identityProviderConfig) IdentityProviderResponse {
 		Issuer: c.Issuer, ClientID: c.ClientID, RedirectURL: c.RedirectURL,
 		AdminClientID: c.AdminClientID, HasCACert: c.CACert != "", SkipTLSVerify: c.SkipTLSVerify,
 		Enabled: c.Enabled, Deleting: c.Deleting, Source: c.Source,
-		HasClientSecret: c.ClientSecret != "", HasAdminClientSecret: c.AdminClientSecret != ""}
+		HasClientSecret: c.ClientSecret != "", HasAdminClientSecret: c.AdminClientSecret != "",
+		AgentTokensEnabled: c.AgentTokensEnabled, AgentAudience: c.AgentAudience}
 }
 
 type createIdentityProviderRequest struct {
-	ID                string `json:"id"`
-	Type              string `json:"type"`
-	DisplayName       string `json:"displayName"`
-	Issuer            string `json:"issuer"`
-	ClientID          string `json:"clientId"`
-	ClientSecret      string `json:"clientSecret"`
-	RedirectURL       string `json:"redirectUrl"`
-	AdminClientID     string `json:"adminClientId"`
-	AdminClientSecret string `json:"adminClientSecret"`
-	CACert            string `json:"caCert"`
-	SkipTLSVerify     bool   `json:"skipTLSVerify"`
-	Enabled           bool   `json:"enabled"`
+	ID                 string `json:"id"`
+	Type               string `json:"type"`
+	DisplayName        string `json:"displayName"`
+	Issuer             string `json:"issuer"`
+	ClientID           string `json:"clientId"`
+	ClientSecret       string `json:"clientSecret"`
+	RedirectURL        string `json:"redirectUrl"`
+	AdminClientID      string `json:"adminClientId"`
+	AdminClientSecret  string `json:"adminClientSecret"`
+	CACert             string `json:"caCert"`
+	SkipTLSVerify      bool   `json:"skipTLSVerify"`
+	Enabled            bool   `json:"enabled"`
+	AgentTokensEnabled bool   `json:"agentTokensEnabled"`
+	AgentAudience      string `json:"agentAudience"`
 }
 
 type patchIdentityProviderRequest struct {
-	DisplayName       *string `json:"displayName,omitempty"`
-	Issuer            *string `json:"issuer,omitempty"`
-	ClientID          *string `json:"clientId,omitempty"`
-	ClientSecret      *string `json:"clientSecret,omitempty"`
-	RedirectURL       *string `json:"redirectUrl,omitempty"`
-	AdminClientID     *string `json:"adminClientId,omitempty"`
-	AdminClientSecret *string `json:"adminClientSecret,omitempty"`
-	CACert            *string `json:"caCert,omitempty"`
-	SkipTLSVerify     *bool   `json:"skipTLSVerify,omitempty"`
-	Enabled           *bool   `json:"enabled,omitempty"`
+	DisplayName        *string `json:"displayName,omitempty"`
+	Issuer             *string `json:"issuer,omitempty"`
+	ClientID           *string `json:"clientId,omitempty"`
+	ClientSecret       *string `json:"clientSecret,omitempty"`
+	RedirectURL        *string `json:"redirectUrl,omitempty"`
+	AdminClientID      *string `json:"adminClientId,omitempty"`
+	AdminClientSecret  *string `json:"adminClientSecret,omitempty"`
+	CACert             *string `json:"caCert,omitempty"`
+	SkipTLSVerify      *bool   `json:"skipTLSVerify,omitempty"`
+	Enabled            *bool   `json:"enabled,omitempty"`
+	AgentTokensEnabled *bool   `json:"agentTokensEnabled,omitempty"`
+	AgentAudience      *string `json:"agentAudience,omitempty"`
+}
+
+// applyIdentityProviderPatch copies the plain patch fields onto c. Omitted
+// fields keep their stored value; the enabled flag is handled by the caller
+// because toggling it also rotates the session epoch.
+func applyIdentityProviderPatch(c *identityProviderConfig, req patchIdentityProviderRequest) {
+	if req.DisplayName != nil {
+		c.DisplayName = *req.DisplayName
+	}
+	if req.ClientID != nil {
+		c.ClientID = *req.ClientID
+	}
+	if req.ClientSecret != nil {
+		c.ClientSecret = *req.ClientSecret
+	}
+	if req.RedirectURL != nil {
+		c.RedirectURL = *req.RedirectURL
+	}
+	if req.AdminClientID != nil {
+		c.AdminClientID = *req.AdminClientID
+	}
+	if req.AdminClientSecret != nil {
+		c.AdminClientSecret = *req.AdminClientSecret
+	}
+	if req.CACert != nil {
+		c.CACert = *req.CACert
+	}
+	if req.SkipTLSVerify != nil {
+		c.SkipTLSVerify = *req.SkipTLSVerify
+	}
+	if req.AgentTokensEnabled != nil {
+		c.AgentTokensEnabled = *req.AgentTokensEnabled
+	}
+	if req.AgentAudience != nil {
+		c.AgentAudience = *req.AgentAudience
+	}
 }
 
 func decodeProviderJSON(r *http.Request, target any) error {
@@ -155,7 +198,8 @@ func (h *Handler) IdentityProviders(w http.ResponseWriter, r *http.Request) {
 				Issuer: req.Issuer, ClientID: req.ClientID, ClientSecret: req.ClientSecret,
 				RedirectURL: req.RedirectURL, AdminClientID: req.AdminClientID,
 				AdminClientSecret: req.AdminClientSecret, CACert: req.CACert,
-				SkipTLSVerify: req.SkipTLSVerify, Enabled: req.Enabled, Source: "secret"}
+				SkipTLSVerify: req.SkipTLSVerify, Enabled: req.Enabled, Source: "secret",
+				AgentTokensEnabled: req.AgentTokensEnabled, AgentAudience: req.AgentAudience}
 			epoch, err := randomURLValue()
 			if err != nil {
 				writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "Cannot create session epoch"})
@@ -277,30 +321,7 @@ func (h *Handler) IdentityProviders(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusConflict, ErrorResponse{Error: "immutable_issuer", Message: "Issuer cannot be changed; use a new provider ID"})
 		return
 	}
-	if req.DisplayName != nil {
-		c.DisplayName = *req.DisplayName
-	}
-	if req.ClientID != nil {
-		c.ClientID = *req.ClientID
-	}
-	if req.ClientSecret != nil {
-		c.ClientSecret = *req.ClientSecret
-	}
-	if req.RedirectURL != nil {
-		c.RedirectURL = *req.RedirectURL
-	}
-	if req.AdminClientID != nil {
-		c.AdminClientID = *req.AdminClientID
-	}
-	if req.AdminClientSecret != nil {
-		c.AdminClientSecret = *req.AdminClientSecret
-	}
-	if req.CACert != nil {
-		c.CACert = *req.CACert
-	}
-	if req.SkipTLSVerify != nil {
-		c.SkipTLSVerify = *req.SkipTLSVerify
-	}
+	applyIdentityProviderPatch(&c, req)
 	if req.Enabled != nil && *req.Enabled != c.Enabled {
 		c.Enabled = *req.Enabled
 		epoch, err := randomURLValue()

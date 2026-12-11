@@ -65,6 +65,7 @@ rules:
   - krknairuns
   - krkncategories
   - krkngraphruns
+  - krknmcpclients
   - krknoperatortargets
   - krknscenarioruns
   - krkntargetrequests
@@ -93,6 +94,7 @@ rules:
   - krknairuns/status
   - krkncomponents/status
   - krkngraphruns/status
+  - krknmcpclients/status
   - krknoperatortargetproviderconfigs/status
   - krknoperatortargetproviders/status
   - krknoperatortargets/status

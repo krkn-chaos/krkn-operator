@@ -2116,6 +2116,233 @@ const docTemplate = `{
                 }
             }
         },
+        "/mcp-clients": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List all mcpClient accounts (admin only)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "List mcpClient accounts",
+                "responses": {
+                    "200": {
+                        "description": "List of mcpClients",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.MCPClientListResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Create a mcpClient account with optional group memberships (admin only)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Create a mcpClient account",
+                "responses": {
+                    "201": {
+                        "description": "Created mcpClient",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.MCPClientResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "MCPClient already exists",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/mcp-clients/{name}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get a mcpClient account by name (admin only)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Get a mcpClient account",
+                "responses": {
+                    "200": {
+                        "description": "MCPClient details",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.MCPClientResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "MCPClient not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Delete a mcpClient account and its token secret (admin only)",
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Delete a mcpClient account",
+                "responses": {
+                    "204": {
+                        "description": "No content"
+                    },
+                    "404": {
+                        "description": "MCPClient not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Update description, disabled flag or group memberships (admin only). Groups replaces all group labels.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Update a mcpClient account",
+                "responses": {
+                    "200": {
+                        "description": "Updated mcpClient",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.MCPClientResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "MCPClient not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "MCPClient was modified concurrently",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/mcp-clients/{name}/token": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Issue a new bearer token for a mcpClient, replacing any previous one (admin only). The token is shown exactly once.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Issue a mcpClient token",
+                "responses": {
+                    "201": {
+                        "description": "Issued token",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.IssueMCPClientTokenResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "MCPClient not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "MCPClient is disabled",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Revoke the active token of a mcpClient (admin only)",
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Revoke a mcpClient token",
+                "responses": {
+                    "204": {
+                        "description": "No content"
+                    },
+                    "404": {
+                        "description": "MCPClient not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/nodes": {
             "get": {
                 "security": [
@@ -3200,7 +3427,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve scenario configuration directly by KrknScenarioRun CR name",
+                "description": "Retrieve full configuration with view on every target, or a redacted shared view with access to one job; intent=replay requires run on every original target",
                 "produces": [
                     "application/json"
                 ],
@@ -3215,6 +3442,12 @@ const docTemplate = `{
                         "name": "scenarioRunName",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to replay to authorize an atomic replay of all original targets",
+                        "name": "intent",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -4955,6 +5188,19 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Key is one of run_uuid, severity, phase, or alertname.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is a case-insensitive substring; an empty value requires field presence.",
+                    "type": "string"
+                }
+            }
+        },
         "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.ClusterMetadata": {
             "type": "object",
             "properties": {
@@ -5220,19 +5466,6 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter": {
-            "type": "object",
-            "properties": {
-                "key": {
-                    "description": "Key is one of run_uuid, severity, phase, or alertname.",
-                    "type": "string"
-                },
-                "value": {
-                    "description": "Value is a case-insensitive substring; an empty value requires field presence.",
-                    "type": "string"
-                }
-            }
-        },
         "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.QueryAlertsRequest": {
             "type": "object",
             "properties": {
@@ -5330,7 +5563,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "sortBy": {
-                    "description": "SortBy selects scenario_type, start_timestamp, end_timestamp, or status.\nScenario-backed columns use Elasticsearch multi-value sorting (minimum\nvalue ascending, maximum descending); status sorts job_status. It must be\nprovided with SortOrder; omitted values retain the default timestamp-descending\nsort.",
+                    "description": "SortBy selects scenario_type, start_timestamp, end_timestamp, or status.\nThese values are derived from the same representative scenario and status\nsurfaced in each row. It must be provided with SortOrder; omitted values\nretain the default timestamp-descending sort.",
                     "type": "string"
                 },
                 "sortOrder": {
@@ -5457,7 +5690,7 @@ const docTemplate = `{
                     ]
                 },
                 "namespace": {
-                    "description": "Namespace is the target namespace from the run's first scenario.",
+                    "description": "Namespace is the target namespace from the representative scenario.",
                     "type": "string"
                 },
                 "run_uuid": {
@@ -5465,7 +5698,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "scenario_type": {
-                    "description": "ScenarioType is the chaos scenario type from the run's first scenario.",
+                    "description": "ScenarioType is the chaos scenario type from the representative scenario.",
                     "type": "string"
                 },
                 "scenarios": {
@@ -6455,6 +6688,23 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_api.IssueMCPClientTokenResponse": {
+            "type": "object",
+            "properties": {
+                "expiresAt": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "tokenId": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_api.JobStatsSummary": {
             "type": "object",
             "properties": {
@@ -6939,6 +7189,58 @@ const docTemplate = `{
                 },
                 "userId": {
                     "description": "UserID is the authenticated user's email",
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api.MCPClientListResponse": {
+            "type": "object",
+            "properties": {
+                "mcpClients": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_api.MCPClientResponse"
+                    }
+                },
+                "mcpEnabled": {
+                    "type": "boolean"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_api.MCPClientResponse": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "lastUsedAt": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "tokenExpiresAt": {
+                    "type": "string"
+                },
+                "tokenId": {
+                    "type": "string"
+                },
+                "tokenIssuedAt": {
                     "type": "string"
                 }
             }

@@ -1,7 +1,7 @@
 {
     "swagger": "2.0",
     "info": {
-        "description": "REST and WebSocket API for Krkn chaos engineering operator.\n\n**API Versions:**\n- **v1** - REST API with polling (deprecated but maintained)\n- **v2** - REST API with v2-specific resources + WebSocket real-time updates\n\n**WebSocket Authentication (v2):**\nWebSocket endpoints use JWT via subprotocol header:\n- JavaScript: `new WebSocket(url, 'access_token.' + jwtToken)`\n- Header: `Sec-WebSocket-Protocol: access_token.<jwt_token>`\n\n**Migration Path:**\n1. v1 REST → v2 REST (no changes, just update base path)\n2. v2 REST → v2 WebSocket (replace polling with multiplexed WebSocket)",
+        "description": "REST and WebSocket API for Krkn chaos engineering operator.\n\n**API Versions:**\n- **v1** - REST API with polling (deprecated but maintained)\n- **v2** - REST API with v2-specific resources + WebSocket real-time updates\n\n**WebSocket Authentication (v2):**\nWebSocket endpoints use JWT via subprotocol header:\n- JavaScript: `new WebSocket(url, 'access_token.' + jwtToken)`\n- Header: `Sec-WebSocket-Protocol: access_token.\u003cjwt_token\u003e`\n\n**Migration Path:**\n1. v1 REST → v2 REST (no changes, just update base path)\n2. v2 REST → v2 WebSocket (replace polling with multiplexed WebSocket)",
         "title": "Krkn Operator API",
         "termsOfService": "https://krkn-chaos.dev/terms",
         "contact": {
@@ -2110,6 +2110,233 @@
                 }
             }
         },
+        "/mcp-clients": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List all mcpClient accounts (admin only)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "List mcpClient accounts",
+                "responses": {
+                    "200": {
+                        "description": "List of mcpClients",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.MCPClientListResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Create a mcpClient account with optional group memberships (admin only)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Create a mcpClient account",
+                "responses": {
+                    "201": {
+                        "description": "Created mcpClient",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.MCPClientResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "MCPClient already exists",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/mcp-clients/{name}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get a mcpClient account by name (admin only)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Get a mcpClient account",
+                "responses": {
+                    "200": {
+                        "description": "MCPClient details",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.MCPClientResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "MCPClient not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Delete a mcpClient account and its token secret (admin only)",
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Delete a mcpClient account",
+                "responses": {
+                    "204": {
+                        "description": "No content"
+                    },
+                    "404": {
+                        "description": "MCPClient not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Update description, disabled flag or group memberships (admin only). Groups replaces all group labels.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Update a mcpClient account",
+                "responses": {
+                    "200": {
+                        "description": "Updated mcpClient",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.MCPClientResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "MCPClient not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "MCPClient was modified concurrently",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/mcp-clients/{name}/token": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Issue a new bearer token for a mcpClient, replacing any previous one (admin only). The token is shown exactly once.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Issue a mcpClient token",
+                "responses": {
+                    "201": {
+                        "description": "Issued token",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.IssueMCPClientTokenResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "MCPClient not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "MCPClient is disabled",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Revoke the active token of a mcpClient (admin only)",
+                "tags": [
+                    "mcpClients"
+                ],
+                "summary": "Revoke a mcpClient token",
+                "responses": {
+                    "204": {
+                        "description": "No content"
+                    },
+                    "404": {
+                        "description": "MCPClient not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/nodes": {
             "get": {
                 "security": [
@@ -3194,7 +3421,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve scenario configuration directly by KrknScenarioRun CR name",
+                "description": "Retrieve full configuration with view on every target, or a redacted shared view with access to one job; intent=replay requires run on every original target",
                 "produces": [
                     "application/json"
                 ],
@@ -3209,6 +3436,12 @@
                         "name": "scenarioRunName",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to replay to authorize an atomic replay of all original targets",
+                        "name": "intent",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -4101,7 +4334,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Multiplexed WebSocket for real-time updates across all resources\n\n**Authentication:** JWT token via Sec-WebSocket-Protocol subprotocol\n- JavaScript: `new WebSocket(url, 'access_token.' + jwtToken)`\n- Header: `Sec-WebSocket-Protocol: access_token.<jwt_token>`\n\n**Client → Server Messages (subscribe/unsubscribe):**\n```json\n{\n\"action\": \"subscribe\",\n\"resource\": \"run\",\n\"ids\": [\"run-abc123\", \"run-xyz789\"]\n}\n```\n\nJobs subscriptions may include `page`, `limit`, `categories`, `sortBy`, `sortOrder`, and optional `filters`.\n`filters` supports exact `owner`, inclusive RFC3339 `createdAtFrom` / `createdAtTo`, and case-insensitive substring `runName`.\nExample: `{\"action\":\"subscribe\",\"resource\":\"jobs\",\"filters\":{\"owner\":\"alice@example.com\",\"runName\":\"chaos\"}}`\n\n**Resource types:** `run`, `graphrun`, `dashboard`\n\n**Server → Client Messages (updates):**\n```json\n{\n\"resource\": \"run\",\n\"id\": \"run-abc123\",\n\"event\": \"updated\",\n\"data\": { ... }\n}\n```\n\n**Available endpoints:**\n- `/api/v2/ws/runs` - Subscribe to scenario run updates\n- `/api/v2/ws/graphruns` - Subscribe to graph run updates\n- `/api/v2/ws/jobs` - Subscribe to unified jobs list (paginated scenario runs + graph runs)\n- `/api/v2/ws/dashboard/active-runs` - Subscribe to dashboard updates",
+                "description": "Multiplexed WebSocket for real-time updates across all resources\n\n**Authentication:** JWT token via Sec-WebSocket-Protocol subprotocol\n- JavaScript: `new WebSocket(url, 'access_token.' + jwtToken)`\n- Header: `Sec-WebSocket-Protocol: access_token.\u003cjwt_token\u003e`\n\n**Client → Server Messages (subscribe/unsubscribe):**\n```json\n{\n\"action\": \"subscribe\",\n\"resource\": \"run\",\n\"ids\": [\"run-abc123\", \"run-xyz789\"]\n}\n```\n\nJobs subscriptions may include `page`, `limit`, `categories`, `sortBy`, `sortOrder`, and optional `filters`.\n`filters` supports exact `owner`, inclusive RFC3339 `createdAtFrom` / `createdAtTo`, and case-insensitive substring `runName`.\nExample: `{\"action\":\"subscribe\",\"resource\":\"jobs\",\"filters\":{\"owner\":\"alice@example.com\",\"runName\":\"chaos\"}}`\n\n**Resource types:** `run`, `graphrun`, `dashboard`\n\n**Server → Client Messages (updates):**\n```json\n{\n\"resource\": \"run\",\n\"id\": \"run-abc123\",\n\"event\": \"updated\",\n\"data\": { ... }\n}\n```\n\n**Available endpoints:**\n- `/api/v2/ws/runs` - Subscribe to scenario run updates\n- `/api/v2/ws/graphruns` - Subscribe to graph run updates\n- `/api/v2/ws/jobs` - Subscribe to unified jobs list (paginated scenario runs + graph runs)\n- `/api/v2/ws/dashboard/active-runs` - Subscribe to dashboard updates",
                 "consumes": [
                     "application/json"
                 ],
@@ -4141,7 +4374,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Multiplexed WebSocket for real-time updates across all resources\n\n**Authentication:** JWT token via Sec-WebSocket-Protocol subprotocol\n- JavaScript: `new WebSocket(url, 'access_token.' + jwtToken)`\n- Header: `Sec-WebSocket-Protocol: access_token.<jwt_token>`\n\n**Client → Server Messages (subscribe/unsubscribe):**\n```json\n{\n\"action\": \"subscribe\",\n\"resource\": \"run\",\n\"ids\": [\"run-abc123\", \"run-xyz789\"]\n}\n```\n\nJobs subscriptions may include `page`, `limit`, `categories`, `sortBy`, `sortOrder`, and optional `filters`.\n`filters` supports exact `owner`, inclusive RFC3339 `createdAtFrom` / `createdAtTo`, and case-insensitive substring `runName`.\nExample: `{\"action\":\"subscribe\",\"resource\":\"jobs\",\"filters\":{\"owner\":\"alice@example.com\",\"runName\":\"chaos\"}}`\n\n**Resource types:** `run`, `graphrun`, `dashboard`\n\n**Server → Client Messages (updates):**\n```json\n{\n\"resource\": \"run\",\n\"id\": \"run-abc123\",\n\"event\": \"updated\",\n\"data\": { ... }\n}\n```\n\n**Available endpoints:**\n- `/api/v2/ws/runs` - Subscribe to scenario run updates\n- `/api/v2/ws/graphruns` - Subscribe to graph run updates\n- `/api/v2/ws/jobs` - Subscribe to unified jobs list (paginated scenario runs + graph runs)\n- `/api/v2/ws/dashboard/active-runs` - Subscribe to dashboard updates",
+                "description": "Multiplexed WebSocket for real-time updates across all resources\n\n**Authentication:** JWT token via Sec-WebSocket-Protocol subprotocol\n- JavaScript: `new WebSocket(url, 'access_token.' + jwtToken)`\n- Header: `Sec-WebSocket-Protocol: access_token.\u003cjwt_token\u003e`\n\n**Client → Server Messages (subscribe/unsubscribe):**\n```json\n{\n\"action\": \"subscribe\",\n\"resource\": \"run\",\n\"ids\": [\"run-abc123\", \"run-xyz789\"]\n}\n```\n\nJobs subscriptions may include `page`, `limit`, `categories`, `sortBy`, `sortOrder`, and optional `filters`.\n`filters` supports exact `owner`, inclusive RFC3339 `createdAtFrom` / `createdAtTo`, and case-insensitive substring `runName`.\nExample: `{\"action\":\"subscribe\",\"resource\":\"jobs\",\"filters\":{\"owner\":\"alice@example.com\",\"runName\":\"chaos\"}}`\n\n**Resource types:** `run`, `graphrun`, `dashboard`\n\n**Server → Client Messages (updates):**\n```json\n{\n\"resource\": \"run\",\n\"id\": \"run-abc123\",\n\"event\": \"updated\",\n\"data\": { ... }\n}\n```\n\n**Available endpoints:**\n- `/api/v2/ws/runs` - Subscribe to scenario run updates\n- `/api/v2/ws/graphruns` - Subscribe to graph run updates\n- `/api/v2/ws/jobs` - Subscribe to unified jobs list (paginated scenario runs + graph runs)\n- `/api/v2/ws/dashboard/active-runs` - Subscribe to dashboard updates",
                 "consumes": [
                     "application/json"
                 ],
@@ -4181,7 +4414,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Multiplexed WebSocket for real-time updates across all resources\n\n**Authentication:** JWT token via Sec-WebSocket-Protocol subprotocol\n- JavaScript: `new WebSocket(url, 'access_token.' + jwtToken)`\n- Header: `Sec-WebSocket-Protocol: access_token.<jwt_token>`\n\n**Client → Server Messages (subscribe/unsubscribe):**\n```json\n{\n\"action\": \"subscribe\",\n\"resource\": \"run\",\n\"ids\": [\"run-abc123\", \"run-xyz789\"]\n}\n```\n\nJobs subscriptions may include `page`, `limit`, `categories`, `sortBy`, `sortOrder`, and optional `filters`.\n`filters` supports exact `owner`, inclusive RFC3339 `createdAtFrom` / `createdAtTo`, and case-insensitive substring `runName`.\nExample: `{\"action\":\"subscribe\",\"resource\":\"jobs\",\"filters\":{\"owner\":\"alice@example.com\",\"runName\":\"chaos\"}}`\n\n**Resource types:** `run`, `graphrun`, `dashboard`\n\n**Server → Client Messages (updates):**\n```json\n{\n\"resource\": \"run\",\n\"id\": \"run-abc123\",\n\"event\": \"updated\",\n\"data\": { ... }\n}\n```\n\n**Available endpoints:**\n- `/api/v2/ws/runs` - Subscribe to scenario run updates\n- `/api/v2/ws/graphruns` - Subscribe to graph run updates\n- `/api/v2/ws/jobs` - Subscribe to unified jobs list (paginated scenario runs + graph runs)\n- `/api/v2/ws/dashboard/active-runs` - Subscribe to dashboard updates",
+                "description": "Multiplexed WebSocket for real-time updates across all resources\n\n**Authentication:** JWT token via Sec-WebSocket-Protocol subprotocol\n- JavaScript: `new WebSocket(url, 'access_token.' + jwtToken)`\n- Header: `Sec-WebSocket-Protocol: access_token.\u003cjwt_token\u003e`\n\n**Client → Server Messages (subscribe/unsubscribe):**\n```json\n{\n\"action\": \"subscribe\",\n\"resource\": \"run\",\n\"ids\": [\"run-abc123\", \"run-xyz789\"]\n}\n```\n\nJobs subscriptions may include `page`, `limit`, `categories`, `sortBy`, `sortOrder`, and optional `filters`.\n`filters` supports exact `owner`, inclusive RFC3339 `createdAtFrom` / `createdAtTo`, and case-insensitive substring `runName`.\nExample: `{\"action\":\"subscribe\",\"resource\":\"jobs\",\"filters\":{\"owner\":\"alice@example.com\",\"runName\":\"chaos\"}}`\n\n**Resource types:** `run`, `graphrun`, `dashboard`\n\n**Server → Client Messages (updates):**\n```json\n{\n\"resource\": \"run\",\n\"id\": \"run-abc123\",\n\"event\": \"updated\",\n\"data\": { ... }\n}\n```\n\n**Available endpoints:**\n- `/api/v2/ws/runs` - Subscribe to scenario run updates\n- `/api/v2/ws/graphruns` - Subscribe to graph run updates\n- `/api/v2/ws/jobs` - Subscribe to unified jobs list (paginated scenario runs + graph runs)\n- `/api/v2/ws/dashboard/active-runs` - Subscribe to dashboard updates",
                 "consumes": [
                     "application/json"
                 ],
@@ -4221,7 +4454,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Multiplexed WebSocket for real-time updates across all resources\n\n**Authentication:** JWT token via Sec-WebSocket-Protocol subprotocol\n- JavaScript: `new WebSocket(url, 'access_token.' + jwtToken)`\n- Header: `Sec-WebSocket-Protocol: access_token.<jwt_token>`\n\n**Client → Server Messages (subscribe/unsubscribe):**\n```json\n{\n\"action\": \"subscribe\",\n\"resource\": \"run\",\n\"ids\": [\"run-abc123\", \"run-xyz789\"]\n}\n```\n\nJobs subscriptions may include `page`, `limit`, `categories`, `sortBy`, `sortOrder`, and optional `filters`.\n`filters` supports exact `owner`, inclusive RFC3339 `createdAtFrom` / `createdAtTo`, and case-insensitive substring `runName`.\nExample: `{\"action\":\"subscribe\",\"resource\":\"jobs\",\"filters\":{\"owner\":\"alice@example.com\",\"runName\":\"chaos\"}}`\n\n**Resource types:** `run`, `graphrun`, `dashboard`\n\n**Server → Client Messages (updates):**\n```json\n{\n\"resource\": \"run\",\n\"id\": \"run-abc123\",\n\"event\": \"updated\",\n\"data\": { ... }\n}\n```\n\n**Available endpoints:**\n- `/api/v2/ws/runs` - Subscribe to scenario run updates\n- `/api/v2/ws/graphruns` - Subscribe to graph run updates\n- `/api/v2/ws/jobs` - Subscribe to unified jobs list (paginated scenario runs + graph runs)\n- `/api/v2/ws/dashboard/active-runs` - Subscribe to dashboard updates",
+                "description": "Multiplexed WebSocket for real-time updates across all resources\n\n**Authentication:** JWT token via Sec-WebSocket-Protocol subprotocol\n- JavaScript: `new WebSocket(url, 'access_token.' + jwtToken)`\n- Header: `Sec-WebSocket-Protocol: access_token.\u003cjwt_token\u003e`\n\n**Client → Server Messages (subscribe/unsubscribe):**\n```json\n{\n\"action\": \"subscribe\",\n\"resource\": \"run\",\n\"ids\": [\"run-abc123\", \"run-xyz789\"]\n}\n```\n\nJobs subscriptions may include `page`, `limit`, `categories`, `sortBy`, `sortOrder`, and optional `filters`.\n`filters` supports exact `owner`, inclusive RFC3339 `createdAtFrom` / `createdAtTo`, and case-insensitive substring `runName`.\nExample: `{\"action\":\"subscribe\",\"resource\":\"jobs\",\"filters\":{\"owner\":\"alice@example.com\",\"runName\":\"chaos\"}}`\n\n**Resource types:** `run`, `graphrun`, `dashboard`\n\n**Server → Client Messages (updates):**\n```json\n{\n\"resource\": \"run\",\n\"id\": \"run-abc123\",\n\"event\": \"updated\",\n\"data\": { ... }\n}\n```\n\n**Available endpoints:**\n- `/api/v2/ws/runs` - Subscribe to scenario run updates\n- `/api/v2/ws/graphruns` - Subscribe to graph run updates\n- `/api/v2/ws/jobs` - Subscribe to unified jobs list (paginated scenario runs + graph runs)\n- `/api/v2/ws/dashboard/active-runs` - Subscribe to dashboard updates",
                 "consumes": [
                     "application/json"
                 ],
@@ -4949,6 +5182,19 @@
                 }
             }
         },
+        "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Key is one of run_uuid, severity, phase, or alertname.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is a case-insensitive substring; an empty value requires field presence.",
+                    "type": "string"
+                }
+            }
+        },
         "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.ClusterMetadata": {
             "type": "object",
             "properties": {
@@ -5214,19 +5460,6 @@
                 }
             }
         },
-        "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter": {
-            "type": "object",
-            "properties": {
-                "key": {
-                    "description": "Key is one of run_uuid, severity, phase, or alertname.",
-                    "type": "string"
-                },
-                "value": {
-                    "description": "Value is a case-insensitive substring; an empty value requires field presence.",
-                    "type": "string"
-                }
-            }
-        },
         "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.QueryAlertsRequest": {
             "type": "object",
             "properties": {
@@ -5324,7 +5557,7 @@
                     "type": "integer"
                 },
                 "sortBy": {
-                    "description": "SortBy selects scenario_type, start_timestamp, end_timestamp, or status.\nScenario-backed columns use Elasticsearch multi-value sorting (minimum\nvalue ascending, maximum descending); status sorts job_status. It must be\nprovided with SortOrder; omitted values retain the default timestamp-descending\nsort.",
+                    "description": "SortBy selects scenario_type, start_timestamp, end_timestamp, or status.\nThese values are derived from the same representative scenario and status\nsurfaced in each row. It must be provided with SortOrder; omitted values\nretain the default timestamp-descending sort.",
                     "type": "string"
                 },
                 "sortOrder": {
@@ -5451,7 +5684,7 @@
                     ]
                 },
                 "namespace": {
-                    "description": "Namespace is the target namespace from the run's first scenario.",
+                    "description": "Namespace is the target namespace from the representative scenario.",
                     "type": "string"
                 },
                 "run_uuid": {
@@ -5459,7 +5692,7 @@
                     "type": "string"
                 },
                 "scenario_type": {
-                    "description": "ScenarioType is the chaos scenario type from the run's first scenario.",
+                    "description": "ScenarioType is the chaos scenario type from the representative scenario.",
                     "type": "string"
                 },
                 "scenarios": {
@@ -6449,6 +6682,23 @@
                 }
             }
         },
+        "internal_api.IssueMCPClientTokenResponse": {
+            "type": "object",
+            "properties": {
+                "expiresAt": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "tokenId": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_api.JobStatsSummary": {
             "type": "object",
             "properties": {
@@ -6933,6 +7183,58 @@
                 },
                 "userId": {
                     "description": "UserID is the authenticated user's email",
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api.MCPClientListResponse": {
+            "type": "object",
+            "properties": {
+                "mcpClients": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_api.MCPClientResponse"
+                    }
+                },
+                "mcpEnabled": {
+                    "type": "boolean"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_api.MCPClientResponse": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "lastUsedAt": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "tokenExpiresAt": {
+                    "type": "string"
+                },
+                "tokenId": {
+                    "type": "string"
+                },
+                "tokenIssuedAt": {
                     "type": "string"
                 }
             }
