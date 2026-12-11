@@ -25,6 +25,7 @@ import (
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 	"github.com/krkn-chaos/krkn-operator/internal/api/jobstats"
 	"github.com/krkn-chaos/krkn-operator/pkg/files"
+	"github.com/krkn-chaos/krknctl/pkg/typing"
 )
 
 const defaultMaxRetries = 3
@@ -127,16 +128,12 @@ type InputFieldResponse struct {
 	AllowedValues     *string `json:"allowed_values,omitempty"`
 	Required          bool    `json:"required,omitempty"`
 	// MountPath is the absolute container path for file-type scenario parameters.
-	MountPath                      *string `json:"mount_path,omitempty"`
-	Requires                       *string `json:"requires,omitempty"`
-	MutuallyExcludes               *string `json:"mutually_excludes,omitempty"`
-	Secret                         bool    `json:"secret,omitempty"`
-	Group                          *string `json:"group,omitempty"`
-	ClusterObject                  *string `json:"cluster_object,omitempty"`
-	ClusterObjectFormat            *string `json:"cluster_object_format,omitempty"`
-	ClusterObjectNamespaceVariable *string `json:"cluster_object_namespace_variable,omitempty"`
-	ClusterObjectKindVariable      *string `json:"cluster_object_kind_variable,omitempty"`
-	ClusterObjectParentVariable    *string `json:"cluster_object_parent_variable,omitempty"`
+	MountPath        *string                       `json:"mount_path,omitempty"`
+	Requires         *string                       `json:"requires,omitempty"`
+	MutuallyExcludes *string                       `json:"mutually_excludes,omitempty"`
+	Secret           bool                          `json:"secret,omitempty"`
+	Group            *string                       `json:"group,omitempty"`
+	ClusterObject    *typing.ClusterObjectMetadata `json:"cluster_object,omitempty"`
 }
 
 // ScenarioDetailResponse represents the response for POST /scenarios/detail/{scenario_name}

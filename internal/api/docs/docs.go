@@ -6441,19 +6441,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "cluster_object": {
-                    "type": "string"
-                },
-                "cluster_object_format": {
-                    "type": "string"
-                },
-                "cluster_object_kind_variable": {
-                    "type": "string"
-                },
-                "cluster_object_namespace_variable": {
-                    "type": "string"
-                },
-                "cluster_object_parent_variable": {
-                    "type": "string"
+                    "$ref": "#/definitions/typing.ClusterObjectMetadata"
                 },
                 "default": {
                     "type": "string"
@@ -7861,6 +7849,31 @@ const docTemplate = `{
                 "ConditionFalse",
                 "ConditionUnknown"
             ]
+        },
+        "typing.ClusterObjectMetadata": {
+            "type": "object",
+            "properties": {
+                "format": {
+                    "description": "Format serializes selections as single (default), comma, list (JSON),\nbracket_list (for example, [pod-a,pod-b]), or brace_map.",
+                    "type": "string"
+                },
+                "kind_variable": {
+                    "description": "KindVariable selects the resource kind for object_name and object_label_selector.",
+                    "type": "string"
+                },
+                "namespace_variable": {
+                    "description": "NamespaceVariable scopes namespaced lookups; consumers use NAMESPACE when omitted.",
+                    "type": "string"
+                },
+                "parent_variable": {
+                    "description": "ParentVariable limits container suggestions to pods selected in another field.",
+                    "type": "string"
+                },
+                "source": {
+                    "description": "Source identifies the resource or selector, such as namespace_name,\npod_name, object_name, object_label_selector, or pod_container_name.",
+                    "type": "string"
+                }
+            }
         },
         "v1.Condition": {
             "type": "object",
