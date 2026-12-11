@@ -454,7 +454,7 @@ spec:
                           - "no-baseline": score calculated but no baseline was specified for comparison
                           - "error":       score calculation failed (see Message for details)
                           - "not-applicable": the graph contains only trigger nodes, which never
-                                              produce resiliency reports, so there is nothing to score
+                                             produce resiliency reports, so there is nothing to score
                       enum:
                       - pass
                       - fail
