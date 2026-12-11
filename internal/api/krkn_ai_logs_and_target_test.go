@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,11 +17,16 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
 	"github.com/krkn-chaos/krkn-operator/pkg/files"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -111,7 +118,7 @@ func TestDisabledKrknAITargetReferenceCheckFailsClosedWithoutSavedConfig(t *test
 	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	baseClient := fakeclient.NewClientBuilder().WithScheme(scheme).Build()
+	baseClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithRESTMapper(krknAIRESTMapper(true)).Build()
 	cachedClient := &krknAIRunCacheAccessCountingClient{Client: baseClient}
 	handler := &Handler{client: cachedClient, krknAIRunReader: cachedClient, namespace: "default"}
 
@@ -335,5 +342,109 @@ func TestKrknAIOrchestratorLogsWebSocketAuthorizationAndContainers(t *testing.T)
 	orchestratorQuery := requestedQueries[0]
 	if orchestratorQuery.Get("follow") != "true" || orchestratorQuery.Get("timestamps") != "true" || orchestratorQuery.Get("tailLines") != "9" {
 		t.Fatalf("orchestrator log query = %v, want follow=true timestamps=true tailLines=9", orchestratorQuery)
+	}
+}
+
+// krknAIRESTMapper serves the kinds used by target deletion but, like
+// a default Helm install with Krkn-AI disabled, not KrknAIRun.
+func krknAIRESTMapper(serveKrknAIRun bool) meta.RESTMapper {
+	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{krknv1alpha1.GroupVersion})
+	mapper.Add(krknv1alpha1.GroupVersion.WithKind("KrknTargetRequest"), meta.RESTScopeNamespace)
+	mapper.Add(corev1.SchemeGroupVersion.WithKind("ConfigMap"), meta.RESTScopeNamespace)
+	if serveKrknAIRun {
+		mapper.Add(krknv1alpha1.GroupVersion.WithKind("KrknAIRun"), meta.RESTScopeNamespace)
+	}
+	return mapper
+}
+
+// failingRESTMapper returns err from RESTMapping.
+type failingRESTMapper struct {
+	meta.RESTMapper
+	err error
+}
+
+func (m failingRESTMapper) RESTMapping(schema.GroupKind, ...string) (*meta.RESTMapping, error) {
+	return nil, m.err
+}
+
+// incompleteDiscoveryError is what the dynamic RESTMapper returns when it cannot
+// list the resources of the Krkn group version. meta.IsNoMatchError is true for
+// it, because it wraps a NoResourceMatchError.
+func incompleteDiscoveryError() error {
+	gv := krknv1alpha1.GroupVersion
+	return &apiutil.ErrResourceDiscoveryFailed{gv: &meta.NoResourceMatchError{PartialResource: gv.WithResource("")}}
+}
+
+// restMapperOverrideClient replaces only the client's RESTMapper.
+type restMapperOverrideClient struct {
+	client.Client
+	mapper meta.RESTMapper
+}
+
+func (c restMapperOverrideClient) RESTMapper() meta.RESTMapper { return c.mapper }
+
+func TestDeleteTargetWithKrknAIDisabledDependsOnKrknAIRunKind(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := krknv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name         string
+		krknAI       bool
+		mapper       meta.RESTMapper // nil: use the fake client's mapper
+		mappingErr   error           // non-nil: RESTMapping returns this error
+		withRun      bool
+		wantStatus   int
+		wantRetained bool
+	}{
+		{name: "disabled and KrknAIRun kind not served", mapper: krknAIRESTMapper(false), wantStatus: http.StatusNoContent},
+		{name: "disabled and KrknAIRun kind served", mapper: krknAIRESTMapper(true), withRun: true, wantStatus: http.StatusConflict, wantRetained: true},
+		{name: "disabled and KrknAIRun kind served without a run", mapper: krknAIRESTMapper(true), wantStatus: http.StatusConflict, wantRetained: true},
+		{name: "disabled and discovery fails", mapper: krknAIRESTMapper(false), mappingErr: errors.New("discovery unavailable"), wantStatus: http.StatusConflict, wantRetained: true},
+		{name: "disabled and discovery incomplete", mapper: krknAIRESTMapper(false), mappingErr: incompleteDiscoveryError(), wantStatus: http.StatusConflict, wantRetained: true},
+		{name: "disabled and discovery incomplete, wrapped", mapper: krknAIRESTMapper(false), mappingErr: fmt.Errorf("failed to get API group resources: %w", incompleteDiscoveryError()), wantStatus: http.StatusConflict, wantRetained: true},
+		{name: "enabled and run references target", krknAI: true, mapper: krknAIRESTMapper(true), withRun: true, wantStatus: http.StatusConflict, wantRetained: true},
+		{name: "enabled and no run", krknAI: true, mapper: krknAIRESTMapper(true), wantStatus: http.StatusNoContent},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			objects := []runtime.Object{&krknv1alpha1.KrknTargetRequest{
+				ObjectMeta: metav1.ObjectMeta{Name: "target", Namespace: "default"},
+			}}
+			if tc.withRun {
+				objects = append(objects, &krknv1alpha1.KrknAIRun{
+					ObjectMeta: metav1.ObjectMeta{Name: "ai-run", Namespace: "default"},
+					Spec:       krknv1alpha1.KrknAIRunSpec{TargetRequestID: "target"},
+				})
+			}
+			k8sClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithRESTMapper(tc.mapper).WithRuntimeObjects(objects...).Build()
+			handler := NewTestHandler(k8sClient, nil, "default", "")
+			t.Cleanup(handler.Shutdown)
+			// NewTestHandler enables Krkn-AI; set the mode this case needs explicitly.
+			handler.krknAIEnabled = tc.krknAI
+			if tc.mappingErr != nil {
+				handler.client = restMapperOverrideClient{Client: k8sClient, mapper: failingRESTMapper{RESTMapper: tc.mapper, err: tc.mappingErr}}
+			}
+
+			request := httptest.NewRequest(http.MethodDelete, TargetsPath+"/target", nil)
+			request = request.WithContext(createAdminContext())
+			response := httptest.NewRecorder()
+			handler.DeleteTargetByUUID(response, request)
+			if response.Code != tc.wantStatus {
+				t.Fatalf("delete status = %d, want %d: %s", response.Code, tc.wantStatus, response.Body.String())
+			}
+			var persisted krknv1alpha1.KrknTargetRequest
+			err := k8sClient.Get(context.Background(), types.NamespacedName{Name: "target", Namespace: "default"}, &persisted)
+			if tc.wantRetained && err != nil {
+				t.Fatalf("target was deleted: %v", err)
+			}
+			if !tc.wantRetained && !apierrors.IsNotFound(err) {
+				t.Fatalf("target should be gone, Get error = %v", err)
+			}
+		})
 	}
 }
