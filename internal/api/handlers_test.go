@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -1645,7 +1646,7 @@ func TestConvertInputFields(t *testing.T) {
 
 func TestConvertInputFieldsPreservesClusterObjectMetadata(t *testing.T) {
 	var fields []typing.InputField
-	input := `[{"name":"target","variable":"TARGET","type":"string","cluster_object":"pod_name","cluster_object_format":"comma","cluster_object_namespace_variable":"TARGET_NAMESPACE","cluster_object_kind_variable":"OBJECT_TYPE","cluster_object_parent_variable":"PARENT_POD"}]`
+	input := `[{"name":"target","variable":"TARGET","type":"string","cluster_object":{"source":"pod_name","format":"comma","namespace_variable":"TARGET_NAMESPACE","kind_variable":"OBJECT_TYPE","parent_variable":"PARENT_POD"}}]`
 	if err := json.Unmarshal([]byte(input), &fields); err != nil {
 		t.Fatal(err)
 	}
@@ -1653,14 +1654,24 @@ func TestConvertInputFieldsPreservesClusterObjectMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{
-		`"cluster_object":"pod_name"`, `"cluster_object_format":"comma"`,
-		`"cluster_object_namespace_variable":"TARGET_NAMESPACE"`,
-		`"cluster_object_kind_variable":"OBJECT_TYPE"`,
-		`"cluster_object_parent_variable":"PARENT_POD"`,
-	} {
-		if !strings.Contains(string(encoded), expected) {
-			t.Errorf("response omitted %s: %s", expected, encoded)
+	var response []map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &response); err != nil {
+		t.Fatal(err)
+	}
+	var metadata map[string]string
+	if err := json.Unmarshal(response[0]["cluster_object"], &metadata); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"source": "pod_name", "format": "comma", "namespace_variable": "TARGET_NAMESPACE",
+		"kind_variable": "OBJECT_TYPE", "parent_variable": "PARENT_POD",
+	}
+	if !reflect.DeepEqual(metadata, want) {
+		t.Errorf("cluster_object = %v, want %v", metadata, want)
+	}
+	for _, legacy := range []string{"cluster_object_format", "cluster_object_namespace_variable", "cluster_object_kind_variable", "cluster_object_parent_variable"} {
+		if _, found := response[0][legacy]; found {
+			t.Errorf("legacy key %q in response: %s", legacy, encoded)
 		}
 	}
 }
