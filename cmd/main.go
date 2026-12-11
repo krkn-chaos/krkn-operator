@@ -67,6 +67,7 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/configmap"
 	kvstore "github.com/krkn-chaos/krkn-operator/pkg/configstore"
 	"github.com/krkn-chaos/krkn-operator/pkg/provider"
+	"github.com/krkn-chaos/krknctl/pkg/backupstore"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -544,11 +545,23 @@ func main() {
 	}
 	setupLog.Info("JWT secret manager configured", "namespace", krknNamespace)
 
+	// Initialize optional S3 backup store
+	backupStore, backupStoreErr := backupstore.NewFromEnv(context.Background())
+	if backupStoreErr != nil {
+		setupLog.Error(backupStoreErr, "S3 backup store configuration is invalid; S3 backups will not be available until the configuration is corrected")
+		backupStore = nil
+	}
+	if backupStore != nil {
+		setupLog.Info("S3 backup store enabled")
+	} else if backupStoreErr == nil {
+		setupLog.Info("S3 backup store not configured; backups will use local download")
+	}
+
 	// Setup and add REST API server
 	// SecretManager must be added to manager before API server
 	apiServer := api.NewServerWithComponentNamespace(
 		apiPort, mgr.GetClient(), clientset, krknNamespace, operatorNamespace,
-		grpcServerAddr, jwtSecretManager, aiAPIConfig, dynamicClient,
+		grpcServerAddr, jwtSecretManager, aiAPIConfig, dynamicClient, backupStore, backupStoreErr,
 	)
 	apiServer.SetIdentityAPIReader(mgr.GetAPIReader())
 	apiServer.SetKrknAIRunAPIReader(mgr.GetAPIReader())

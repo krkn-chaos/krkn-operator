@@ -21,6 +21,7 @@ import (
 	"net/http"
 
 	"github.com/krkn-chaos/krkn-operator/pkg/terminal"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // AvailableCommandsResponse represents the response for GET /api/v1/terminal/available-commands
@@ -37,5 +38,7 @@ func (h *Handler) GetAvailableCommands(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(response) // If encoding fails, client gets partial response
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		log.FromContext(r.Context()).Error(err, "Failed to encode available terminal commands response")
+	}
 }

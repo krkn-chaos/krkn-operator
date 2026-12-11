@@ -71,6 +71,7 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/registry"
 	"github.com/krkn-chaos/krkn-operator/pkg/workspace"
 	pb "github.com/krkn-chaos/krkn-operator/proto/dataprovider"
+	"github.com/krkn-chaos/krknctl/pkg/backupstore"
 )
 
 // Package-level compiled regexes for sanitization functions.
@@ -370,6 +371,10 @@ type KrknAIServiceConfig struct {
 // NewHandler creates a new Handler.
 // Call Shutdown() during server teardown to cancel in-flight background jobs.
 func NewHandler(k8sClient client.Client, clientset kubernetes.Interface, namespace string, grpcServerAddr string, secretManager *auth.SecretManager, krknAI KrknAIServiceConfig, dynamicClient dynamic.Interface) *Handler {
+	return newHandler(k8sClient, clientset, namespace, grpcServerAddr, secretManager, krknAI, dynamicClient, nil, nil)
+}
+
+func newHandler(k8sClient client.Client, clientset kubernetes.Interface, namespace string, grpcServerAddr string, secretManager *auth.SecretManager, krknAI KrknAIServiceConfig, dynamicClient dynamic.Interface, backupStore backupstore.Store, backupStoreErr error) *Handler {
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	return &Handler{
 		client:                       k8sClient,
@@ -383,7 +388,7 @@ func NewHandler(k8sClient client.Client, clientset kubernetes.Interface, namespa
 		groupDirectories:             make(map[string]identity.GroupDirectory),
 		artifactClient:               krknaiserver.New(krknAI.URL, krknAI.Token),
 		krknAIEnabled:                krknAI.Enabled,
-		backupHandler:                newBackupHandler(namespace, dynamicClient),
+		backupHandler:                newBackupHandler(namespace, dynamicClient, backupStore, backupStoreErr),
 		baseCtx:                      bgCtx,
 		baseCancel:                   bgCancel,
 		scenarioProviderFactory:      createScenarioProvider,
