@@ -167,19 +167,58 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Create and download a backup archive of all operator configuration (admin-only)",
+                "description": "Create and download an encrypted backup archive of all operator configuration (admin-only). Pass the Base64-encoded X-Backup-Passphrase header to encrypt it. Plaintext output requires X-Backup-Allow-Unencrypted: true. Set X-Backup-Prefer-Local: true to bypass configured remote storage for this request. Set X-Backup-Allow-Local-Fallback: true to stream the archive locally if a configured S3 upload fails. Set X-Backup-Upload-URL to an HTTPS endpoint explicitly allowed by KRKN_BACKUP_UPLOAD_ALLOWED_HOSTS to store the archive remotely; otherwise configured S3 storage is used, or the archive is streamed directly.",
                 "produces": [
-                    "application/gzip"
+                    "application/gzip",
+                    "application/json"
                 ],
                 "tags": [
                     "backup"
                 ],
                 "summary": "Download operator configuration backup",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base64-encoded passphrase to encrypt the archive",
+                        "name": "X-Backup-Passphrase",
+                        "in": "header"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Explicitly allow a plaintext archive",
+                        "name": "X-Backup-Allow-Unencrypted",
+                        "in": "header"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Bypass configured remote backup storage",
+                        "name": "X-Backup-Prefer-Local",
+                        "in": "header"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Allow local download when configured S3 upload fails",
+                        "name": "X-Backup-Allow-Local-Fallback",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "HTTPS destination for remote archive upload",
+                        "name": "X-Backup-Upload-URL",
+                        "in": "header"
+                    }
+                ],
                 "responses": {
                     "200": {
-                        "description": "Backup archive (tar.gz)",
+                        "description": "Remote storage reference, presigned download URL, or streamed archive",
                         "schema": {
-                            "type": "file"
+                            "$ref": "#/definitions/internal_api.BackupDownloadResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Passphrase required unless plaintext is explicitly allowed",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
                         }
                     },
                     "403": {
@@ -2302,7 +2341,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Upload a backup archive and restore all operator configuration (admin-only). Restore runs asynchronously and rechecks restored target connectivity when complete.",
+                "description": "Upload a backup archive and restore all operator configuration (admin-only). Restore runs asynchronously and rechecks restored target connectivity when complete. Encrypted archives require the Base64-encoded X-Backup-Passphrase header; plaintext archives require X-Backup-Allow-Unencrypted: true.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -2316,10 +2355,22 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "file",
-                        "description": "Backup archive (tar.gz)",
+                        "description": "Backup archive (tar.gz or tar.gz.enc)",
                         "name": "backup",
                         "in": "formData",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base64-encoded passphrase to decrypt an encrypted archive",
+                        "name": "X-Backup-Passphrase",
+                        "in": "header"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Explicitly allow a plaintext archive",
+                        "name": "X-Backup-Allow-Unencrypted",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -2343,6 +2394,99 @@ const docTemplate = `{
                     },
                     "405": {
                         "description": "Method not allowed",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request entity too large",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/restore/url": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Accept a remote HTTPS backup URL or S3 URI and start an async download and restore of operator configuration (admin-only). Embedded URL credentials and fragments are rejected. The download runs asynchronously as part of the restore job. S3 objects must use the configured backup bucket. Pass the X-Backup-Passphrase header (Base64-encoded) to decrypt encrypted archives.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backup"
+                ],
+                "summary": "Restore from a remote backup URL or S3 object",
+                "parameters": [
+                    {
+                        "description": "Remote backup URL or S3 object",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.RestoreFromURLRequest"
+                        }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base64-encoded passphrase to decrypt an encrypted archive",
+                        "name": "X-Backup-Passphrase",
+                        "in": "header"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Explicitly allow a plaintext archive",
+                        "name": "X-Backup-Allow-Unencrypted",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Restore started",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.RestoreResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or URL",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden - admin access required",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "405": {
+                        "description": "Method not allowed",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "S3 restore is not configured or unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Another restore in progress",
                         "schema": {
                             "$ref": "#/definitions/internal_api.ErrorResponse"
                         }
@@ -3200,7 +3344,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve scenario configuration directly by KrknScenarioRun CR name",
+                "description": "Retrieve full configuration with view on every target, or a redacted shared view with access to one job; intent=replay requires run on every original target",
                 "produces": [
                     "application/json"
                 ],
@@ -3215,6 +3359,12 @@ const docTemplate = `{
                         "name": "scenarioRunName",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to replay to authorize an atomic replay of all original targets",
+                        "name": "intent",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -4955,6 +5105,19 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Key is one of run_uuid, severity, phase, or alertname.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is a case-insensitive substring; an empty value requires field presence.",
+                    "type": "string"
+                }
+            }
+        },
         "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.ClusterMetadata": {
             "type": "object",
             "properties": {
@@ -5220,19 +5383,6 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter": {
-            "type": "object",
-            "properties": {
-                "key": {
-                    "description": "Key is one of run_uuid, severity, phase, or alertname.",
-                    "type": "string"
-                },
-                "value": {
-                    "description": "Value is a case-insensitive substring; an empty value requires field presence.",
-                    "type": "string"
-                }
-            }
-        },
         "github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.QueryAlertsRequest": {
             "type": "object",
             "properties": {
@@ -5330,7 +5480,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "sortBy": {
-                    "description": "SortBy selects scenario_type, start_timestamp, end_timestamp, or status.\nScenario-backed columns use Elasticsearch multi-value sorting (minimum\nvalue ascending, maximum descending); status sorts job_status. It must be\nprovided with SortOrder; omitted values retain the default timestamp-descending\nsort.",
+                    "description": "SortBy selects scenario_type, start_timestamp, end_timestamp, or status.\nThese values are derived from the same representative scenario and status\nsurfaced in each row. It must be provided with SortOrder; omitted values\nretain the default timestamp-descending sort.",
                     "type": "string"
                 },
                 "sortOrder": {
@@ -5457,7 +5607,7 @@ const docTemplate = `{
                     ]
                 },
                 "namespace": {
-                    "description": "Namespace is the target namespace from the run's first scenario.",
+                    "description": "Namespace is the target namespace from the representative scenario.",
                     "type": "string"
                 },
                 "run_uuid": {
@@ -5465,7 +5615,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "scenario_type": {
-                    "description": "ScenarioType is the chaos scenario type from the run's first scenario.",
+                    "description": "ScenarioType is the chaos scenario type from the representative scenario.",
                     "type": "string"
                 },
                 "scenarios": {
@@ -5953,6 +6103,23 @@ const docTemplate = `{
                 },
                 "workflowName": {
                     "description": "WorkflowName is a human-readable name for the workflow",
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api.BackupDownloadResponse": {
+            "type": "object",
+            "properties": {
+                "downloadUrl": {
+                    "type": "string"
+                },
+                "filename": {
+                    "type": "string"
+                },
+                "remoteUrl": {
+                    "type": "string"
+                },
+                "storage": {
                     "type": "string"
                 }
             }
@@ -7117,6 +7284,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/internal_api.CategoryConfigurationGroup"
                         }
                     }
+                }
+            }
+        },
+        "internal_api.RestoreFromURLRequest": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string"
                 }
             }
         },

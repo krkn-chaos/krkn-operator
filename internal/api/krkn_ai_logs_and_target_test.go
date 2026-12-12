@@ -265,7 +265,7 @@ func TestKrknAIOrchestratorLogsWebSocketAuthorizationAndContainers(t *testing.T)
 		t.Fatal(err)
 	}
 
-	apiServer := NewServer(0, k8sClient, clientset, namespace, "", secretManager, KrknAIServiceConfig{})
+	apiServer := NewServer(0, k8sClient, clientset, namespace, "", secretManager, KrknAIServiceConfig{}, nil)
 	defer func() { _ = apiServer.Shutdown() }()
 	server := httptest.NewServer(apiServer.HTTPHandler())
 	defer server.Close()

@@ -307,6 +307,16 @@ definitions:
       source:
         description: Source contains the redacted, deployment-specific alert payload.
     type: object
+  github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter:
+    properties:
+      key:
+        description: Key is one of run_uuid, severity, phase, or alertname.
+        type: string
+      value:
+        description: Value is a case-insensitive substring; an empty value requires
+          field presence.
+        type: string
+    type: object
   github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.ClusterMetadata:
     properties:
       build_url:
@@ -524,16 +534,6 @@ definitions:
           this group.
         type: string
     type: object
-  github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.AlertFieldFilter:
-    properties:
-      key:
-        description: Key is one of run_uuid, severity, phase, or alertname.
-        type: string
-      value:
-        description: Value is a case-insensitive substring; an empty value requires
-          field presence.
-        type: string
-    type: object
   github_com_krkn-chaos_krkn-operator_pkg_elasticsearch.QueryAlertsRequest:
     properties:
       configName:
@@ -628,10 +628,9 @@ definitions:
       sortBy:
         description: |-
           SortBy selects scenario_type, start_timestamp, end_timestamp, or status.
-          Scenario-backed columns use Elasticsearch multi-value sorting (minimum
-          value ascending, maximum descending); status sorts job_status. It must be
-          provided with SortOrder; omitted values retain the default timestamp-
-          descending sort.
+          These values are derived from the same representative scenario and status
+          surfaced in each row. It must be provided with SortOrder; omitted values
+          retain the default timestamp-descending sort.
         type: string
       sortOrder:
         description: SortOrder is "asc" or "desc" and must be provided together with
@@ -751,13 +750,13 @@ definitions:
           Metadata holds run-level cluster/infrastructure detail; nil when the
           source document carried none of the metadata fields.
       namespace:
-        description: Namespace is the target namespace from the run's first scenario.
+        description: Namespace is the target namespace from the representative scenario.
         type: string
       run_uuid:
         description: RunUUID uniquely identifies the telemetry run this document represents.
         type: string
       scenario_type:
-        description: ScenarioType is the chaos scenario type from the run's first
+        description: ScenarioType is the chaos scenario type from the representative
           scenario.
         type: string
       scenarios:
@@ -1152,6 +1151,17 @@ definitions:
         type: string
       workflowName:
         description: WorkflowName is a human-readable name for the workflow
+        type: string
+    type: object
+  internal_api.BackupDownloadResponse:
+    properties:
+      downloadUrl:
+        type: string
+      filename:
+        type: string
+      remoteUrl:
+        type: string
+      storage:
         type: string
     type: object
   internal_api.CategoryConfigurationGroup:
@@ -1953,6 +1963,11 @@ definitions:
         description: ConfigurationGroups maps category names to configuration group
           IDs.
         type: object
+    type: object
+  internal_api.RestoreFromURLRequest:
+    properties:
+      url:
+        type: string
     type: object
   internal_api.RestoreResponse:
     properties:
@@ -2898,15 +2913,49 @@ paths:
       - authentication
   /backup:
     post:
-      description: Create and download a backup archive of all operator configuration
-        (admin-only)
+      description: 'Create and download an encrypted backup archive of all operator
+        configuration (admin-only). Pass the Base64-encoded X-Backup-Passphrase header
+        to encrypt it. Plaintext output requires X-Backup-Allow-Unencrypted: true.
+        Set X-Backup-Prefer-Local: true to bypass configured remote storage for this
+        request. Set X-Backup-Allow-Local-Fallback: true to stream the archive locally
+        if a configured S3 upload fails. Set X-Backup-Upload-URL to an HTTPS endpoint
+        explicitly allowed by KRKN_BACKUP_UPLOAD_ALLOWED_HOSTS to store the archive
+        remotely; otherwise configured S3 storage is used, or the archive is streamed
+        directly.'
+      parameters:
+      - description: Base64-encoded passphrase to encrypt the archive
+        in: header
+        name: X-Backup-Passphrase
+        type: string
+      - description: Explicitly allow a plaintext archive
+        in: header
+        name: X-Backup-Allow-Unencrypted
+        type: boolean
+      - description: Bypass configured remote backup storage
+        in: header
+        name: X-Backup-Prefer-Local
+        type: boolean
+      - description: Allow local download when configured S3 upload fails
+        in: header
+        name: X-Backup-Allow-Local-Fallback
+        type: boolean
+      - description: HTTPS destination for remote archive upload
+        in: header
+        name: X-Backup-Upload-URL
+        type: string
       produces:
       - application/gzip
+      - application/json
       responses:
         "200":
-          description: Backup archive (tar.gz)
+          description: Remote storage reference, presigned download URL, or streamed
+            archive
           schema:
-            type: file
+            $ref: '#/definitions/internal_api.BackupDownloadResponse'
+        "400":
+          description: Passphrase required unless plaintext is explicitly allowed
+          schema:
+            $ref: '#/definitions/internal_api.ErrorResponse'
         "403":
           description: Forbidden - admin access required
           schema:
@@ -2986,11 +3035,11 @@ paths:
       consumes:
       - application/json
       description: Run an alerts search against the alerts index of a saved Elasticsearch
-        config. Optional filters apply AND-ed, case-insensitive substring matches to
-        run_uuid, severity, phase, or alertname before sorting and the result limit;
-        empty values require field presence. Optional sortBy and sortOrder fields sort
-        by allowlisted alert fields. Credentials are resolved server-side and alert
-        sources are redacted before returning.
+        config. Optional filters apply AND-ed, case-insensitive substring matches
+        to run_uuid, severity, phase, or alertname before sorting and the result limit;
+        empty values require field presence. Optional sortBy and sortOrder fields
+        sort by allowlisted alert fields. Credentials are resolved server-side and
+        alert sources are redacted before returning.
       parameters:
       - description: Query parameters
         in: body
@@ -3242,8 +3291,8 @@ paths:
       - application/json
       description: Run a telemetry search against a saved Elasticsearch config or
         an inline connection. Optional sortBy and sortOrder fields sort by allowlisted
-        mapped Elasticsearch fields before pagination. Credentials are resolved
-        server-side and never leave the backend. Available to any authenticated user.
+        mapped Elasticsearch fields before pagination. Credentials are resolved server-side
+        and never leave the backend. Available to any authenticated user.
       parameters:
       - description: Query parameters (exactly one of configName or inline)
         in: body
@@ -4295,15 +4344,24 @@ paths:
     post:
       consumes:
       - multipart/form-data
-      description: Upload a backup archive and restore all operator configuration
+      description: 'Upload a backup archive and restore all operator configuration
         (admin-only). Restore runs asynchronously and rechecks restored target connectivity
-        when complete.
+        when complete. Encrypted archives require the Base64-encoded X-Backup-Passphrase
+        header; plaintext archives require X-Backup-Allow-Unencrypted: true.'
       parameters:
-      - description: Backup archive (tar.gz)
+      - description: Backup archive (tar.gz or tar.gz.enc)
         in: formData
         name: backup
         required: true
         type: file
+      - description: Base64-encoded passphrase to decrypt an encrypted archive
+        in: header
+        name: X-Backup-Passphrase
+        type: string
+      - description: Explicitly allow a plaintext archive
+        in: header
+        name: X-Backup-Allow-Unencrypted
+        type: boolean
       produces:
       - application/json
       responses:
@@ -4321,6 +4379,10 @@ paths:
             $ref: '#/definitions/internal_api.ErrorResponse'
         "405":
           description: Method not allowed
+          schema:
+            $ref: '#/definitions/internal_api.ErrorResponse'
+        "413":
+          description: Request entity too large
           schema:
             $ref: '#/definitions/internal_api.ErrorResponse'
         "500":
@@ -4363,6 +4425,66 @@ paths:
       security:
       - BearerAuth: []
       summary: Get restore job status
+      tags:
+      - backup
+  /restore/url:
+    post:
+      consumes:
+      - application/json
+      description: Accept a remote HTTPS backup URL or S3 URI and start an async download
+        and restore of operator configuration (admin-only). Embedded URL credentials
+        and fragments are rejected. The download runs asynchronously as part of the
+        restore job. S3 objects must use the configured backup bucket. Pass the X-Backup-Passphrase
+        header (Base64-encoded) to decrypt encrypted archives.
+      parameters:
+      - description: Remote backup URL or S3 object
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api.RestoreFromURLRequest'
+      - description: Base64-encoded passphrase to decrypt an encrypted archive
+        in: header
+        name: X-Backup-Passphrase
+        type: string
+      - description: Explicitly allow a plaintext archive
+        in: header
+        name: X-Backup-Allow-Unencrypted
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Restore started
+          schema:
+            $ref: '#/definitions/internal_api.RestoreResponse'
+        "400":
+          description: Invalid request or URL
+          schema:
+            $ref: '#/definitions/internal_api.ErrorResponse'
+        "403":
+          description: Forbidden - admin access required
+          schema:
+            $ref: '#/definitions/internal_api.ErrorResponse'
+        "405":
+          description: Method not allowed
+          schema:
+            $ref: '#/definitions/internal_api.ErrorResponse'
+        "422":
+          description: S3 restore is not configured or unavailable
+          schema:
+            $ref: '#/definitions/internal_api.ErrorResponse'
+        "429":
+          description: Another restore in progress
+          schema:
+            $ref: '#/definitions/internal_api.ErrorResponse'
+        "500":
+          description: Internal server error
+          schema:
+            $ref: '#/definitions/internal_api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Restore from a remote backup URL or S3 object
       tags:
       - backup
   /scenarios:
@@ -4837,13 +4959,18 @@ paths:
       - scenarios
   /scenarios/run/{scenarioRunName}/config:
     get:
-      description: Retrieve scenario configuration directly by KrknScenarioRun CR
-        name
+      description: Retrieve full configuration with view on every target, or a redacted
+        shared view with access to one job; intent=replay requires run on every original
+        target
       parameters:
       - description: KrknScenarioRun CR name
         in: path
         name: scenarioRunName
         required: true
+        type: string
+      - description: Set to replay to authorize an atomic replay of all original targets
+        in: query
+        name: intent
         type: string
       produces:
       - application/json

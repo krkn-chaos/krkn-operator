@@ -42,6 +42,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -66,6 +67,7 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/configmap"
 	kvstore "github.com/krkn-chaos/krkn-operator/pkg/configstore"
 	"github.com/krkn-chaos/krkn-operator/pkg/provider"
+	"github.com/krkn-chaos/krknctl/pkg/backupstore"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -418,6 +420,11 @@ func main() {
 	if err := api.RemoveElasticsearchGrafanaURLAnnotations(context.Background(), clientset, krknNamespace); err != nil {
 		setupLog.Error(err, "unable to remove retired Grafana URL annotations")
 	}
+	dynamicClient, err := dynamic.NewForConfig(config)
+	if err != nil {
+		setupLog.Error(err, "unable to create dynamic Kubernetes client")
+		os.Exit(1)
+	}
 
 	if err = (&controller.KrknScenarioRunReconciler{
 		Client:        mgr.GetClient(),
@@ -538,11 +545,24 @@ func main() {
 	}
 	setupLog.Info("JWT secret manager configured", "namespace", krknNamespace)
 
+	// Initialize optional S3 backup store
+	backupStore, err := backupstore.NewFromEnv(context.Background())
+	if err != nil {
+		// S3 is an optional persistence destination. A malformed or incomplete
+		// S3 configuration must not prevent the operator's normal local backup
+		// download path from starting.
+		setupLog.Error(err, "S3 backup store disabled; continuing with local backups")
+		backupStore = nil
+	}
+	if backupStore != nil {
+		setupLog.Info("S3 backup store enabled")
+	}
+
 	// Setup and add REST API server
 	// SecretManager must be added to manager before API server
 	apiServer := api.NewServerWithComponentNamespace(
 		apiPort, mgr.GetClient(), clientset, krknNamespace, operatorNamespace,
-		grpcServerAddr, jwtSecretManager, aiAPIConfig,
+		grpcServerAddr, jwtSecretManager, aiAPIConfig, dynamicClient, backupStore,
 	)
 	apiServer.SetIdentityAPIReader(mgr.GetAPIReader())
 	apiServer.SetKrknAIRunAPIReader(mgr.GetAPIReader())
