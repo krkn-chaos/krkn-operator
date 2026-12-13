@@ -466,6 +466,14 @@ func (h *Handler) GetClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !targetRequest.DeletionTimestamp.IsZero() {
+		writeJSONError(w, http.StatusConflict, ErrorResponse{
+			Error:   "target_deleting",
+			Message: "Target request is being deleted",
+		})
+		return
+	}
+
 	// Check if the request is completed
 	if targetRequest.Status.Status != "Completed" {
 		writeJSONError(w, http.StatusNotFound, ErrorResponse{
@@ -703,6 +711,14 @@ func (h *Handler) GetTargetByUUID(w http.ResponseWriter, r *http.Request) {
 				Message: "Failed to fetch KrknTargetRequest",
 			})
 		}
+		return
+	}
+
+	if !targetRequest.DeletionTimestamp.IsZero() {
+		writeJSONError(w, http.StatusConflict, ErrorResponse{
+			Error:   "target_deleting",
+			Message: "Target request is being deleted",
+		})
 		return
 	}
 

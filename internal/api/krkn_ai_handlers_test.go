@@ -18,6 +18,7 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/files"
 	"github.com/krkn-chaos/krkn-operator/pkg/groupauth"
 	"github.com/krkn-chaos/krkn-operator/pkg/krknaiserver"
+	operatorprovider "github.com/krkn-chaos/krkn-operator/pkg/provider"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -25,6 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 func newKrknAITestHandler(t *testing.T, serviceURL string) *Handler {
@@ -1535,4 +1537,156 @@ func TestKrknAIDisabledRetainsExistingRunArtifacts(t *testing.T) {
 	if create.Code != http.StatusServiceUnavailable {
 		t.Fatalf("disabled installation accepted new run: %d %s", create.Code, create.Body.String())
 	}
+}
+
+func TestKrknAIRunAndConfigRejectDeletingTargetRequest(t *testing.T) {
+	handler := newKrknAITestHandler(t, "http://unused")
+	configBody := `{"name":"deleting-target-config","configYaml":"generations: 1\nscenario:\n  pod-scenarios:\n    enable: true\n","targetRequestId":"target","targetClusters":{"provider":["cluster"]}}`
+	configResponse := httptest.NewRecorder()
+	handler.KrknAIRouter(configResponse, adminKrknAIRequest(http.MethodPost, KrknAIPath+"/configs", configBody))
+	if configResponse.Code != http.StatusCreated {
+		t.Fatalf("config creation failed: %d %s", configResponse.Code, configResponse.Body.String())
+	}
+	var created map[string]string
+	if err := json.Unmarshal(configResponse.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+
+	runBody := `{"name":"existing-run","configId":"` + created["configId"] + `","targetRequestId":"target","targetClusters":{"provider":["cluster"]}}`
+	runResponse := httptest.NewRecorder()
+	handler.KrknAIRouter(runResponse, adminKrknAIRequest(http.MethodPost, KrknAIPath+"/runs", runBody))
+	if runResponse.Code != http.StatusCreated {
+		t.Fatalf("run creation failed: %d %s", runResponse.Code, runResponse.Body.String())
+	}
+
+	// Verify run creation protected both the target request and its kubeconfig Secret,
+	// then mark the target request as deleting.
+	var target krknv1alpha1.KrknTargetRequest
+	if err := handler.client.Get(context.Background(), client.ObjectKey{Name: "target", Namespace: handler.namespace}, &target); err != nil {
+		t.Fatal(err)
+	}
+	if !controllerutil.ContainsFinalizer(&target, operatorprovider.KrknTargetRequestProtectionFinalizer) {
+		t.Fatal("expected run creation to attach protection finalizer to KrknTargetRequest")
+	}
+	var targetSecret corev1.Secret
+	if err := handler.client.Get(context.Background(), client.ObjectKey{Name: "target", Namespace: handler.namespace}, &targetSecret); err != nil {
+		t.Fatal(err)
+	}
+	if !controllerutil.ContainsFinalizer(&targetSecret, operatorprovider.KrknTargetRequestProtectionFinalizer) {
+		t.Fatal("expected run creation to attach protection finalizer to target Secret")
+	}
+	if err := handler.client.Delete(context.Background(), &target); err != nil {
+		t.Fatal(err)
+	}
+
+	rejectedConfig := httptest.NewRecorder()
+	handler.KrknAIRouter(rejectedConfig, adminKrknAIRequest(
+		http.MethodPost, KrknAIPath+"/configs",
+		`{"name":"new-cfg-on-deleting","configYaml":"generations: 1\nscenario:\n  pod-scenarios:\n    enable: true\n","targetRequestId":"target","targetClusters":{"provider":["cluster"]}}`,
+	))
+	if rejectedConfig.Code != http.StatusConflict {
+		t.Fatalf("config creation on deleting target = %d, want %d: %s", rejectedConfig.Code, http.StatusConflict, rejectedConfig.Body.String())
+	}
+
+	rejectedRun := httptest.NewRecorder()
+	handler.KrknAIRouter(rejectedRun, adminKrknAIRequest(
+		http.MethodPost, KrknAIPath+"/runs",
+		`{"name":"new-run-on-deleting","configId":"`+created["configId"]+`","targetRequestId":"target","targetClusters":{"provider":["cluster"]}}`,
+	))
+	if rejectedRun.Code != http.StatusConflict {
+		t.Fatalf("run creation on deleting target = %d, want %d: %s", rejectedRun.Code, http.StatusConflict, rejectedRun.Body.String())
+	}
+	var runErr ErrorResponse
+	if err := json.Unmarshal(rejectedRun.Body.Bytes(), &runErr); err != nil {
+		t.Fatal(err)
+	}
+	if runErr.Error != "target_deleting" {
+		t.Fatalf("run rejection error code = %q, want %q", runErr.Error, "target_deleting")
+	}
+
+	// Existing runs on that deleting target must remain readable and cancellable.
+	getRun := httptest.NewRecorder()
+	handler.KrknAIRouter(getRun, adminKrknAIRequest(http.MethodGet, KrknAIPath+"/runs/existing-run", ""))
+	if getRun.Code != http.StatusOK {
+		t.Fatalf("get existing run on deleting target = %d, want %d: %s", getRun.Code, http.StatusOK, getRun.Body.String())
+	}
+
+	cancelRun := httptest.NewRecorder()
+	handler.KrknAIRouter(cancelRun, adminKrknAIRequest(http.MethodPost, KrknAIPath+"/runs/existing-run/cancel", ""))
+	if cancelRun.Code != http.StatusAccepted {
+		t.Fatalf("cancel existing run on deleting target = %d, want %d: %s", cancelRun.Code, http.StatusAccepted, cancelRun.Body.String())
+	}
+}
+
+func TestKrknAIRunRejectsAndRollsBackRaceWithTargetDeletion(t *testing.T) {
+	handler := newKrknAITestHandler(t, "http://unused")
+	configBody := `{"name":"race-config","configYaml":"generations: 1\nscenario:\n  pod-scenarios:\n    enable: true\n","targetRequestId":"target","targetClusters":{"provider":["cluster"]}}`
+	configResponse := httptest.NewRecorder()
+	handler.KrknAIRouter(configResponse, adminKrknAIRequest(http.MethodPost, KrknAIPath+"/configs", configBody))
+	if configResponse.Code != http.StatusCreated {
+		t.Fatalf("config creation failed: %d %s", configResponse.Code, configResponse.Body.String())
+	}
+	var created map[string]string
+	if err := json.Unmarshal(configResponse.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate informer cache showing active target while live API reader sees DeletionTimestamp
+	// set right as Create runs (first live read passes, second live read sees deleting).
+	var cachedTarget krknv1alpha1.KrknTargetRequest
+	if err := handler.client.Get(context.Background(), client.ObjectKey{Name: "target", Namespace: handler.namespace}, &cachedTarget); err != nil {
+		t.Fatal(err)
+	}
+	deletingTarget := cachedTarget.DeepCopy()
+	deletingTarget.Finalizers = []string{"krkn.krkn-chaos.dev/ai-target-protection"}
+	now := metav1.Now()
+	deletingTarget.DeletionTimestamp = &now
+	deletingClient := fake.NewClientBuilder().WithScheme(handler.client.Scheme()).WithObjects(deletingTarget).Build()
+
+	handler.krknAIRunReader = &toggleTargetReader{
+		firstReader:  handler.client,
+		secondReader: deletingClient,
+	}
+
+	resp := httptest.NewRecorder()
+	handler.KrknAIRouter(resp, adminKrknAIRequest(
+		http.MethodPost, KrknAIPath+"/runs",
+		`{"name":"raced-run","configId":"`+created["configId"]+`","targetRequestId":"target","targetClusters":{"provider":["cluster"]}}`,
+	))
+	if resp.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict when target starts deleting mid-create, got %d: %s", resp.Code, resp.Body.String())
+	}
+	var runErr ErrorResponse
+	if err := json.Unmarshal(resp.Body.Bytes(), &runErr); err != nil {
+		t.Fatal(err)
+	}
+	if runErr.Error != "target_deleting" {
+		t.Fatalf("expected target_deleting error code, got %q", runErr.Error)
+	}
+
+	// Ensure the speculatively created KrknAIRun was cleaned up.
+	var stored krknv1alpha1.KrknAIRun
+	if err := handler.client.Get(context.Background(), client.ObjectKey{Name: "raced-run", Namespace: handler.namespace}, &stored); !apierrors.IsNotFound(err) {
+		t.Fatalf("expected raced run to be rolled back, got err=%v", err)
+	}
+}
+
+type toggleTargetReader struct {
+	firstReader  client.Reader
+	secondReader client.Reader
+	targetGets   int
+}
+
+func (r *toggleTargetReader) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if _, ok := obj.(*krknv1alpha1.KrknTargetRequest); ok {
+		r.targetGets++
+		if r.targetGets > 1 {
+			return r.secondReader.Get(ctx, key, obj, opts...)
+		}
+	}
+	return r.firstReader.Get(ctx, key, obj, opts...)
+}
+
+func (r *toggleTargetReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	return r.firstReader.List(ctx, list, opts...)
 }

@@ -32,8 +32,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 	"github.com/krkn-chaos/krkn-operator/internal/kubeconfig"
@@ -43,6 +46,7 @@ import (
 // KrknTargetRequestReconciler reconciles a KrknTargetRequest object
 type KrknTargetRequestReconciler struct {
 	client.Client
+	APIReader                                  client.Reader
 	Scheme                                     *runtime.Scheme
 	OperatorName                               string
 	OperatorNamespace                          string
@@ -50,8 +54,16 @@ type KrknTargetRequestReconciler struct {
 	CleanupOldTargetRequestsWhenKrknAIDisabled bool
 }
 
+func (r *KrknTargetRequestReconciler) liveReader() client.Reader {
+	if r.APIReader != nil {
+		return r.APIReader
+	}
+	return r.Client
+}
+
 // +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krkntargetrequests,verbs=get;list;watch;update;patch;delete
 // +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krkntargetrequests/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krkntargetrequests/finalizers,verbs=update
 // +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krknoperatortargets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krknoperatortargetproviders,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krknoperatortargetproviders/status,verbs=get;update;patch
@@ -80,6 +92,20 @@ func (r *KrknTargetRequestReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		"uuid", krknRequest.Spec.UUID,
 		"status", krknRequest.Status.Status,
 		"targetDataKeys", len(krknRequest.Status.TargetData))
+
+	// 1b. Handle deletion before Completed skip so protected targets cannot wedge or bypass active consumer checks
+	if !krknRequest.DeletionTimestamp.IsZero() {
+		return r.reconcileDeletion(ctx, &krknRequest)
+	}
+
+	// Ensure protection finalizer is held only while active Krkn-AI consumers reference this target
+	// so idle completed targets never retain finalizers across operator uninstall or CRD cleanup.
+	if err := r.syncTargetProtectionFinalizer(ctx, &krknRequest); err != nil {
+		if apierrors.IsConflict(err) {
+			return ctrl.Result{Requeue: true}, nil
+		}
+		return ctrl.Result{}, err
+	}
 
 	// 2. Skip if already completed
 	if krknRequest.Status.Status == "Completed" {
@@ -184,27 +210,94 @@ func (r *KrknTargetRequestReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	return ctrl.Result{}, nil
 }
 
+func (r *KrknTargetRequestReconciler) reconcileDeletion(
+	ctx context.Context,
+	krknRequest *krknv1alpha1.KrknTargetRequest,
+) (ctrl.Result, error) {
+	logger := log.FromContext(ctx)
+
+	if !r.DisableKrknAI {
+		activeTargetRequests, err := activeKrknAITargetRequests(ctx, r.liveReader(), r.OperatorNamespace, r.DisableKrknAI)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if _, inUse := activeTargetRequests[krknRequest.Name]; inUse {
+			logger.Info("Retaining KrknTargetRequest while active Krkn-AI consumers still reference it",
+				"name", krknRequest.Name)
+			return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+		}
+	}
+
+	if err := r.releaseProtectionFinalizers(ctx, krknRequest); err != nil {
+		if apierrors.IsConflict(err) {
+			return ctrl.Result{Requeue: true}, nil
+		}
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{}, nil
+}
+
+func (r *KrknTargetRequestReconciler) syncTargetProtectionFinalizer(
+	ctx context.Context,
+	krknRequest *krknv1alpha1.KrknTargetRequest,
+) error {
+	if r.DisableKrknAI {
+		// Release any pre-existing protection finalizer without reading KrknAIRun CRDs.
+		return r.releaseProtectionFinalizers(ctx, krknRequest)
+	}
+
+	activeTargetRequests, err := activeKrknAITargetRequests(ctx, r.liveReader(), r.OperatorNamespace, r.DisableKrknAI)
+	if err != nil {
+		return err
+	}
+	if _, inUse := activeTargetRequests[krknRequest.Name]; inUse {
+		if !controllerutil.ContainsFinalizer(krknRequest, krknTargetRequestProtectionFinalizer) {
+			controllerutil.AddFinalizer(krknRequest, krknTargetRequestProtectionFinalizer)
+			if err := r.Update(ctx, krknRequest); err != nil {
+				if apierrors.IsNotFound(err) {
+					return nil
+				}
+				return fmt.Errorf("failed to add protection finalizer to KrknTargetRequest: %w", err)
+			}
+		}
+		return ensureTargetSecretProtectionFinalizer(ctx, r.Client, r.OperatorNamespace, targetSecretName(krknRequest))
+	}
+
+	return r.releaseProtectionFinalizers(ctx, krknRequest)
+}
+
+func (r *KrknTargetRequestReconciler) releaseProtectionFinalizers(
+	ctx context.Context,
+	krknRequest *krknv1alpha1.KrknTargetRequest,
+) error {
+	hasTargetFinalizer := controllerutil.ContainsFinalizer(krknRequest, krknTargetRequestProtectionFinalizer)
+	if !hasTargetFinalizer && krknRequest.Status.Status != "Completed" && krknRequest.DeletionTimestamp.IsZero() {
+		return nil
+	}
+	if err := releaseTargetSecretProtectionFinalizer(ctx, r.Client, r.OperatorNamespace, targetSecretName(krknRequest)); err != nil {
+		return err
+	}
+	if !hasTargetFinalizer {
+		return nil
+	}
+	controllerutil.RemoveFinalizer(krknRequest, krknTargetRequestProtectionFinalizer)
+	if err := r.Update(ctx, krknRequest); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("failed to remove protection finalizer from KrknTargetRequest: %w", err)
+	}
+	return nil
+}
+
 func (r *KrknTargetRequestReconciler) cleanupOldTargetRequests(ctx context.Context) (int, error) {
 	if r.DisableKrknAI && !r.CleanupOldTargetRequestsWhenKrknAIDisabled {
 		return 0, nil
 	}
 
-	activeTargetRequests := make(map[string]struct{})
-	if !r.DisableKrknAI {
-		var runs krknv1alpha1.KrknAIRunList
-		if err := r.List(ctx, &runs, client.InNamespace(r.OperatorNamespace)); err != nil {
-			return 0, fmt.Errorf("failed to list KrknAIRuns before target cleanup: %w", err)
-		}
-		for i := range runs.Items {
-			run := &runs.Items[i]
-			switch run.Status.Phase {
-			case aiRunPhaseSucceeded, aiRunPhaseFailed, aiRunPhaseCancelled:
-				continue
-			}
-			if run.Spec.TargetRequestID != "" {
-				activeTargetRequests[run.Spec.TargetRequestID] = struct{}{}
-			}
-		}
+	activeTargetRequests, err := activeKrknAITargetRequests(ctx, r.liveReader(), r.OperatorNamespace, r.DisableKrknAI)
+	if err != nil {
+		return 0, err
 	}
 	return provider.CleanupOldResources(
 		ctx,
@@ -587,9 +680,50 @@ func (r *KrknTargetRequestReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		"operatorName", r.OperatorName,
 		"operatorNamespace", r.OperatorNamespace)
 
-	return ctrl.NewControllerManagedBy(mgr).
+	builder := ctrl.NewControllerManagedBy(mgr).
 		For(&krknv1alpha1.KrknTargetRequest{}).
 		Named("krkntargetrequest").
-		WithEventFilter(NewNamespaceFilter(r.OperatorNamespace)).
-		Complete(r)
+		WithEventFilter(NewNamespaceFilter(r.OperatorNamespace))
+
+	// Only watch Krkn-AI resources when the feature is enabled so Krkn-AI-disabled
+	// clusters never list or watch KrknAIRun CRDs.
+	if !r.DisableKrknAI {
+		builder = builder.
+			Watches(&krknv1alpha1.KrknAIRun{}, handler.EnqueueRequestsFromMapFunc(r.mapKrknAIRunToTargetRequest)).
+			Watches(&krknv1alpha1.KrknScenarioRun{}, handler.EnqueueRequestsFromMapFunc(r.mapKrknScenarioRunToTargetRequest))
+	}
+
+	return builder.Complete(r)
+}
+
+func (r *KrknTargetRequestReconciler) mapKrknAIRunToTargetRequest(
+	_ context.Context,
+	obj client.Object,
+) []reconcile.Request {
+	run, ok := obj.(*krknv1alpha1.KrknAIRun)
+	if !ok || run.Spec.TargetRequestID == "" {
+		return nil
+	}
+	return []reconcile.Request{{
+		NamespacedName: types.NamespacedName{
+			Name:      run.Spec.TargetRequestID,
+			Namespace: run.Namespace,
+		},
+	}}
+}
+
+func (r *KrknTargetRequestReconciler) mapKrknScenarioRunToTargetRequest(
+	_ context.Context,
+	obj client.Object,
+) []reconcile.Request {
+	scenarioRun, ok := obj.(*krknv1alpha1.KrknScenarioRun)
+	if !ok || scenarioRun.Spec.TargetRequestID == "" || !hasKrknAIRunOwner(scenarioRun) {
+		return nil
+	}
+	return []reconcile.Request{{
+		NamespacedName: types.NamespacedName{
+			Name:      scenarioRun.Spec.TargetRequestID,
+			Namespace: scenarioRun.Namespace,
+		},
+	}}
 }

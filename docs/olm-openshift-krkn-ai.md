@@ -231,7 +231,26 @@ Its status endpoint reports configured enablement, not service/storage readiness
   Individual run details and artifacts remain accessible where RBAC allows
   direct reads. The AI service, token, and PVC remain installed.
   Old completed target requests and their kubeconfig Secrets are retained while
-  AI is disabled because the operator cannot check run references. To opt into
+  AI is disabled because the operator cannot check run references. When AI is
+  enabled, active `KrknAIRun` objects (phases other than `Succeeded`, `Failed`,
+  or `Cancelled` whose workloads have not stopped) and active
+  `KrknAIRun`-owned child `KrknScenarioRun` objects attach the
+  `krkn.krkn-chaos.dev/ai-target-protection` finalizer to their referenced
+  `KrknTargetRequest` and its owned kubeconfig `Secret`, preventing manual,
+  age-based, or foreground cascading deletion until those consumers finish
+  running workloads. Idle `KrknTargetRequest` resources without active
+  consumers do not hold this finalizer, and once all active consumers complete
+  or stop workloads during run deletion (even if artifact purging retries), the
+  controller releases the protection finalizer from both the `Secret` and
+  `KrknTargetRequest` so unreferenced targets never block uninstall or namespace
+  teardown. Target lookup, discovery, config, and run creation requests
+  targeting a terminating `KrknTargetRequest` (`GET /api/v1/targets/{uuid}`,
+  `GET /api/v1/clusters`, `/api/v1/krkn-ai/discoveries`, `/configs`, `/runs`)
+  return `409 Conflict` (`error: "target_deleting"`); existing runs remain
+  readable and cancellable, and clients should pick or discover a new target
+  before retrying. While AI is disabled (`KRKNAI_ENABLED=false`), the
+  controller never lists or watches `KrknAIRun` resources and releases any
+  pre-existing `krkn.krkn-chaos.dev/ai-target-protection` finalizer. To opt into
   age-based cleanup without that reference check, set
   `KRKNAI_CLEANUP_OLD_TARGET_REQUESTS_WHEN_DISABLED=true` in the Subscription
   only after confirming no retained run depends on those resources.
@@ -241,6 +260,9 @@ Its status endpoint reports configured enablement, not service/storage readiness
   uses `Recreate`, so expect a brief outage; avoid untested upgrades during runs.
 - **Remove:** export results and finish/delete unwanted runs while their finalizers
   can still execute, then run `operator-sdk cleanup krkn-operator --namespace "$NS"`.
+  Because idle completed `KrknTargetRequest` resources release
+  `krkn.krkn-chaos.dev/ai-target-protection` as soon as active AI consumers finish,
+  unreferenced targets do not block operator removal or namespace deletion.
   OLM leaves CRDs and operator-created AI resources behind. Clean up only this
   installation's AI resources and namespace-specific SCC binding; retain the token
   and PVC until deliberately discarding data. Never delete a user-supplied claim
