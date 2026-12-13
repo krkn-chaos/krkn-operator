@@ -30,7 +30,9 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/terminal"
 	pb "github.com/krkn-chaos/krkn-operator/proto/dataprovider"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
@@ -192,6 +194,12 @@ func (h *Handler) ExecuteTerminal(w http.ResponseWriter, r *http.Request) {
 	// Check if gRPC returned an error
 	if response.Error != "" {
 		switch response.Error {
+		case "not_permitted":
+			// Command rejected by data provider validation → 403
+			writeJSONError(w, http.StatusForbidden, ErrorResponse{
+				Error:   "not_permitted",
+				Message: "Command not permitted",
+			})
 		case "not_found":
 			// kubectl/oc command not found on server → 404
 			writeJSONError(w, http.StatusNotFound, ErrorResponse{
@@ -268,6 +276,9 @@ func (h *Handler) executeKubectlViaGRPC(ctx context.Context, kubeconfigBase64 st
 
 	grpcResp, err := client.ExecuteKubectl(ctx, grpcReq)
 	if err != nil {
+		if status.Code(err) == codes.InvalidArgument {
+			return &TerminalResponse{Error: "not_permitted"}, nil
+		}
 		return nil, fmt.Errorf("gRPC call failed: %w", err)
 	}
 
