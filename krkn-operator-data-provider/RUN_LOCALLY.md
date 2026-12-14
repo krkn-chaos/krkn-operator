@@ -4,7 +4,6 @@
 
 - Python 3.11+ (required by krkn-lib)
 - kubectl or oc CLI installed and in PATH
-- krkn-operator running locally with `make run`
 
 ## Setup
 
@@ -27,7 +26,7 @@ pip install --upgrade pip
 
 ```bash
 # Install dependencies
-pip install grpcio>=1.60.0 grpcio-tools>=1.60.0
+pip install "grpcio>=1.60.0" "grpcio-tools>=1.60.0"
 
 # Install krkn-lib (requires Python 3.11+)
 pip install git+https://github.com/krkn-chaos/krkn-lib.git@init_from_string
@@ -71,128 +70,6 @@ You should see:
 ```
 INFO - Starting gRPC server on [::]:50051
 INFO - gRPC server started successfully
-```
-
-## Configure Operator to Use Local gRPC Server
-
-### Option A: Environment Variable (Recommended)
-
-Edit your shell or IDE run configuration to set:
-
-```bash
-export GRPC_SERVER_ADDR=localhost:50051
-```
-
-Then run operator:
-
-```bash
-make run
-```
-
-### Option B: Modify main.go Temporarily
-
-**⚠️ DO NOT COMMIT THIS CHANGE**
-
-Edit `cmd/main.go`:
-
-```go
-// Find this line (around line 150-160):
-grpcServerAddr := os.Getenv("GRPC_SERVER_ADDR")
-if grpcServerAddr == "" {
-    grpcServerAddr = "krkn-operator-data-provider:50051" // Change this to "localhost:50051"
-}
-```
-
-Change to:
-
-```go
-grpcServerAddr := os.Getenv("GRPC_SERVER_ADDR")
-if grpcServerAddr == "" {
-    grpcServerAddr = "localhost:50051" // <-- LOCAL FOR TESTING
-}
-```
-
-Then:
-
-```bash
-make run
-```
-
-**Remember to revert before committing!**
-
-### Option C: Port Forward (if operator runs in cluster)
-
-If your operator is running **in the cluster** (not locally), you need to expose the local gRPC server:
-
-```bash
-# Terminal 1: Start gRPC server locally
-cd krkn-operator-data-provider
-source venv-dev/bin/activate
-python server.py
-
-# Terminal 2: Port forward from cluster to local
-kubectl port-forward -n krkn-operator deployment/krkn-operator-manager 50051:50051
-
-# This won't work as expected - better to run operator locally
-```
-
-**Recommendation**: Run operator locally with `make run` for easier development.
-
-## Testing the Terminal API
-
-### 1. Login and Get JWT Token
-
-```bash
-# Register/Login to get JWT token
-curl -X POST http://localhost:8080/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"yourpassword"}'
-
-# Save token
-export TOKEN="<jwt_token_from_response>"
-```
-
-### 2. Create KrknTargetRequest (or use existing UUID)
-
-You need a valid KrknTargetRequest with cluster kubeconfig. Check existing ones:
-
-```bash
-kubectl get krkntargetrequests -n krkn-operator
-
-# Get UUID from one
-kubectl get krkntargetrequest <name> -n krkn-operator -o jsonpath='{.spec.uuid}'
-```
-
-### 3. Test Terminal Command
-
-```bash
-# Example: Get pods in default namespace
-curl -X POST http://localhost:8080/api/v1/terminal \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{
-    "cluster_id": "local-cluster",
-    "uuid": "<your-uuid-here>",
-    "command": "kubectl get pods -n default"
-  }'
-```
-
-Expected response:
-
-```json
-{
-  "stdout_base64": "TkFNRSAgICAgICAgICAgICAgICAgICAgUkVBRFkgICBTVEFUVVMgICAgUkVTVEFSVFMgICBBR0U=...",
-  "stderr_base64": "",
-  "exit_code": 0,
-  "error": "",
-  "message": ""
-}
-```
-
-Decode output:
-
-```bash
-echo "TkFNRSAgICAgICAgICAgICAgICAgICAgUkVBRFkgICBTVEFUVVMgICAgUkVTVEFSVFMgICBBR0U=..." | base64 -d
 ```
 
 ## Troubleshooting
@@ -244,18 +121,6 @@ Check operator logs:
 # Look for: "Failed to connect to gRPC server: localhost:50051"
 ```
 
-### Error: "Failed to get kubeconfig"
-
-Make sure you have a valid KrknTargetRequest with kubeconfig secret:
-
-```bash
-# List target requests
-kubectl get krkntargetrequests -n krkn-operator
-
-# Check secret exists
-kubectl get secret <uuid> -n krkn-operator
-```
-
 ## PyCharm Configuration
 
 ### Run Configuration for gRPC Server
@@ -278,27 +143,6 @@ kubectl get secret <uuid> -n krkn-operator
 2. Click Debug instead of Run
 3. Make API call from frontend or curl
 4. Debugger will stop at breakpoint
-
-## Development Workflow
-
-```bash
-# Terminal 1: gRPC Server (PyCharm or command line)
-cd krkn-operator-data-provider
-source venv-dev/bin/activate
-python server.py
-
-# Terminal 2: Operator
-cd krkn-operator
-export GRPC_SERVER_ADDR=localhost:50051
-make run
-
-# Terminal 3: Frontend (if needed)
-cd krkn-operator-console
-npm run dev
-
-# Terminal 4: Test API calls
-curl -X POST http://localhost:8080/api/v1/terminal ...
-```
 
 ## Cleanup
 
