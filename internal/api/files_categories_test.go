@@ -613,7 +613,7 @@ func TestUpdateFileInternal_PreservesCategoriesOnWorkflowEdit(t *testing.T) {
 	createTestFileCategory(t, handler, "alerts", true)
 
 	fileID := "workflow-file-0001"
-	labels := files.BuildFileLabels(fileID, nil, true, files.FilePurposeWorkflow, "my-workflow")
+	labels := files.BuildFileLabelsWithType(fileID, "", nil, true, files.FilePurposeWorkflow, "my-workflow")
 	files.ApplyCategories(labels, []string{"alerts"})
 	configMap := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{

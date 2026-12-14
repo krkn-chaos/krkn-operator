@@ -1,6 +1,6 @@
 # gRPC dependencies
-grpcio>=1.60.0
-grpcio-tools>=1.60.0
+grpcio>=1.86.0
+grpcio-tools>=1.86.0
 
 # Krkn library for Kubernetes interactions
 # Using git branch until pypi release is available

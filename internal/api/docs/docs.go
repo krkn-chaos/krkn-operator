@@ -203,6 +203,114 @@ const docTemplate = `{
                 }
             }
         },
+        "/cluster-resources": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "clusters"
+                ],
+                "summary": "List cluster resources for scenario parameter suggestions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "KrknTargetRequest ID",
+                        "name": "id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cluster name",
+                        "name": "cluster-name",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Target provider name",
+                        "name": "operator-name",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "namespaces, nodes, pods, services, pvcs, vmi, or serviceaccounts",
+                        "name": "resource",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Namespace for namespaced resources",
+                        "name": "namespace",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "List namespaced resources across all namespaces",
+                        "name": "all-namespaces",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.clusterResourcesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "405": {
+                        "description": "Method Not Allowed",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/clusters": {
             "get": {
                 "security": [
@@ -5598,6 +5706,10 @@ const docTemplate = `{
                     "description": "FilePurpose is an optional system-level classification (e.g., \"workflow-template\")",
                     "type": "string"
                 },
+                "fileType": {
+                    "description": "FileType is an optional user-defined type used to group files (e.g. \"alerts\",\n\"metrics\"). Empty means untyped. Stored as a ConfigMap label.",
+                    "type": "string"
+                },
                 "groups": {
                     "description": "Groups is a list of group names that can access this file",
                     "type": "array",
@@ -5659,6 +5771,10 @@ const docTemplate = `{
                 },
                 "filePurpose": {
                     "description": "FilePurpose is the system-level classification (e.g., \"workflow-template\")",
+                    "type": "string"
+                },
+                "fileType": {
+                    "description": "FileType is the user-defined type of this file, empty when untyped.",
                     "type": "string"
                 },
                 "groups": {
@@ -5727,6 +5843,10 @@ const docTemplate = `{
                 },
                 "filePurpose": {
                     "description": "FilePurpose is the system-level classification (e.g., \"workflow-template\")",
+                    "type": "string"
+                },
+                "fileType": {
+                    "description": "FileType is the user-defined type of this file, empty when untyped.",
                     "type": "string"
                 },
                 "groups": {
@@ -6396,6 +6516,9 @@ const docTemplate = `{
             "properties": {
                 "allowed_values": {
                     "type": "string"
+                },
+                "cluster_object": {
+                    "$ref": "#/definitions/typing.ClusterObjectMetadata"
                 },
                 "default": {
                     "type": "string"
@@ -7604,6 +7727,64 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_api.clusterResourceItem": {
+            "type": "object",
+            "properties": {
+                "metadata": {
+                    "type": "object",
+                    "properties": {
+                        "labels": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        },
+                        "name": {
+                            "type": "string"
+                        },
+                        "namespace": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "spec": {
+                    "$ref": "#/definitions/internal_api.clusterResourceSpec"
+                }
+            }
+        },
+        "internal_api.clusterResourceSpec": {
+            "type": "object",
+            "properties": {
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                },
+                "selector": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "internal_api.clusterResourcesResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_api.clusterResourceItem"
+                    }
+                }
+            }
+        },
         "internal_api.workspaceInfo": {
             "type": "object",
             "properties": {
@@ -7745,6 +7926,31 @@ const docTemplate = `{
                 "ConditionFalse",
                 "ConditionUnknown"
             ]
+        },
+        "typing.ClusterObjectMetadata": {
+            "type": "object",
+            "properties": {
+                "format": {
+                    "description": "Format serializes selections as single (default), comma, list (JSON),\nbracket_list (for example, [pod-a,pod-b]), or brace_map.",
+                    "type": "string"
+                },
+                "kind_variable": {
+                    "description": "KindVariable selects the resource kind for object_name and object_label_selector.",
+                    "type": "string"
+                },
+                "namespace_variable": {
+                    "description": "NamespaceVariable scopes namespaced lookups; consumers use NAMESPACE when omitted.",
+                    "type": "string"
+                },
+                "parent_variable": {
+                    "description": "ParentVariable limits container suggestions to pods selected in another field.",
+                    "type": "string"
+                },
+                "source": {
+                    "description": "Source identifies the resource or selector, such as namespace_name,\npod_name, object_name, object_label_selector, or pod_container_name.",
+                    "type": "string"
+                }
+            }
         },
         "v1.Condition": {
             "type": "object",

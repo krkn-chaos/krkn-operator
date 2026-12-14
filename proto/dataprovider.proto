@@ -11,6 +11,30 @@ service DataProviderService {
 
   // ExecuteKubectl executes kubectl or oc commands with read-only permissions
   rpc ExecuteKubectl(ExecuteKubectlRequest) returns (ExecuteKubectlResponse);
+
+  // Lists only metadata needed by scenario field suggestions.
+  rpc ListClusterObjects(ListClusterObjectsRequest) returns (ListClusterObjectsResponse);
+}
+
+message ListClusterObjectsRequest {
+  string kubeconfig_base64 = 1;
+  string resource = 2;
+  string namespace = 3;
+  bool all_namespaces = 4;
+  string continue_token = 5;
+}
+
+message ClusterObject {
+  string name = 1;
+  string namespace = 2;
+  map<string, string> labels = 3;
+  repeated string container_names = 4;
+  map<string, string> service_selector = 5;
+}
+
+message ListClusterObjectsResponse {
+  repeated ClusterObject items = 1;
+  string continue_token = 2;
 }
 
 // GetNodesRequest contains the kubeconfig to access the cluster

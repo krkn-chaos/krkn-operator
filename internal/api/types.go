@@ -25,6 +25,7 @@ import (
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
 	"github.com/krkn-chaos/krkn-operator/internal/api/jobstats"
 	"github.com/krkn-chaos/krkn-operator/pkg/files"
+	"github.com/krkn-chaos/krknctl/pkg/typing"
 )
 
 const defaultMaxRetries = 3
@@ -131,7 +132,8 @@ type InputFieldResponse struct {
 	Secret            bool    `json:"secret,omitempty"`
 	Group             *string `json:"group,omitempty"`
 	// MountPath is the absolute container path for file-type scenario parameters.
-	MountPath *string `json:"mount_path,omitempty"`
+	MountPath     *string                       `json:"mount_path,omitempty"`
+	ClusterObject *typing.ClusterObjectMetadata `json:"cluster_object,omitempty"`
 }
 
 // ScenarioDetailResponse represents the response for POST /scenarios/detail/{scenario_name}
