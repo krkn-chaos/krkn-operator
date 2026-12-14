@@ -55,7 +55,6 @@ else
 fi
 
 VENV_PYTHON="$VENV_DIR/bin/python"
-PIP="$VENV_PYTHON -m pip"
 
 print_info "==> Upgrading pip..."
 "$VENV_PYTHON" -m pip install --upgrade pip

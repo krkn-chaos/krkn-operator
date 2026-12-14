@@ -51,8 +51,18 @@ python3.11 -m grpc_tools.protoc \
   --grpc_python_out=generated \
   ../proto/dataprovider.proto
 
-# Fix imports
-sed -i '' 's/^import dataprovider_pb2/from . import dataprovider_pb2/g' generated/dataprovider_pb2_grpc.py
+# Fix imports to use the package-relative module path.
+python3.11 -c "
+from pathlib import Path
+
+stub = Path('generated/dataprovider_pb2_grpc.py')
+content = stub.read_text()
+content = content.replace(
+    'import dataprovider_pb2',
+    'from . import dataprovider_pb2'
+)
+stub.write_text(content)
+"
 ```
 
 ### 4. Start gRPC Server
