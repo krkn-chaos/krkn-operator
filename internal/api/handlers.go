@@ -952,6 +952,7 @@ func convertInputFields(fields []typing.InputField) []InputFieldResponse {
 			MutuallyExcludes:  field.MutuallyExcludes,
 			Secret:            field.Secret,
 			Group:             field.Group,
+			ClusterObject:     field.ClusterObject,
 		})
 	}
 	return result

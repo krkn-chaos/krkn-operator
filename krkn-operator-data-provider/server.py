@@ -5,6 +5,7 @@ gRPC server that provides data from Kubernetes clusters using krkn-lib
 """
 
 import base64
+import binascii
 import logging
 import os
 import subprocess
@@ -24,6 +25,7 @@ os.environ['GLOG_stderrthreshold'] = '3'  # Only FATAL
 import grpc
 from generated import dataprovider_pb2, dataprovider_pb2_grpc
 from krkn_lib.k8s import KrknKubernetes
+from cluster_objects import list_object_page
 
 
 # Configure logging
@@ -58,7 +60,6 @@ class DataProviderServicer(dataprovider_pb2_grpc.DataProviderServiceServicer):
             # Initialize KrknKubernetes with the kubeconfig string
             krkn_k8s = KrknKubernetes(kubeconfig_path="",kubeconfig_string=kubeconfig_decoded)
             logger.info("KrknKubernetes initialized successfully")
-            logger.info(f"kubeconfig {kubeconfig_decoded}")
 
             # Get list of nodes
             nodes = krkn_k8s.list_nodes()
@@ -73,6 +74,35 @@ class DataProviderServicer(dataprovider_pb2_grpc.DataProviderServiceServicer):
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details(f"Failed to get nodes: {str(e)}")
             return dataprovider_pb2.GetNodesResponse()
+
+    def ListClusterObjects(self, request, context):
+        """Return one page of safe object metadata for cluster suggestions."""
+        from kubernetes import client, config
+        from kubernetes.client.exceptions import ApiException
+
+        try:
+            kubeconfig = base64.b64decode(request.kubeconfig_base64, validate=True).decode("utf-8")
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".kubeconfig") as config_file:
+                config_file.write(kubeconfig)
+                config_file.flush()
+                api_client = config.new_client_from_config(config_file=config_file.name)
+                try:
+                    return list_object_page(
+                        client.CoreV1Api(api_client), client.CustomObjectsApi(api_client),
+                        request.resource, request.namespace, request.all_namespaces, request.continue_token,
+                    )
+                finally:
+                    api_client.close()
+        except (ValueError, UnicodeError, binascii.Error) as exc:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+        except ApiException as exc:
+            if request.resource == "vmi" and exc.status == 404:
+                return dataprovider_pb2.ListClusterObjectsResponse()
+            code = grpc.StatusCode.PERMISSION_DENIED if exc.status in (401, 403) else grpc.StatusCode.UNAVAILABLE
+            context.abort(code, "Cluster object lookup failed")
+        except Exception:
+            logger.exception("Cluster object lookup failed", extra={"resource": request.resource})
+            context.abort(grpc.StatusCode.INTERNAL, "Cluster object lookup failed")
 
     def ExecuteKubectl(self, request, context):
         """
