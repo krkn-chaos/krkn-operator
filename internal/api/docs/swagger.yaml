@@ -1467,6 +1467,13 @@ definitions:
       totalNodes:
         type: integer
     type: object
+  internal_api.HealthResponse:
+    properties:
+      scenarioRunBaselineSupported:
+        type: boolean
+      status:
+        type: string
+    type: object
   internal_api.InputFieldResponse:
     properties:
       allowed_values:
@@ -2080,6 +2087,10 @@ definitions:
         description: ResiliencyScore is the individual resiliency score for this scenario
           run node
         type: number
+      resiliencyScoreBaseline:
+        description: ResiliencyScoreBaseline is the configured comparison threshold,
+          when present.
+        type: number
       resiliencyScoreEnabled:
         description: ResiliencyScoreEnabled indicates whether resiliency scoring is
           enabled for this run
@@ -2179,6 +2190,10 @@ definitions:
           RegistryName is the name of a saved registry (optional)
           If omitted, defaults to quay.io public registry
         type: string
+      resiliencyScoreBaseline:
+        description: ResiliencyScoreBaseline is the optional threshold for comparing
+          calculated scores.
+        type: number
       resiliencyScoreEnabled:
         description: |-
           ResiliencyScoreEnabled enables resiliency score calculation for this scenario run.
@@ -3723,9 +3738,7 @@ paths:
         "200":
           description: API is healthy
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/internal_api.HealthResponse'
       security:
       - BearerAuth: []
       summary: Health check

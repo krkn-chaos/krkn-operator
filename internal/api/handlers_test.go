@@ -159,13 +159,19 @@ func TestHealthCheck(t *testing.T) {
 		t.Errorf("Expected status code %d, got %d", http.StatusOK, w.Code)
 	}
 
-	var response map[string]string
+	var response struct {
+		Status                       string `json:"status"`
+		ScenarioRunBaselineSupported bool   `json:"scenarioRunBaselineSupported"`
+	}
 	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
 		t.Fatalf("Failed to unmarshal response: %v", err)
 	}
 
-	if response["status"] != "healthy" {
-		t.Errorf("Expected status 'healthy', got '%s'", response["status"])
+	if response.Status != "healthy" {
+		t.Errorf("Expected status 'healthy', got '%s'", response.Status)
+	}
+	if !response.ScenarioRunBaselineSupported {
+		t.Error("Expected scenarioRunBaselineSupported to be true")
 	}
 }
 

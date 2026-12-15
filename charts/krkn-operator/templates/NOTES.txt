@@ -183,9 +183,11 @@ resources are not installed. Enable it with --set krknAI.enabled=true.
 =============================================================================
 CRD UPGRADES
 =============================================================================
-The KrknAIRun CRD is retained on uninstall. Other CRDs stored in the chart's
-crds/ directory are not upgraded automatically. Apply their latest definitions
-explicitly before using newly added fields.
+The KrknAIRun CRD is retained on uninstall. Helm does not upgrade CRDs from
+crds/ directly. When the operator is enabled, the chart stages run migration
+before rollout and synchronizes the latest CRDs in a post-upgrade hook. If that
+hook fails, fix the reported cause and retry the same helm upgrade before using
+newly added fields.
 
 =============================================================================
 🚀 NEXT STEPS
