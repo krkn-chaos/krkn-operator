@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -272,6 +273,190 @@ func TestCreateWorkflow(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// triggerWorkflowGraphWithEnv returns a single-node trigger workflow graph
+// carrying the given env values.
+func triggerWorkflowGraphWithEnv(env map[string]string) map[string]krknv1alpha1.GraphScenarioNode {
+	private := false
+	return map[string]krknv1alpha1.GraphScenarioNode{
+		"wait-for-trigger": {
+			NodeType: krknv1alpha1.GraphNodeTypeTrigger,
+			Scenario: krknv1alpha1.ScenarioReference{Name: krknv1alpha1.GraphNodeTypeTrigger, Private: &private},
+			Env:      env,
+		},
+	}
+}
+
+// TestWorkflowRejectsPublicSecretTriggerValues verifies that workflows
+// carrying secret trigger values (HTTP and Prometheus bearer tokens) cannot
+// be shared publicly: every reader of a public workflow receives the stored
+// graph and studio layout and could recover the tokens.
+func TestWorkflowRejectsPublicSecretTriggerValues(t *testing.T) {
+	for _, operation := range []string{"create", "update"} {
+		t.Run(operation, func(t *testing.T) {
+			handler := setupWorkflowTestHandler()
+			adminUser := &krknv1alpha1.KrknUser{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      mustSanitizeUserIDForResourceName(t, "admin@test.example"),
+					Namespace: handler.namespace,
+				},
+				Spec: krknv1alpha1.KrknUserSpec{UserID: "admin@test.example"},
+			}
+			if err := handler.client.Create(context.Background(), adminUser); err != nil {
+				t.Fatalf("Failed to create admin user: %v", err)
+			}
+
+			workflowID := ""
+			if operation == "update" {
+				// Seed a private workflow carrying the token; the update then
+				// attempts to flip it to public.
+				createBody, err := json.Marshal(workflows.CreateWorkflowRequest{
+					WorkflowName: "Token workflow",
+					Graph:        triggerWorkflowGraphWithEnv(map[string]string{"TRIGGER_HTTP_BEARER_TOKEN": "secret-token"}),
+					Groups:       []string{},
+				})
+				if err != nil {
+					t.Fatalf("Failed to marshal setup request: %v", err)
+				}
+				createReq := addAdminContext(httptest.NewRequest(http.MethodPost, WorkflowsPath, bytes.NewReader(createBody)))
+				createRR := httptest.NewRecorder()
+				handler.CreateWorkflow(createRR, createReq)
+				if createRR.Code != http.StatusCreated {
+					t.Fatalf("Failed to create setup workflow: status %d, body %s", createRR.Code, createRR.Body.String())
+				}
+				var createResp workflows.CreateWorkflowResponse
+				if err := json.Unmarshal(createRR.Body.Bytes(), &createResp); err != nil {
+					t.Fatalf("Failed to decode setup response: %v", err)
+				}
+				workflowID = createResp.WorkflowID
+			}
+
+			requestBody := map[string]interface{}{
+				"workflowName":   "Token workflow",
+				"graph":          triggerWorkflowGraphWithEnv(map[string]string{"TRIGGER_HTTP_BEARER_TOKEN": "secret-token"}),
+				"availableToAll": true,
+			}
+			var req *http.Request
+			if operation == "create" {
+				body, err := json.Marshal(requestBody)
+				if err != nil {
+					t.Fatalf("Failed to marshal request: %v", err)
+				}
+				req = httptest.NewRequest(http.MethodPost, WorkflowsPath, bytes.NewReader(body))
+			} else {
+				body, err := json.Marshal(requestBody)
+				if err != nil {
+					t.Fatalf("Failed to marshal request: %v", err)
+				}
+				req = httptest.NewRequest(http.MethodPut, WorkflowsPath+"/"+workflowID, bytes.NewReader(body))
+			}
+			req = addAdminContext(req)
+
+			rr := httptest.NewRecorder()
+			if operation == "create" {
+				handler.CreateWorkflow(rr, req)
+			} else {
+				handler.UpdateWorkflow(rr, req)
+			}
+
+			if rr.Code != http.StatusBadRequest {
+				t.Fatalf("Expected status %d, got %d. Body: %s", http.StatusBadRequest, rr.Code, rr.Body.String())
+			}
+			var errResp ErrorResponse
+			if err := json.Unmarshal(rr.Body.Bytes(), &errResp); err != nil {
+				t.Fatalf("Failed to decode error response: %v", err)
+			}
+			if !strings.Contains(errResp.Message, "TRIGGER_HTTP_BEARER_TOKEN") || !strings.Contains(errResp.Message, "publicly") {
+				t.Errorf("Error message did not identify the secret value: %s", errResp.Message)
+			}
+		})
+	}
+}
+
+// TestWorkflowAllowsSecretTriggerValuesWithGroupAccess verifies group-scoped
+// workflows may keep secret trigger values: the restriction applies only to
+// public sharing.
+func TestWorkflowAllowsSecretTriggerValuesWithGroupAccess(t *testing.T) {
+	handler := setupWorkflowTestHandler()
+	if err := handler.client.Create(context.Background(), &krknv1alpha1.KrknUserGroup{
+		ObjectMeta: metav1.ObjectMeta{Name: "dev-team", Namespace: handler.namespace},
+	}); err != nil {
+		t.Fatalf("Failed to create test group: %v", err)
+	}
+	adminUser := &krknv1alpha1.KrknUser{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      mustSanitizeUserIDForResourceName(t, "admin@test.example"),
+			Namespace: handler.namespace,
+		},
+		Spec: krknv1alpha1.KrknUserSpec{UserID: "admin@test.example"},
+	}
+	if err := handler.client.Create(context.Background(), adminUser); err != nil {
+		t.Fatalf("Failed to create admin user: %v", err)
+	}
+
+	body, err := json.Marshal(workflows.CreateWorkflowRequest{
+		WorkflowName: "Group token workflow",
+		Graph:        triggerWorkflowGraphWithEnv(map[string]string{"TRIGGER_PROM_TOKEN": "secret-token"}),
+		Groups:       []string{"dev-team"},
+	})
+	if err != nil {
+		t.Fatalf("Failed to marshal request: %v", err)
+	}
+
+	req := addAdminContext(httptest.NewRequest(http.MethodPost, WorkflowsPath, bytes.NewReader(body)))
+	rr := httptest.NewRecorder()
+	handler.CreateWorkflow(rr, req)
+
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("Expected status %d, got %d. Body: %s", http.StatusCreated, rr.Code, rr.Body.String())
+	}
+}
+
+// TestWorkflowRejectsPublicSecretTriggerValuesInStudioLayout verifies the
+// studio layout scan: a token hidden only in the frontend layout data must
+// also block public sharing.
+func TestWorkflowRejectsPublicSecretTriggerValuesInStudioLayout(t *testing.T) {
+	handler := setupWorkflowTestHandler()
+	adminUser := &krknv1alpha1.KrknUser{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      mustSanitizeUserIDForResourceName(t, "admin@test.example"),
+			Namespace: handler.namespace,
+		},
+		Spec: krknv1alpha1.KrknUserSpec{UserID: "admin@test.example"},
+	}
+	if err := handler.client.Create(context.Background(), adminUser); err != nil {
+		t.Fatalf("Failed to create admin user: %v", err)
+	}
+
+	body, err := json.Marshal(workflows.CreateWorkflowRequest{
+		WorkflowName:   "Layout token workflow",
+		Graph:          triggerWorkflowGraphWithEnv(map[string]string{"TRIGGER_COMMAND": "oc get ns"}),
+		AvailableToAll: true,
+		StudioLayout: map[string]interface{}{
+			"nodes": []interface{}{
+				map[string]interface{}{
+					"nodeId": "wait-for-trigger",
+					"config": map[string]interface{}{
+						"scenarioFormValues": map[string]interface{}{
+							"TRIGGER_PROM_TOKEN": "secret-token",
+						},
+					},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Failed to marshal request: %v", err)
+	}
+
+	req := addAdminContext(httptest.NewRequest(http.MethodPost, WorkflowsPath, bytes.NewReader(body)))
+	rr := httptest.NewRecorder()
+	handler.CreateWorkflow(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("Expected status %d, got %d. Body: %s", http.StatusBadRequest, rr.Code, rr.Body.String())
 	}
 }
 
