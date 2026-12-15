@@ -1219,10 +1219,7 @@ const docTemplate = `{
                     "200": {
                         "description": "API is healthy",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/internal_api.HealthResponse"
                         }
                     }
                 }
@@ -6323,6 +6320,17 @@ const docTemplate = `{
                 },
                 "totalNodes": {
                     "type": "integer"
+                }
+            }
+        },
+        "internal_api.HealthResponse": {
+            "type": "object",
+            "properties": {
+                "scenarioRunBaselineSupported": {
+                    "type": "boolean"
+                },
+                "status": {
+                    "type": "string"
                 }
             }
         },

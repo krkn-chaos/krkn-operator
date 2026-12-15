@@ -624,12 +624,13 @@ func (h *Handler) GetNodes(w http.ResponseWriter, r *http.Request) {
 // @Description Check if the operator API is healthy and responding
 // @Tags health
 // @Produce json
-// @Success 200 {object} map[string]string "API is healthy"
+// @Success 200 {object} HealthResponse "API is healthy"
 // @Security BearerAuth
 // @Router /health [get]
 func (h *Handler) HealthCheck(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{
-		"status": "healthy",
+	writeJSON(w, http.StatusOK, HealthResponse{
+		Status:                       "healthy",
+		ScenarioRunBaselineSupported: true,
 	})
 }
 

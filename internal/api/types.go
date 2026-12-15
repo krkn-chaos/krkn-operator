@@ -61,6 +61,12 @@ type ErrorResponse struct {
 	Message string `json:"message"`
 }
 
+// HealthResponse reports API health and capabilities used by the console.
+type HealthResponse struct {
+	Status                       string `json:"status"`
+	ScenarioRunBaselineSupported bool   `json:"scenarioRunBaselineSupported"`
+}
+
 // SignatureVerificationSettingsResponse reports the operator-wide image
 // signature verification setting.
 type SignatureVerificationSettingsResponse struct {

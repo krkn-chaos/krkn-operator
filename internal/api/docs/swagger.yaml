@@ -1384,6 +1384,13 @@ definitions:
       totalNodes:
         type: integer
     type: object
+  internal_api.HealthResponse:
+    properties:
+      scenarioRunBaselineSupported:
+        type: boolean
+      status:
+        type: string
+    type: object
   internal_api.InputFieldResponse:
     properties:
       allowed_values:
@@ -3509,9 +3516,7 @@ paths:
         "200":
           description: API is healthy
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/internal_api.HealthResponse'
       security:
       - BearerAuth: []
       summary: Health check
