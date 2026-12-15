@@ -38,12 +38,17 @@ import (
 )
 
 const (
-	legacyProviderPollInterval = 100 * time.Millisecond
+	legacyProviderPollInterval            = 100 * time.Millisecond
+	defaultLegacyProviderDiscoveryTimeout = 30 * time.Second
+	legacyProviderAPICallTimeout          = 10 * time.Second
 )
 
 var (
-	legacyProviderDiscoveryTimeout     = 30 * time.Second
-	errLegacyProviderDiscoveryTimeout  = errors.New("timed out waiting for destination provider configuration")
+	// legacyProviderDiscoveryTimeoutOverride lets tests shorten the timeout
+	// without mutating a production constant. Zero means use the default.
+	legacyProviderDiscoveryTimeoutOverride time.Duration
+
+	errLegacyProviderDiscoveryTimeout = errors.New("timed out waiting for destination provider configuration")
 	legacyProviderRegistrationResource = schema.GroupVersionResource{
 		Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krknoperatortargetproviders",
 	}
@@ -82,19 +87,22 @@ func RestoreLegacyProviderConfigs(ctx context.Context, dynClient dynamic.Interfa
 		return nil
 	}
 
-	destinations, err := discoverLegacyProviderConfigData(ctx, dynClient, namespace)
+	timeout := defaultLegacyProviderDiscoveryTimeout
+	if legacyProviderDiscoveryTimeoutOverride > 0 {
+		timeout = legacyProviderDiscoveryTimeoutOverride
+	}
+	destinations, err := discoverLegacyProviderConfigData(ctx, dynClient, namespace, timeout)
 	timedOut := errors.Is(err, errLegacyProviderDiscoveryTimeout)
 	if err != nil && !timedOut {
 		return err
 	}
 	if timedOut && len(destinations) == 0 {
-		logger.Info("Skipping legacy provider settings", "reason", "destination provider configuration discovery timed out and no providers responded")
-		return nil
+		return fmt.Errorf("legacy provider settings restore failed: %w", errLegacyProviderDiscoveryTimeout)
 	}
 	if timedOut {
 		for providerName := range requested {
 			if _, ok := destinations[providerName]; !ok && active[providerName] {
-				logger.Info("Provider did not respond before timeout", "provider", providerName)
+				logger.Error(errLegacyProviderDiscoveryTimeout, "Provider did not respond before timeout", "provider", providerName)
 			}
 		}
 	}
@@ -160,7 +168,7 @@ func legacyActiveProviderNames(ctx context.Context, dynClient dynamic.Interface)
 	return active, nil
 }
 
-func discoverLegacyProviderConfigData(ctx context.Context, dynClient dynamic.Interface, namespace string) (map[string]krknv1alpha1.ProviderConfigData, error) {
+func discoverLegacyProviderConfigData(ctx context.Context, dynClient dynamic.Interface, namespace string, timeout time.Duration) (map[string]krknv1alpha1.ProviderConfigData, error) {
 	requestUUID := uuid.New().String()
 	request := &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": "krkn.krkn-chaos.dev/v1alpha1",
@@ -172,7 +180,10 @@ func discoverLegacyProviderConfigData(ctx context.Context, dynClient dynamic.Int
 		"spec": map[string]interface{}{"uuid": requestUUID},
 	}}
 	resource := dynClient.Resource(legacyProviderConfigRequestResource).Namespace(namespace)
-	if _, err := resource.Create(ctx, request, metav1.CreateOptions{}); err != nil {
+
+	createCtx, createCancel := context.WithTimeout(ctx, legacyProviderAPICallTimeout)
+	defer createCancel()
+	if _, err := resource.Create(createCtx, request, metav1.CreateOptions{}); err != nil {
 		return nil, fmt.Errorf("failed to request destination provider configuration: %w", err)
 	}
 	defer func() {
@@ -183,12 +194,14 @@ func discoverLegacyProviderConfigData(ctx context.Context, dynClient dynamic.Int
 		}
 	}()
 
-	deadline := time.NewTimer(legacyProviderDiscoveryTimeout)
+	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	ticker := time.NewTicker(legacyProviderPollInterval)
 	defer ticker.Stop()
 	for {
-		current, err := resource.Get(ctx, requestUUID, metav1.GetOptions{})
+		pollCtx, pollCancel := context.WithTimeout(ctx, legacyProviderAPICallTimeout)
+		current, err := resource.Get(pollCtx, requestUUID, metav1.GetOptions{})
+		pollCancel()
 		if err == nil {
 			status, _, statusErr := unstructured.NestedString(current.Object, "status", "status")
 			if statusErr != nil {
@@ -197,7 +210,7 @@ func discoverLegacyProviderConfigData(ctx context.Context, dynClient dynamic.Int
 			if strings.EqualFold(status, "completed") {
 				return legacyProviderConfigDataFromObject(current)
 			}
-		} else if !apierrors.IsNotFound(err) {
+		} else if !apierrors.IsNotFound(err) && ctx.Err() == nil {
 			return nil, fmt.Errorf("failed to read destination provider configuration: %w", err)
 		}
 
@@ -205,7 +218,9 @@ func discoverLegacyProviderConfigData(ctx context.Context, dynClient dynamic.Int
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-deadline.C:
-			current, err := resource.Get(ctx, requestUUID, metav1.GetOptions{})
+			finalCtx, finalCancel := context.WithTimeout(ctx, legacyProviderAPICallTimeout)
+			current, err := resource.Get(finalCtx, requestUUID, metav1.GetOptions{})
+			finalCancel()
 			if err != nil {
 				return nil, errLegacyProviderDiscoveryTimeout
 			}
@@ -294,11 +309,9 @@ func applyLegacyDestinationConfigMap(ctx context.Context, dynClient dynamic.Inte
 		return err
 	}
 	labels := configMap.GetLabels()
-	if labels == nil {
-		labels = map[string]string{}
+	if labels[ProviderConfigLabel] != ProviderConfigLabelValue {
+		return fmt.Errorf("existing ConfigMap %s/%s is not a provider configuration", data.Namespace, data.ConfigMap)
 	}
-	labels[ProviderConfigLabel] = ProviderConfigLabelValue
-	configMap.SetLabels(labels)
 	current, _, err := unstructured.NestedStringMap(configMap.Object, "data")
 	if err != nil {
 		return err

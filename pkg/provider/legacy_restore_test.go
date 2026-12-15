@@ -18,6 +18,7 @@ package provider
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,7 +44,7 @@ func TestRestoreLegacyProviderConfigs_AppliesCompatibleSettingsToDestinationConf
 	existingConfigMap := legacyConfigMap(destinationNamespace, destinationConfigMap, map[string]string{
 		"KEEP": "existing",
 	})
-	existingConfigMap.SetLabels(map[string]string{"keep-me": "true"})
+	existingConfigMap.SetLabels(map[string]string{"keep-me": "true", ProviderConfigLabel: ProviderConfigLabelValue})
 	client := newLegacyRestoreDynamicClient(legacyProvider("krkn-operator", true), existingConfigMap)
 	client.PrependReactor("get", legacyProviderConfigRequestResource.Resource, func(action ktesting.Action) (bool, runtime.Object, error) {
 		getAction := action.(ktesting.GetAction)
@@ -121,25 +122,60 @@ func TestRestoreLegacyProviderConfigs_SkipsMissingProvider(t *testing.T) {
 	}
 }
 
-func TestRestoreLegacyProviderConfigs_SkipsDiscoveryTimeout(t *testing.T) {
-	previousTimeout := legacyProviderDiscoveryTimeout
-	legacyProviderDiscoveryTimeout = time.Millisecond
-	defer func() { legacyProviderDiscoveryTimeout = previousTimeout }()
+func TestRestoreLegacyProviderConfigs_RejectsUnlabeledConfigMap(t *testing.T) {
+	const (
+		destinationNamespace = "destination-provider"
+		destinationConfigMap = "unrelated-config"
+	)
+	schemaJSON := `[{"name":"setting","variable":"SETTING","type":"string","required":"false"}]`
+	unlabeled := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "v1",
+		"kind":       "ConfigMap",
+		"metadata": map[string]interface{}{
+			"name":      destinationConfigMap,
+			"namespace": destinationNamespace,
+		},
+		"data": map[string]interface{}{"OTHER": "data"},
+	}}
+	client := newLegacyRestoreDynamicClient(legacyProvider("krkn-operator", true), unlabeled)
+	client.PrependReactor("get", legacyProviderConfigRequestResource.Resource, func(action ktesting.Action) (bool, runtime.Object, error) {
+		getAction := action.(ktesting.GetAction)
+		return true, legacyProviderConfigRequest(getAction.GetNamespace(), getAction.GetName(), "krkn-operator", destinationNamespace, destinationConfigMap, schemaJSON), nil
+	})
+	err := RestoreLegacyProviderConfigs(context.Background(), client, "restore-ns", []backup.LegacyProviderConfig{{
+		Provider: "krkn-operator",
+		Values:   map[string]string{"SETTING": "value"},
+	}})
+	if err == nil {
+		t.Fatal("expected error when updating unlabeled ConfigMap")
+	}
+	if !strings.Contains(err.Error(), "not a provider configuration") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestRestoreLegacyProviderConfigs_ReturnsErrorOnFullTimeout(t *testing.T) {
+	previousTimeout := legacyProviderDiscoveryTimeoutOverride
+	legacyProviderDiscoveryTimeoutOverride = time.Millisecond
+	defer func() { legacyProviderDiscoveryTimeoutOverride = previousTimeout }()
 
 	client := newLegacyRestoreDynamicClient(legacyProvider("krkn-operator", true))
 	err := RestoreLegacyProviderConfigs(context.Background(), client, "restore-ns", []backup.LegacyProviderConfig{{
 		Provider: "krkn-operator",
 		Values:   map[string]string{"SETTING": "value"},
 	}})
-	if err != nil {
-		t.Fatalf("RestoreLegacyProviderConfigs() error = %v, want timeout to be skipped", err)
+	if err == nil {
+		t.Fatal("expected error when all providers time out, got nil")
+	}
+	if !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
 func TestRestoreLegacyProviderConfigs_AppliesPartialResultsOnTimeout(t *testing.T) {
-	previousTimeout := legacyProviderDiscoveryTimeout
-	legacyProviderDiscoveryTimeout = 50 * time.Millisecond
-	defer func() { legacyProviderDiscoveryTimeout = previousTimeout }()
+	previousTimeout := legacyProviderDiscoveryTimeoutOverride
+	legacyProviderDiscoveryTimeoutOverride = 50 * time.Millisecond
+	defer func() { legacyProviderDiscoveryTimeoutOverride = previousTimeout }()
 
 	const (
 		destinationNamespace = "destination-provider"

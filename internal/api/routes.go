@@ -140,8 +140,12 @@ const (
 const (
 	// BackupPath is the endpoint for downloading operator configuration backups.
 	BackupPath = APIBasePath + "/backup"
+	// BackupStoragePath reports whether remote backup storage is configured.
+	BackupStoragePath = BackupPath + "/storage"
 	// RestorePath is the endpoint for uploading backups to restore and querying restore job status.
 	RestorePath = APIBasePath + "/restore"
+	// RestoreFromURLPath is the endpoint for restoring from a remote HTTPS URL or S3 URI.
+	RestoreFromURLPath = RestorePath + "/url"
 )
 
 // Cloud credential endpoints

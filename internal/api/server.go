@@ -75,6 +75,7 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
 	"github.com/krkn-chaos/krkn-operator/pkg/krknaiserver"
 	"github.com/krkn-chaos/krkn-operator/pkg/wsorigin"
+	"github.com/krkn-chaos/krknctl/pkg/backupstore"
 )
 
 // Server represents the REST API server
@@ -124,13 +125,13 @@ const WebSocketAllowedOriginsEnv = "WEBSOCKET_ALLOWED_ORIGINS"
 //
 // Returns a new Server instance
 func NewServer(port int, k8sClient client.Client, clientset kubernetes.Interface, namespace, grpcServerAddr string, secretManager *auth.SecretManager, krknAI KrknAIServiceConfig, dynamicClient dynamic.Interface) *Server {
-	return NewServerWithComponentNamespace(port, k8sClient, clientset, namespace, namespace, grpcServerAddr, secretManager, krknAI, dynamicClient)
+	return NewServerWithComponentNamespace(port, k8sClient, clientset, namespace, namespace, grpcServerAddr, secretManager, krknAI, dynamicClient, nil, nil)
 }
 
 // NewServerWithComponentNamespace creates a server whose component versions
 // are read from componentNamespace, independently of the Krkn resource namespace.
-func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientset kubernetes.Interface, namespace, componentNamespace, grpcServerAddr string, secretManager *auth.SecretManager, krknAI KrknAIServiceConfig, dynamicClient dynamic.Interface) *Server {
-	handler := NewHandler(k8sClient, clientset, namespace, grpcServerAddr, secretManager, krknAI, dynamicClient)
+func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientset kubernetes.Interface, namespace, componentNamespace, grpcServerAddr string, secretManager *auth.SecretManager, krknAI KrknAIServiceConfig, dynamicClient dynamic.Interface, backupStore backupstore.Store, backupStoreErr error) *Server {
+	handler := newHandler(k8sClient, clientset, namespace, grpcServerAddr, secretManager, krknAI, dynamicClient, backupStore, backupStoreErr)
 	handler.componentNamespace = componentNamespace
 
 	// Create auth middleware using SecretManager
@@ -243,7 +244,6 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(ComponentsPath, authMw.RequireAuth(http.HandlerFunc(handler.ListComponents)))
 	mux.Handle(ClustersPath, authMw.RequireAuth(http.HandlerFunc(handler.GetClusters)))
 	mux.Handle(NodesPath, authMw.RequireAuth(http.HandlerFunc(handler.GetNodes)))
-	mux.Handle(ClusterResourcesPath, authMw.RequireAuth(http.HandlerFunc(handler.GetClusterResources)))
 	mux.Handle(TerminalPath, authMw.RequireAuth(http.HandlerFunc(handler.ExecuteTerminal)))
 	mux.Handle(TerminalAvailableCommandsPath, authMw.RequireAuth(http.HandlerFunc(handler.GetAvailableCommands)))
 	mux.Handle(TargetsPath, authMw.RequireAuth(http.HandlerFunc(handler.TargetsHandler)))
@@ -353,8 +353,10 @@ func NewServerWithComponentNamespace(port int, k8sClient client.Client, clientse
 	mux.Handle(CloudCredentialsPath+"/", authMw.RequireAuth(http.HandlerFunc(handler.CloudCredentialsRouter)))
 
 	// Backup and restore endpoints - admin only
+	mux.Handle(BackupStoragePath, authMw.RequireAuth(http.HandlerFunc(handler.GetBackupStorage)))
 	mux.Handle(BackupPath, authMw.RequireAuth(http.HandlerFunc(handler.PostBackup)))
 	mux.Handle(RestorePath, authMw.RequireAuth(http.HandlerFunc(handler.PostRestore)))
+	mux.Handle(RestoreFromURLPath, authMw.RequireAuth(http.HandlerFunc(handler.PostRestoreFromURL)))
 	mux.Handle(RestorePath+"/", authMw.RequireAuth(http.HandlerFunc(handler.GetRestoreStatus)))
 
 	// krkn-visualize endpoints - admin only for POST/DELETE, authenticated for GET

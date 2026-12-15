@@ -219,14 +219,18 @@ func (h *Handler) ExecuteTerminal(w http.ResponseWriter, r *http.Request) {
 		response.Error = "command_failed"
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(response) // If encoding fails, client gets partial response
+		if err := json.NewEncoder(w).Encode(response); err != nil {
+			log.FromContext(r.Context()).Error(err, "Failed to encode terminal command failure response")
+		}
 		return
 	}
 
 	// Success - return response with stdout/stderr
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(response) // If encoding fails, client gets partial response
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		log.FromContext(r.Context()).Error(err, "Failed to encode terminal command response")
+	}
 }
 
 // executeKubectlViaGRPC executes a kubectl command via the gRPC data provider
