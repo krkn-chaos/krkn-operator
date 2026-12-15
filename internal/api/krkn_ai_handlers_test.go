@@ -1513,7 +1513,7 @@ func TestKrknAIDisabledRetainsExistingRunArtifacts(t *testing.T) {
 	cachedClient := &krknAIRunCacheAccessCountingClient{Client: fixture.client}
 	handler := NewHandler(cachedClient, nil, fixture.namespace, "", nil, KrknAIServiceConfig{
 		URL: service.URL, Token: "retained-token",
-	})
+	}, nil)
 	handler.krknAIRunReader = fixture.client
 	defer handler.Shutdown()
 	run := &krknv1alpha1.KrknAIRun{ObjectMeta: metav1.ObjectMeta{

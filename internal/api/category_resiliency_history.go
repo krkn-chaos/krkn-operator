@@ -278,10 +278,17 @@ func (h *Handler) loadCategoryResiliencyHistories(
 		if len(scores) == 0 {
 			continue
 		}
+		runTime := run.CreationTimestamp.Time
+		for _, job := range run.Status.ClusterJobs {
+			if job.StartTime != nil {
+				runTime = job.StartTime.Time
+				break
+			}
+		}
 		historyRun := categoryHistoryRun{
 			runType:   categoryHistoryScenarioRunType,
 			runID:     run.Name,
-			createdAt: run.CreationTimestamp.Time,
+			createdAt: runTime,
 			scenario:  run,
 			scores:    scores,
 		}
@@ -309,10 +316,14 @@ func (h *Handler) loadCategoryResiliencyHistories(
 		if len(scores) == 0 {
 			continue
 		}
+		graphRunTime := run.CreationTimestamp.Time
+		if run.Status.StartTime != nil {
+			graphRunTime = run.Status.StartTime.Time
+		}
 		historyRun := categoryHistoryRun{
 			runType:   categoryHistoryGraphRunType,
 			runID:     run.Name,
-			createdAt: run.CreationTimestamp.Time,
+			createdAt: graphRunTime,
 			graph:     run,
 			scores:    scores,
 		}
