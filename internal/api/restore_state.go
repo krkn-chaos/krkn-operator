@@ -135,44 +135,45 @@ func (jt *JobTracker) evictOldestCompleted() {
 	}
 }
 
-// Complete marks a tracked job as completed.
+// Complete marks a tracked job as completed if it is still in progress.
 func (jt *JobTracker) Complete(id string) error {
-	now := time.Now().UTC()
-	if jt.dynamicClient != nil {
-		if err := jt.updatePersistent(context.Background(), id, func(job *JobStatus) {
-			job.Status = "completed"
-			job.CompletedAt = &now
-		}); err != nil {
-			return err
-		}
-	}
-
-	jt.mu.Lock()
-	defer jt.mu.Unlock()
-	if job, ok := jt.jobs[id]; ok {
-		job.Status = "completed"
-		job.CompletedAt = &now
-	}
-	return nil
+	return jt.finishIfInProgress(id, "completed", "")
 }
 
-// Fail marks a tracked job as failed with the given error message.
+// Fail marks a tracked job as failed with the given error message if it is still
+// in progress.
 func (jt *JobTracker) Fail(id, errMsg string) error {
+	return jt.finishIfInProgress(id, "failed", errMsg)
+}
+
+func (jt *JobTracker) finishIfInProgress(id, status, errMsg string) error {
 	now := time.Now().UTC()
 	if jt.dynamicClient != nil {
-		if err := jt.updatePersistent(context.Background(), id, func(job *JobStatus) {
-			job.Status = "failed"
+		job, changed, err := jt.updatePersistentIfChanged(context.Background(), id, func(job *JobStatus) bool {
+			if job.Status != "in_progress" {
+				return false
+			}
+			job.Status = status
 			job.Error = errMsg
 			job.CompletedAt = &now
-		}); err != nil {
+			return true
+		})
+		if err != nil {
 			return err
 		}
+
+		jt.mu.Lock()
+		defer jt.mu.Unlock()
+		if local, ok := jt.jobs[id]; ok && (changed || job.ID != "") {
+			*local = job
+		}
+		return nil
 	}
 
 	jt.mu.Lock()
 	defer jt.mu.Unlock()
-	if job, ok := jt.jobs[id]; ok {
-		job.Status = "failed"
+	if job, ok := jt.jobs[id]; ok && job.Status == "in_progress" {
+		job.Status = status
 		job.Error = errMsg
 		job.CompletedAt = &now
 	}

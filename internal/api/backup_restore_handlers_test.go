@@ -1148,6 +1148,68 @@ func TestRestoreJobStatusIsSharedAcrossHandlers(t *testing.T) {
 	}
 }
 
+func TestJobTrackerCompleteAndFailDoNotOverwriteInterrupted(t *testing.T) {
+	dynamicClient := newTestDynamicClient()
+	handler := newHandler(fake.NewClientBuilder().Build(), nil, "default", "", &auth.SecretManager{}, KrknAIServiceConfig{Enabled: true}, dynamicClient, nil, nil)
+	t.Cleanup(handler.Shutdown)
+
+	for _, tc := range []struct {
+		name string
+		call func(*JobTracker, string) error
+	}{
+		{
+			name: "Complete",
+			call: func(jt *JobTracker, id string) error { return jt.Complete(id) },
+		},
+		{
+			name: "Fail",
+			call: func(jt *JobTracker, id string) error { return jt.Fail(id, "worker error") },
+		},
+	} {
+		t.Run("persistent/"+tc.name, func(t *testing.T) {
+			jobID := "interrupted-" + strings.ToLower(tc.name)
+			if err := handler.backupHandler.jobTracker.Start(jobID, "restore"); err != nil {
+				t.Fatalf("Start() error = %v", err)
+			}
+			if err := handler.backupHandler.jobTracker.MarkInterrupted(context.Background(), jobID); err != nil {
+				t.Fatalf("MarkInterrupted() error = %v", err)
+			}
+			if err := tc.call(handler.backupHandler.jobTracker, jobID); err != nil {
+				t.Fatalf("%s() error = %v", tc.name, err)
+			}
+			persisted, ok, err := handler.backupHandler.jobTracker.GetPersistent(context.Background(), jobID)
+			if err != nil || !ok {
+				t.Fatalf("GetPersistent() ok=%v err=%v", ok, err)
+			}
+			if persisted.Status != "interrupted" {
+				t.Fatalf("persisted Status = %q, want interrupted", persisted.Status)
+			}
+			local, ok := handler.backupHandler.jobTracker.Get(jobID)
+			if !ok || local.Status != "interrupted" {
+				t.Fatalf("local Status = %q ok=%v, want interrupted", local.Status, ok)
+			}
+		})
+
+		t.Run("in-memory/"+tc.name, func(t *testing.T) {
+			jt := NewJobTracker()
+			const jobID = "in-memory-job"
+			if err := jt.Start(jobID, "restore"); err != nil {
+				t.Fatalf("Start() error = %v", err)
+			}
+			if err := jt.MarkInterrupted(context.Background(), jobID); err != nil {
+				t.Fatalf("MarkInterrupted() error = %v", err)
+			}
+			if err := tc.call(jt, jobID); err != nil {
+				t.Fatalf("%s() error = %v", tc.name, err)
+			}
+			local, ok := jt.Get(jobID)
+			if !ok || local.Status != "interrupted" {
+				t.Fatalf("local Status = %q ok=%v, want interrupted", local.Status, ok)
+			}
+		})
+	}
+}
+
 func TestRestoreLeasePreventsConcurrentRestoresAcrossHandlers(t *testing.T) {
 	dynamicClient := newTestDynamicClient()
 	handlerA := newHandler(fake.NewClientBuilder().Build(), nil, "default", "", &auth.SecretManager{}, KrknAIServiceConfig{Enabled: true}, dynamicClient, nil, nil)
