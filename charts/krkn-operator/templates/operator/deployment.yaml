@@ -1,10 +1,14 @@
 {{- $backup := .Values.backup | default dict -}}
 {{- $backupS3 := $backup.s3 | default dict -}}
 {{- $aiService := .Values.aiService | default dict -}}
-{{- $podSecurityContext := $aiService.podSecurityContext | default dict -}}
 {{- $supplementalGroups := list 1001 -}}
-{{- if hasKey $podSecurityContext "supplementalGroups" -}}
+{{- if hasKey $aiService "podSecurityContext" -}}
+{{- $podSecurityContext := get $aiService "podSecurityContext" -}}
+{{- if not (kindIs "map" $podSecurityContext) -}}
+{{- $supplementalGroups = $podSecurityContext -}}
+{{- else -}}
 {{- $supplementalGroups = get $podSecurityContext "supplementalGroups" -}}
+{{- end -}}
 {{- end -}}
 {{- if .Values.operator.enabled }}
 apiVersion: apps/v1

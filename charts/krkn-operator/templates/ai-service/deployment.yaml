@@ -1,9 +1,13 @@
 {{- if and .Values.krknAI.enabled (not .Values.operator.olmBootstrap) }}
 {{- $aiService := .Values.aiService | default dict -}}
-{{- $podSecurityContext := $aiService.podSecurityContext | default dict -}}
 {{- $supplementalGroups := list 1001 -}}
-{{- if hasKey $podSecurityContext "supplementalGroups" -}}
+{{- if hasKey $aiService "podSecurityContext" -}}
+{{- $podSecurityContext := get $aiService "podSecurityContext" -}}
+{{- if not (kindIs "map" $podSecurityContext) -}}
+{{- $supplementalGroups = $podSecurityContext -}}
+{{- else -}}
 {{- $supplementalGroups = get $podSecurityContext "supplementalGroups" -}}
+{{- end -}}
 {{- end -}}
 {{- include "krkn-operator.validateAIServiceSupplementalGroups" $supplementalGroups }}
 apiVersion: apps/v1
