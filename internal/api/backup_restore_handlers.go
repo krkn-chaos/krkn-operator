@@ -1129,6 +1129,18 @@ func (h *backupHandler) GetRestoreStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if h.restoreCoordinator != nil {
+		reconciledJob, err := h.restoreCoordinator.ReconcileStatus(ctx, job)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, ErrorResponse{
+				Error:   "internal_error",
+				Message: "Failed to retrieve restore job status",
+			})
+			return
+		}
+		job = reconciledJob
+	}
+
 	response := RestoreResponse{
 		JobID:     job.ID,
 		Status:    job.Status,
