@@ -1,5 +1,11 @@
 {{- if and .Values.krknAI.enabled (not .Values.operator.olmBootstrap) }}
-{{- include "krkn-operator.validateAIServiceSupplementalGroups" .Values.aiService.podSecurityContext.supplementalGroups }}
+{{- $aiService := .Values.aiService | default dict -}}
+{{- $podSecurityContext := $aiService.podSecurityContext | default dict -}}
+{{- $supplementalGroups := list 1001 -}}
+{{- if hasKey $podSecurityContext "supplementalGroups" -}}
+{{- $supplementalGroups = get $podSecurityContext "supplementalGroups" -}}
+{{- end -}}
+{{- include "krkn-operator.validateAIServiceSupplementalGroups" $supplementalGroups }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -32,7 +38,7 @@ spec:
         {{- if and (not .Values.aiService.storage.existingClaim) (not (.Capabilities.APIVersions.Has "security.openshift.io/v1/SecurityContextConstraints")) }}
         fsGroup: 1001
         {{- end }}
-        {{- with .Values.aiService.podSecurityContext.supplementalGroups }}
+        {{- with $supplementalGroups }}
         supplementalGroups:
           {{- toYaml . | nindent 10 }}
         {{- end }}

@@ -1,5 +1,11 @@
 {{- $backup := .Values.backup | default dict -}}
 {{- $backupS3 := $backup.s3 | default dict -}}
+{{- $aiService := .Values.aiService | default dict -}}
+{{- $podSecurityContext := $aiService.podSecurityContext | default dict -}}
+{{- $supplementalGroups := list 1001 -}}
+{{- if hasKey $podSecurityContext "supplementalGroups" -}}
+{{- $supplementalGroups = get $podSecurityContext "supplementalGroups" -}}
+{{- end -}}
 {{- if .Values.operator.enabled }}
 apiVersion: apps/v1
 kind: Deployment
@@ -86,7 +92,7 @@ spec:
             fieldRef:
               fieldPath: metadata.namespace
         {{- if .Values.operator.olmBootstrap }}
-        {{- include "krkn-operator.validateAIServiceSupplementalGroups" .Values.aiService.podSecurityContext.supplementalGroups }}
+        {{- include "krkn-operator.validateAIServiceSupplementalGroups" $supplementalGroups }}
         - name: KRKN_OLM_ENABLED
           value: "true"
         - name: KRKN_OLM_OPENSHIFT
@@ -112,7 +118,7 @@ spec:
         - name: KRKNAI_SERVICE_RESOURCES
           value: {{ .Values.aiService.resources | toJson | quote }}
         - name: KRKNAI_SERVICE_SUPPLEMENTAL_GROUPS
-          value: {{ .Values.aiService.podSecurityContext.supplementalGroups | toJson | quote }}
+          value: {{ $supplementalGroups | toJson | quote }}
         - name: KRKNAI_NETWORK_POLICY_ENABLED
           value: {{ .Values.aiService.networkPolicy.enabled | quote }}
         {{- else if .Values.krknAI.enabled }}
