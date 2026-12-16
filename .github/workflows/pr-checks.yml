@@ -29,9 +29,34 @@ jobs:
             --namespace krkn-operator-system \
             --set krknAI.enabled=true \
             --set aiService.storage.existingClaim=krkn-shared-file \
+            --set aiService.podSecurityContext=null \
             --set backup=null > /tmp/krkn-operator-no-s3.yaml
           if grep -q 'name: KRKN_BACKUP_S3_BUCKET' /tmp/krkn-operator-no-s3.yaml; then
             echo "S3 environment variables must be omitted when S3 values are absent"
+            exit 1
+          fi
+          grep -A1 '^[[:space:]]*supplementalGroups:' /tmp/krkn-operator-no-s3.yaml \
+            | grep -q -- '- 1001'
+
+      - name: Render OLM bootstrap with legacy AI values
+        run: |
+          helm template krkn-operator charts/krkn-operator \
+            --namespace krkn-operator-system \
+            --set operator.olmBootstrap=true \
+            --set aiService.podSecurityContext=null > /tmp/krkn-operator-olm-legacy-values.yaml
+          grep -A1 'name: KRKNAI_SERVICE_SUPPLEMENTAL_GROUPS' /tmp/krkn-operator-olm-legacy-values.yaml \
+            | grep -q 'value: "\[1001\]"'
+
+      - name: Render AI service with supplemental groups disabled
+        run: |
+          helm template krkn-operator charts/krkn-operator \
+            --namespace krkn-operator-system \
+            --set krknAI.enabled=true \
+            --set aiService.storage.existingClaim=krkn-shared-file \
+            --set-json 'aiService.podSecurityContext.supplementalGroups=[]' \
+            > /tmp/krkn-operator-no-supplemental-groups.yaml
+          if grep -q '^[[:space:]]*supplementalGroups:' /tmp/krkn-operator-no-supplemental-groups.yaml; then
+            echo "supplementalGroups must be omitted when explicitly configured as an empty list"
             exit 1
           fi
 
