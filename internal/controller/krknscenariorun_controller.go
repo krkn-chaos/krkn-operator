@@ -58,6 +58,8 @@ import (
 
 const historyOnlyAnnotation = "krkn.krkn-chaos.dev/history-only"
 
+var errInvalidScenarioDuration = errors.New("invalid scenario duration")
+
 // KrknScenarioRunReconciler reconciles a KrknScenarioRun object
 type KrknScenarioRunReconciler struct {
 	client.Client
@@ -528,6 +530,10 @@ func (r *KrknScenarioRunReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 			}
 			if errors.Is(outcome.err, workspace.ErrUnavailable) || errors.Is(outcome.err, workspace.ErrReplaced) {
 				failureReason = "WorkspaceUnavailable"
+				message = outcome.err.Error()
+			}
+			if errors.Is(outcome.err, errInvalidScenarioDuration) {
+				failureReason = "InvalidDuration"
 				message = outcome.err.Error()
 			}
 			logger.Error(outcome.err, "failed to create cluster job",
@@ -1258,6 +1264,12 @@ func (r *KrknScenarioRunReconciler) submitScenarioPod(
 	var runAsGroup int64 = 1001
 	var fsGroup int64 = 1001
 
+	activeDeadlineSeconds, err := krknv1alpha1.ParseScenarioDuration(scenarioRun.Spec.Duration)
+	if err != nil {
+		r.cleanupPreparedResources(ctx, resources)
+		return "", fmt.Errorf("%w: %w", errInvalidScenarioDuration, err)
+	}
+
 	podName := fmt.Sprintf("krkn-job-%s", resources.jobID)
 	podLabels := map[string]string{
 		"app":                 "krkn-scenario",
@@ -1312,9 +1324,10 @@ func (r *KrknScenarioRunReconciler) submitScenarioPod(
 			},
 		},
 		Spec: corev1.PodSpec{
-			ServiceAccountName: "krkn-operator-krkn-scenario-runner",
-			RestartPolicy:      corev1.RestartPolicyNever,
-			ImagePullSecrets:   resources.imagePullSecrets,
+			ServiceAccountName:    "krkn-operator-krkn-scenario-runner",
+			RestartPolicy:         corev1.RestartPolicyNever,
+			ActiveDeadlineSeconds: activeDeadlineSeconds,
+			ImagePullSecrets:      resources.imagePullSecrets,
 			SecurityContext: &corev1.PodSecurityContext{
 				RunAsUser:  &runAsUser,
 				RunAsGroup: &runAsGroup,
@@ -1991,6 +2004,9 @@ func (r *KrknScenarioRunReconciler) extractPodErrorMessage(pod *corev1.Pod) stri
 
 // extractFailureReason extracts a categorized failure reason from pod
 func (r *KrknScenarioRunReconciler) extractFailureReason(pod *corev1.Pod) string {
+	if pod.Status.Reason == "DeadlineExceeded" {
+		return "DeadlineExceeded"
+	}
 	if len(pod.Status.ContainerStatuses) == 0 {
 		return "PodNotScheduled"
 	}

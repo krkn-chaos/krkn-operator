@@ -71,6 +71,12 @@ spec:
                 description: CustomRunName is a user-provided label for the run, displayed
                   in the console
                 type: string
+              duration:
+                description: |-
+                  Duration limits how long each scenario pod may run (e.g., "30s", "5m", "1h30m").
+                  When specified, it is parsed with time.ParseDuration and applied to PodSpec.ActiveDeadlineSeconds.
+                  When empty, scenario pods run without an execution deadline.
+                type: string
               environment:
                 additionalProperties:
                   type: string

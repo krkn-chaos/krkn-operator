@@ -25,6 +25,7 @@ type ScenarioRunStatusResponse struct {
 	GraphRunName            string                           `json:"graphRunName,omitempty"`
 	GraphNodeID             string                           `json:"graphNodeId,omitempty"`
 	CustomRunName           string                           `json:"customRunName,omitempty"`
+	Duration                string                           `json:"duration,omitempty"`
 	CreationTimestamp       string                           `json:"creationTimestamp,omitempty"`
 	ResiliencyScoreEnabled  bool                             `json:"resiliencyScoreEnabled,omitempty"`
 	ResiliencyScoreBaseline *float64                         `json:"resiliencyScoreBaseline,omitempty"`

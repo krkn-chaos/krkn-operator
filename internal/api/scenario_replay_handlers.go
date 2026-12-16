@@ -282,6 +282,7 @@ func (h *Handler) reconstructScenarioRunPayload(ctx context.Context, scenarioRun
 		Environment:             scenarioRun.Spec.Environment,
 		KubeconfigPath:          scenarioRun.Spec.KubeconfigPath,
 		MaxRetries:              intPtr(scenarioRun.Spec.MaxRetries),
+		Duration:                scenarioRun.Spec.Duration,
 		Workspace:               workspaceSelectionFromReference(scenarioRun.Spec.Workspace),
 		RollbackEnabled:         scenarioRun.Spec.RollbackEnabled,
 		ResiliencyScoreEnabled:  scenarioRun.Spec.ResiliencyScoreEnabled,

@@ -1851,6 +1851,10 @@ func (h *Handler) PostScenarioRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	normalizeLegacyScenarioRunRequest(&req)
+	if _, err := krknv1alpha1.ParseScenarioDuration(req.Duration); err != nil {
+		writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: err.Error()})
+		return
+	}
 	if req.ResiliencyScoreEnabled {
 		if baseline := req.ResiliencyScoreBaseline; baseline != nil && (*baseline < 0 || math.IsNaN(*baseline) || math.IsInf(*baseline, 0)) {
 			writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: "resiliencyScoreBaseline must be a finite non-negative number"})
@@ -2259,6 +2263,7 @@ func (h *Handler) PostScenarioRun(w http.ResponseWriter, r *http.Request) {
 			ResiliencyScoreEnabled:  req.ResiliencyScoreEnabled,
 			ResiliencyScoreBaseline: req.ResiliencyScoreBaseline,
 			MaxRetries:              maxRetries,
+			Duration:                req.Duration,
 			Workspace:               workspaceRef,
 			RollbackEnabled:         req.RollbackEnabled,
 		},
@@ -2329,6 +2334,7 @@ func (h *Handler) PostScenarioRun(w http.ResponseWriter, r *http.Request) {
 		ScenarioRunName: scenarioRunName,
 		TargetClusters:  req.TargetClusters,
 		MaxRetries:      maxRetries,
+		Duration:        req.Duration,
 		TotalTargets:    totalTargets,
 		OwnerUserID:     ownerUserID,
 		CustomRunName:   req.CustomRunName,
@@ -2466,6 +2472,8 @@ func (h *Handler) GetScenarioRunStatus(w http.ResponseWriter, r *http.Request) {
 					RegistryName:            scenario.RegistryName,
 					GraphRunName:            scenarioRun.Labels["krkn.dev/graph-run"],
 					GraphNodeID:             scenarioRun.Labels["krkn.dev/graph-node"],
+					CustomRunName:           scenarioRun.Spec.CustomRunName,
+					Duration:                scenarioRun.Spec.Duration,
 					ResiliencyScoreEnabled:  scenarioRun.Spec.ResiliencyScoreEnabled,
 					ResiliencyScoreBaseline: scenarioRun.Spec.ResiliencyScoreBaseline,
 					ResiliencyScores:        convertClusterResiliencyScores(scenarioRun.Status.ResiliencyScores),
@@ -2523,6 +2531,7 @@ func (h *Handler) GetScenarioRunStatus(w http.ResponseWriter, r *http.Request) {
 		GraphRunName:            scenarioRun.Labels["krkn.dev/graph-run"],
 		GraphNodeID:             scenarioRun.Labels["krkn.dev/graph-node"],
 		CustomRunName:           scenarioRun.Spec.CustomRunName,
+		Duration:                scenarioRun.Spec.Duration,
 		ResiliencyScoreEnabled:  scenarioRun.Spec.ResiliencyScoreEnabled,
 		ResiliencyScoreBaseline: scenarioRun.Spec.ResiliencyScoreBaseline,
 		ResiliencyScore:         averageResiliencyScore(scenarioRun.Status.ResiliencyScores),
@@ -3231,6 +3240,7 @@ func (h *Handler) ListScenarioRuns(w http.ResponseWriter, r *http.Request) {
 			GraphRunName:            sr.Labels["krkn.dev/graph-run"],
 			GraphNodeID:             sr.Labels["krkn.dev/graph-node"],
 			CustomRunName:           sr.Spec.CustomRunName,
+			Duration:                sr.Spec.Duration,
 			ResiliencyScoreEnabled:  sr.Spec.ResiliencyScoreEnabled,
 			ResiliencyScoreBaseline: sr.Spec.ResiliencyScoreBaseline,
 			ResiliencyScore:         averageResiliencyScore(sr.Status.ResiliencyScores),

@@ -237,6 +237,9 @@ type ScenarioRunRequest struct {
 	// A nil value uses the default of 3; zero disables retries. Negative values
 	// are rejected with a 400 bad_request response.
 	MaxRetries *int `json:"maxRetries,omitempty"`
+	// Duration limits how long each scenario pod may run (e.g., "30s", "5m", "1h30m").
+	// When empty, scenario pods run without an execution deadline.
+	Duration string `json:"duration,omitempty"`
 	// RegistryName is retained for old in-memory callers and legacy JSON
 	// requests. New clients select registries through Scenario.
 	RegistryName *string `json:"registryName,omitempty"`
@@ -385,6 +388,8 @@ type ScenarioRunCreateResponse struct {
 	TargetClusters map[string][]string `json:"targetClusters"`
 	// MaxRetries is the maximum number of retries for this scenario run.
 	MaxRetries int `json:"maxRetries"`
+	// Duration is the configured execution deadline for scenario pods, when set.
+	Duration string `json:"duration,omitempty"`
 	// TotalTargets is the total number of target clusters
 	TotalTargets int `json:"totalTargets"`
 	// OwnerUserID is the email address of the user who created this scenario run
@@ -426,6 +431,8 @@ type ScenarioRunStatusResponse struct {
 	GraphNodeID string `json:"graphNodeId,omitempty"`
 	// CustomRunName is the user-provided label for this run
 	CustomRunName string `json:"customRunName,omitempty"`
+	// Duration is the configured execution deadline for scenario pods, when set.
+	Duration string `json:"duration,omitempty"`
 	// ResiliencyScoreEnabled indicates whether resiliency scoring is enabled for this run
 	ResiliencyScoreEnabled bool `json:"resiliencyScoreEnabled,omitempty"`
 	// ResiliencyScoreBaseline is the configured comparison threshold, when present.
@@ -501,6 +508,8 @@ type ScenarioRunListItem struct {
 	GraphNodeID string `json:"graphNodeId,omitempty"`
 	// CustomRunName is the user-provided label for this run
 	CustomRunName string `json:"customRunName,omitempty"`
+	// Duration is the configured execution deadline for scenario pods, when set.
+	Duration string `json:"duration,omitempty"`
 	// ResiliencyScoreEnabled indicates whether resiliency scoring is enabled for this run
 	ResiliencyScoreEnabled bool `json:"resiliencyScoreEnabled,omitempty"`
 	// ResiliencyScoreBaseline is the configured comparison threshold, when present.
