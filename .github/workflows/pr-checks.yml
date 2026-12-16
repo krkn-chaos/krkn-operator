@@ -8,6 +8,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  helm-chart-render:
+    name: Helm chart render
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v5
+        with:
+          version: v3.18.4
+
+      - name: Lint chart
+        run: helm lint charts/krkn-operator
+
+      - name: Render with optional S3 values absent
+        run: |
+          helm template krkn-operator charts/krkn-operator \
+            --namespace krkn-operator-system \
+            --set krknAI.enabled=true \
+            --set aiService.storage.existingClaim=krkn-shared-file \
+            --set backup=null > /tmp/krkn-operator-no-s3.yaml
+          if grep -q 'name: KRKN_BACKUP_S3_BUCKET' /tmp/krkn-operator-no-s3.yaml; then
+            echo "S3 environment variables must be omitted when S3 values are absent"
+            exit 1
+          fi
+
+      - name: Render with S3 configured
+        run: |
+          helm template krkn-operator charts/krkn-operator \
+            --namespace krkn-operator-system \
+            --set krknAI.enabled=true \
+            --set aiService.storage.existingClaim=krkn-shared-file \
+            --set backup.s3.bucket=helm-test-bucket > /tmp/krkn-operator-with-s3.yaml
+          grep -A1 'name: KRKN_BACKUP_S3_BUCKET' /tmp/krkn-operator-with-s3.yaml \
+            | grep -q 'value: "helm-test-bucket"'
+
   auth-backend-integration:
     name: Authentication backend integration (${{ matrix.provider }})
     runs-on: ubuntu-24.04
