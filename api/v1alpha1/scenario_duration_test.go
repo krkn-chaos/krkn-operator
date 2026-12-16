@@ -16,6 +16,8 @@ func TestParseScenarioDuration(t *testing.T) {
 		{name: "zero duration rejected", raw: "0s", wantError: true},
 		{name: "negative duration rejected", raw: "-5m", wantError: true},
 		{name: "sub-second duration rejected", raw: "500ms", wantError: true},
+		{name: "fractional seconds rejected", raw: "1.5s", wantError: true},
+		{name: "fractional milliseconds rejected", raw: "1500ms", wantError: true},
 		{name: "whitespace rejected", raw: " 30s ", wantError: true},
 		{name: "invalid syntax rejected", raw: "not-a-duration", wantError: true},
 	}

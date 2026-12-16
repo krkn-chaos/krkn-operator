@@ -13,7 +13,6 @@ func TestScenarioRunWebSocketResponsesIncludeRollbackIdentity(t *testing.T) {
 	run := krknv1alpha1.KrknScenarioRun{
 		ObjectMeta: metav1.ObjectMeta{Name: "node-cpu-hog-953e3861"},
 		Spec: krknv1alpha1.KrknScenarioRunSpec{
-			CustomRunName:           "custom-run",
 			Duration:                "5m",
 			RollbackEnabled:         true,
 			RollbackSource:          &krknv1alpha1.RollbackSource{RunName: "source-run", JobID: "attempt"},

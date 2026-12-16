@@ -159,8 +159,9 @@ func (h *Handler) GetScenarioRunConfig(w http.ResponseWriter, r *http.Request) {
 			Scenario        krknv1alpha1.ScenarioReference `json:"scenario"`
 			ScenarioImage   string                         `json:"scenarioImage"`
 			KubeconfigPath  string                         `json:"kubeconfigPath"`
+			Duration        string                         `json:"duration,omitempty"`
 			Environment     map[string]string              `json:"environment"`
-		}{true, "", visibleTargets, scenario, scenarioRunImage(visibleJobs), "", map[string]string{}})
+		}{true, "", visibleTargets, scenario, scenarioRunImage(visibleJobs), "", scenarioRun.Spec.Duration, map[string]string{}})
 		return
 	}
 

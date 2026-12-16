@@ -558,6 +558,10 @@ func (r *KrknScenarioRunReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 			failedJob.MaxRetries = job.MaxRetries
 			failedJob.MaxRetriesConfigured = job.MaxRetriesConfigured
 			failedJob.LastRetryTime = job.LastRetryTime
+			if errors.Is(outcome.err, errInvalidScenarioDuration) {
+				failedJob.MaxRetries = 0
+				failedJob.MaxRetriesConfigured = true
+			}
 			scenarioRun.Status.ClusterJobs[outcome.target.statusIndex] = failedJob
 		} else {
 			now := metav1.Now()
@@ -1709,15 +1713,17 @@ func (r *KrknScenarioRunReconciler) updateClusterJobStatuses(
 		}
 
 		// Skip Failed jobs unless they need retry processing
-		if job.Phase == "Failed" && job.RetryCount >= job.MaxRetries && !job.CancelRequested {
+		if job.Phase == "Failed" && !job.CancelRequested &&
+			(job.RetryCount >= job.MaxRetries || job.FailureReason == "InvalidDuration" || job.FailureReason == "DeadlineExceeded") {
 			if scenarioRun.Status.ReportStatus == nil && r.Clientset != nil && job.PodName != "" {
 				if err := r.extractAndStoreReports(ctx, scenarioRun, job); err != nil {
 					return err
 				}
 			}
-			logger.V(1).Info("skipping failed job that exceeded retries",
+			logger.V(1).Info("skipping terminal failed job",
 				"cluster", job.ClusterName,
 				"jobID", job.JobID,
+				"failureReason", job.FailureReason,
 				"retryCount", job.RetryCount,
 				"maxRetries", job.MaxRetries)
 			continue
@@ -1838,6 +1844,19 @@ func (r *KrknScenarioRunReconciler) updateClusterJobStatuses(
 			job.Message = r.extractPodErrorMessage(&pod)
 			job.FailureReason = r.extractFailureReason(&pod)
 			r.setCompletionTime(job)
+
+			if job.FailureReason == "DeadlineExceeded" {
+				logger.Info("scenario pod exceeded execution deadline, skipping retry",
+					"cluster", job.ClusterName,
+					"jobID", job.JobID,
+					"message", job.Message)
+				if scenarioRun.Status.ReportStatus == nil && r.Clientset != nil {
+					if err := r.extractAndStoreReports(ctx, scenarioRun, job); err != nil {
+						return err
+					}
+				}
+				continue
+			}
 
 			// Retry logic
 			logger.Info("pod failed, checking retry eligibility",
@@ -1988,6 +2007,12 @@ func (r *KrknScenarioRunReconciler) setCompletionTime(job *krknv1alpha1.ClusterJ
 
 // extractPodErrorMessage extracts error message from pod status
 func (r *KrknScenarioRunReconciler) extractPodErrorMessage(pod *corev1.Pod) string {
+	if pod.Status.Reason == "DeadlineExceeded" {
+		if pod.Status.Message != "" {
+			return pod.Status.Reason + ": " + pod.Status.Message
+		}
+		return "DeadlineExceeded: scenario pod exceeded execution deadline"
+	}
 	if len(pod.Status.ContainerStatuses) == 0 {
 		return ""
 	}
@@ -2071,9 +2096,12 @@ func (r *KrknScenarioRunReconciler) shouldRetryJob(job *krknv1alpha1.ClusterJobS
 	if job.CancelRequested {
 		return false
 	}
-	// Signature failures are terminal until the image or verification setting
-	// changes; retrying would only repeat the same trust decision.
-	if job.FailureReason == "InvalidImageSignature" {
+	// Signature, duration configuration, and deadline expiry failures are terminal;
+	// retrying unchanged configuration or timed-out runs would repeat the failure or
+	// defeat the configured duration bound.
+	if job.FailureReason == "InvalidImageSignature" ||
+		job.FailureReason == "InvalidDuration" ||
+		job.FailureReason == "DeadlineExceeded" {
 		return false
 	}
 

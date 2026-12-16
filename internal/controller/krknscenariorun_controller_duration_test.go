@@ -3,12 +3,18 @@ package controller
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
+	krknctlconfig "github.com/krkn-chaos/krknctl/pkg/config"
+	krknctlmodels "github.com/krkn-chaos/krknctl/pkg/provider/models"
+	"github.com/krkn-chaos/krknctl/pkg/verify"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
@@ -165,6 +171,216 @@ func TestExtractFailureReasonDeadlineExceeded(t *testing.T) {
 				t.Fatalf("extractFailureReason() = %q, want DeadlineExceeded", got)
 			}
 		})
+	}
+}
+
+func TestExtractPodErrorMessageDeadlineExceeded(t *testing.T) {
+	reconciler := &KrknScenarioRunReconciler{}
+	tests := []struct {
+		name string
+		pod  corev1.Pod
+		want string
+	}{
+		{
+			name: "kubelet message preserved even when container terminated",
+			pod: corev1.Pod{
+				Status: corev1.PodStatus{
+					Phase:   corev1.PodFailed,
+					Reason:  "DeadlineExceeded",
+					Message: "Pod was active on the node longer than the specified deadline",
+					ContainerStatuses: []corev1.ContainerStatus{{
+						State: corev1.ContainerState{
+							Terminated: &corev1.ContainerStateTerminated{ExitCode: 137, Reason: "Error"},
+						},
+					}},
+				},
+			},
+			want: "DeadlineExceeded: Pod was active on the node longer than the specified deadline",
+		},
+		{
+			name: "fallback message when pod message is empty",
+			pod: corev1.Pod{
+				Status: corev1.PodStatus{
+					Phase:  corev1.PodFailed,
+					Reason: "DeadlineExceeded",
+				},
+			},
+			want: "DeadlineExceeded: scenario pod exceeded execution deadline",
+		},
+		{
+			name: "non-deadline uses container termination",
+			pod: corev1.Pod{
+				Status: corev1.PodStatus{
+					Phase: corev1.PodFailed,
+					ContainerStatuses: []corev1.ContainerStatus{{
+						State: corev1.ContainerState{
+							Terminated: &corev1.ContainerStateTerminated{ExitCode: 1, Reason: "Error", Message: "boom"},
+						},
+					}},
+				},
+			},
+			want: "Error: boom",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reconciler.extractPodErrorMessage(&tt.pod); got != tt.want {
+				t.Fatalf("extractPodErrorMessage() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestShouldRetryJobRejectsDurationAndDeadlineFailures(t *testing.T) {
+	reconciler := &KrknScenarioRunReconciler{}
+	for _, reason := range []string{"InvalidDuration", "DeadlineExceeded"} {
+		job := &krknv1alpha1.ClusterJobStatus{
+			Phase:                "Failed",
+			FailureReason:        reason,
+			RetryCount:           0,
+			MaxRetries:           3,
+			MaxRetriesConfigured: true,
+		}
+		if reconciler.shouldRetryJob(job, 3) {
+			t.Fatalf("expected failureReason %q not to be retried", reason)
+		}
+	}
+}
+
+func TestDeadlineExceededDoesNotRetryAcrossReconciles(t *testing.T) {
+	scheme := newDurationTestScheme(t)
+	now := metav1.Now()
+	timedOutPod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "pod-timeout", Namespace: "operator"},
+		Status: corev1.PodStatus{
+			Phase:   corev1.PodFailed,
+			Reason:  "DeadlineExceeded",
+			Message: "Pod was active on the node longer than the specified deadline",
+			ContainerStatuses: []corev1.ContainerStatus{{
+				State: corev1.ContainerState{
+					Terminated: &corev1.ContainerStateTerminated{ExitCode: 137, Reason: "Error"},
+				},
+			}},
+		},
+	}
+	run := &krknv1alpha1.KrknScenarioRun{
+		ObjectMeta: metav1.ObjectMeta{Name: "run-timeout", Namespace: "operator"},
+		Spec:       krknv1alpha1.KrknScenarioRunSpec{MaxRetries: 3, Duration: "30s"},
+		Status: krknv1alpha1.KrknScenarioRunStatus{
+			ClusterJobs: []krknv1alpha1.ClusterJobStatus{{
+				ProviderName:         "provider",
+				ClusterName:          "cluster-1",
+				JobID:                "job-timeout",
+				PodName:              timedOutPod.Name,
+				Phase:                "Running",
+				StartTime:            &now,
+				MaxRetries:           3,
+				MaxRetriesConfigured: true,
+			}},
+		},
+	}
+
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(run, timedOutPod).Build()
+	reconciler := &KrknScenarioRunReconciler{Client: k8sClient, Scheme: scheme, Namespace: "operator"}
+
+	if err := reconciler.updateClusterJobStatuses(context.Background(), run); err != nil {
+		t.Fatalf("first updateClusterJobStatuses() error = %v", err)
+	}
+	job := run.Status.ClusterJobs[0]
+	if job.Phase != "Failed" {
+		t.Fatalf("job.Phase = %q, want Failed (must not retry or become MaxRetriesExceeded)", job.Phase)
+	}
+	if job.FailureReason != "DeadlineExceeded" {
+		t.Fatalf("job.FailureReason = %q, want DeadlineExceeded", job.FailureReason)
+	}
+	if !strings.Contains(job.Message, "longer than the specified deadline") {
+		t.Fatalf("job.Message = %q, expected kubelet deadline message", job.Message)
+	}
+	if job.RetryCount != 0 {
+		t.Fatalf("job.RetryCount = %d, want 0", job.RetryCount)
+	}
+
+	// Simulate pod garbage collection followed by another status pass.
+	if err := k8sClient.Delete(context.Background(), timedOutPod); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconciler.updateClusterJobStatuses(context.Background(), run); err != nil {
+		t.Fatalf("second updateClusterJobStatuses() error = %v", err)
+	}
+	if run.Status.ClusterJobs[0].FailureReason != "DeadlineExceeded" {
+		t.Fatalf("FailureReason after second pass = %q, want DeadlineExceeded", run.Status.ClusterJobs[0].FailureReason)
+	}
+}
+
+func TestReconcile_InvalidDurationPreservesFailureReason(t *testing.T) {
+	scheme := newDurationTestScheme(t)
+	private := false
+	run := &krknv1alpha1.KrknScenarioRun{
+		ObjectMeta: metav1.ObjectMeta{Name: "invalid-duration-run", Namespace: "operator", UID: "run-uid"},
+		Spec: krknv1alpha1.KrknScenarioRunSpec{
+			Scenario:        krknv1alpha1.ScenarioReference{Name: "pod-delete", Private: &private},
+			TargetRequestID: "target-req",
+			TargetClusters:  map[string][]string{"provider": {"cluster-1"}},
+			MaxRetries:      3,
+			Duration:        "0s",
+		},
+		Status: krknv1alpha1.KrknScenarioRunStatus{
+			Phase:       "Pending",
+			ClusterJobs: []krknv1alpha1.ClusterJobStatus{},
+		},
+	}
+	target := &krknv1alpha1.KrknTargetRequest{
+		ObjectMeta: metav1.ObjectMeta{Name: "target-req", Namespace: "operator"},
+		Status: krknv1alpha1.KrknTargetRequestStatus{
+			TargetData: map[string][]krknv1alpha1.ClusterTarget{
+				"provider": {{ClusterName: "cluster-1", ClusterAPIURL: "https://cluster.example.com"}},
+			},
+		},
+	}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "target-req", Namespace: "operator"},
+		Data:       map[string][]byte{"managed-clusters": []byte(`{"provider":{"cluster-1":{"kubeconfig":"Y29uZmln"}}}`)},
+	}
+
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).
+		WithStatusSubresource(&krknv1alpha1.KrknScenarioRun{}, &krknv1alpha1.KrknTargetRequest{}).
+		WithObjects(run, target, secret).
+		Build()
+	reconciler := &KrknScenarioRunReconciler{
+		Client:    k8sClient,
+		Scheme:    scheme,
+		Namespace: "operator",
+		imageResolver: func(context.Context, *krknctlconfig.Config, krknv1alpha1.ScenarioReference, *krknctlmodels.RegistryV2) (string, error) {
+			return "quay.io/krkn-chaos/krkn-hub:pod-delete@sha256:abc", nil
+		},
+		signatureVerifier: func(context.Context, *krknctlconfig.Config, krknv1alpha1.ScenarioReference, *krknctlmodels.RegistryV2, string) (verify.SignatureStatus, error) {
+			return verify.SignatureSigned, nil
+		},
+	}
+
+	key := types.NamespacedName{Name: run.Name, Namespace: "operator"}
+	for pass := 1; pass <= 2; pass++ {
+		if _, err := reconciler.Reconcile(t.Context(), ctrl.Request{NamespacedName: key}); err != nil {
+			t.Fatalf("Reconcile pass %d error = %v", pass, err)
+		}
+		var updated krknv1alpha1.KrknScenarioRun
+		if err := k8sClient.Get(t.Context(), key, &updated); err != nil {
+			t.Fatal(err)
+		}
+		if updated.Status.Phase != "Failed" || len(updated.Status.ClusterJobs) != 1 {
+			t.Fatalf("pass %d: unexpected status %+v", pass, updated.Status)
+		}
+		job := updated.Status.ClusterJobs[0]
+		if job.FailureReason != "InvalidDuration" {
+			t.Fatalf("pass %d: job.FailureReason = %q, want InvalidDuration (message=%q)", pass, job.FailureReason, job.Message)
+		}
+		if !strings.Contains(job.Message, "must be positive") {
+			t.Fatalf("pass %d: job.Message = %q, expected duration validation detail", pass, job.Message)
+		}
+		if job.MaxRetries != 0 {
+			t.Fatalf("pass %d: job.MaxRetries = %d, want 0", pass, job.MaxRetries)
+		}
 	}
 }
 

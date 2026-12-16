@@ -303,7 +303,11 @@ type KrknScenarioRunSpec struct {
 	RetryDelay string `json:"retryDelay,omitempty"`
 
 	// Duration limits how long each scenario pod may run (e.g., "30s", "5m", "1h30m").
-	// When specified, it is parsed with time.ParseDuration and applied to PodSpec.ActiveDeadlineSeconds.
+	// When specified, it is parsed with time.ParseDuration as a positive whole-second duration
+	// (>= 1s) and applied to PodSpec.ActiveDeadlineSeconds; invalid, non-positive, sub-second,
+	// or fractional-second values fail validation (HTTP 400 bad_request on POST /api/v1/scenarios/run,
+	// or FailureReason "InvalidDuration" on direct CR submission).
+	// Pods exceeding the deadline fail with FailureReason "DeadlineExceeded" without retry.
 	// When empty, scenario pods run without an execution deadline.
 	// +optional
 	Duration string `json:"duration,omitempty"`
@@ -327,7 +331,10 @@ type KrknScenarioRunSpec struct {
 
 // ParseScenarioDuration parses an optional scenario duration string (such as "30s",
 // "5m", or "1h30m") into Kubernetes PodSpec.ActiveDeadlineSeconds.
+//
 // An empty string returns nil, nil so pods run without a deadline.
+// Unparseable inputs return a wrapped time.ParseDuration error; non-positive (<= 0),
+// sub-second (< 1s), and fractional-second (not divisible by 1s) durations are rejected.
 func ParseScenarioDuration(raw string) (*int64, error) {
 	if raw == "" {
 		return nil, nil
@@ -341,6 +348,9 @@ func ParseScenarioDuration(raw string) (*int64, error) {
 	}
 	if d < time.Second {
 		return nil, fmt.Errorf("duration %q must be at least 1s", raw)
+	}
+	if d%time.Second != 0 {
+		return nil, fmt.Errorf("duration %q must be a whole number of seconds", raw)
 	}
 	seconds := int64(d / time.Second)
 	return &seconds, nil

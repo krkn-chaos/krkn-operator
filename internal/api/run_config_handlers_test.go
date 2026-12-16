@@ -167,6 +167,7 @@ func TestGetScenarioRunConfig_MissingTargetRequestUsesVisibleJobs(t *testing.T) 
 					TargetRequestID: "removed-target",
 					TargetClusters:  map[string][]string{"krkn-operator": {"cluster1"}},
 					Scenario:        publicScenarioReference("dummy-scenario"),
+					Duration:        "45m",
 					Environment:     map[string]string{"SECRET_VALUE": "shared-sensitive-value"},
 				},
 				Status: krknv1alpha1.KrknScenarioRunStatus{ClusterJobs: []krknv1alpha1.ClusterJobStatus{{
@@ -211,6 +212,7 @@ func TestGetScenarioRunConfig_MissingTargetRequestUsesVisibleJobs(t *testing.T) 
 				var payload ScenarioRunRequest
 				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &payload))
 				assert.Equal(t, "dummy-scenario", payload.Scenario.Name)
+				assert.Equal(t, "45m", payload.Duration)
 				if tc.wantPartial {
 					assert.Empty(t, payload.TargetRequestID)
 					assert.Empty(t, payload.Environment)

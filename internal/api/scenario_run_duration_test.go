@@ -89,6 +89,8 @@ func TestPostScenarioRunDurationValidation(t *testing.T) {
 		{name: "zero rejected", durationJSON: `,"duration":"0s"`, wantCode: http.StatusBadRequest},
 		{name: "negative rejected", durationJSON: `,"duration":"-5m"`, wantCode: http.StatusBadRequest},
 		{name: "sub-second rejected", durationJSON: `,"duration":"500ms"`, wantCode: http.StatusBadRequest},
+		{name: "fractional seconds rejected", durationJSON: `,"duration":"1.5s"`, wantCode: http.StatusBadRequest},
+		{name: "fractional milliseconds rejected", durationJSON: `,"duration":"1500ms"`, wantCode: http.StatusBadRequest},
 	}
 
 	for _, tc := range cases {

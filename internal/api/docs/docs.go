@@ -7676,7 +7676,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "duration": {
-                    "description": "Duration limits how long each scenario pod may run (e.g., \"30s\", \"5m\", \"1h30m\").\nWhen empty, scenario pods run without an execution deadline.",
+                    "description": "Duration limits how long each scenario pod may run (e.g., \"30s\", \"5m\", \"1h30m\").\nWhen empty, scenario pods run without an execution deadline.\nInvalid, non-positive (\u003c= 0), sub-second (\u003c 1s), or fractional-second inputs return 400 bad_request.",
                     "type": "string"
                 },
                 "elasticsearchConfigName": {

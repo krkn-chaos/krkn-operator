@@ -239,6 +239,7 @@ type ScenarioRunRequest struct {
 	MaxRetries *int `json:"maxRetries,omitempty"`
 	// Duration limits how long each scenario pod may run (e.g., "30s", "5m", "1h30m").
 	// When empty, scenario pods run without an execution deadline.
+	// Invalid, non-positive (<= 0), sub-second (< 1s), or fractional-second inputs return 400 bad_request.
 	Duration string `json:"duration,omitempty"`
 	// RegistryName is retained for old in-memory callers and legacy JSON
 	// requests. New clients select registries through Scenario.

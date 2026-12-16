@@ -2472,7 +2472,6 @@ func (h *Handler) GetScenarioRunStatus(w http.ResponseWriter, r *http.Request) {
 					RegistryName:            scenario.RegistryName,
 					GraphRunName:            scenarioRun.Labels["krkn.dev/graph-run"],
 					GraphNodeID:             scenarioRun.Labels["krkn.dev/graph-node"],
-					CustomRunName:           scenarioRun.Spec.CustomRunName,
 					Duration:                scenarioRun.Spec.Duration,
 					ResiliencyScoreEnabled:  scenarioRun.Spec.ResiliencyScoreEnabled,
 					ResiliencyScoreBaseline: scenarioRun.Spec.ResiliencyScoreBaseline,
