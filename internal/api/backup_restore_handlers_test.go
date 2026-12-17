@@ -1338,6 +1338,15 @@ func (c *casHarness) updateTracked(t *testing.T, gvr schema.GroupVersionResource
 	}
 }
 
+func (c *casHarness) deleteTracked(t *testing.T, gvr schema.GroupVersionResource, name string) {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.client.Tracker().Delete(gvr, "default", name); err != nil {
+		t.Fatalf("Tracker().Delete(%s/%s) error = %v", gvr.Resource, name, err)
+	}
+}
+
 func installResourceVersionCAS(dynamicClient *dynamicfake.FakeDynamicClient, beforeLeaseUpdate func(*casHarness)) *casHarness {
 	h := &casHarness{client: dynamicClient}
 	var hookOnce atomic.Bool
@@ -1498,12 +1507,41 @@ func TestGetRestoreStatusMarksInterruptedWhenLeaseHeldByAnotherJob(t *testing.T)
 	}
 }
 
+func TestGetRestoreStatusMarksInterruptedWhenLeaseDeletedBeforeReconcile(t *testing.T) {
+	dynamicClient := newTestDynamicClient()
+	handler := newRestoreTestHandlerWithClock(dynamicClient, func() time.Time {
+		return time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	})
+	t.Cleanup(handler.Shutdown)
+
+	const jobID = "restore-deleted-lease-job"
+	lease, _, err := handler.backupHandler.restoreCoordinator.Acquire(context.Background(), jobID)
+	if err != nil {
+		t.Fatalf("Acquire() error = %v", err)
+	}
+	lease.cancel()
+	<-lease.done
+
+	if err := handler.backupHandler.jobTracker.Start(jobID, "restore"); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	if err := dynamicClient.Resource(leaseResource).Namespace("default").Delete(context.Background(), restoreLeaseName, metav1.DeleteOptions{}); err != nil {
+		t.Fatalf("Delete(Lease) error = %v", err)
+	}
+
+	got := fetchRestoreStatus(t, handler, jobID)
+	if got.Status != "interrupted" {
+		t.Fatalf("GetRestoreStatus() = %q, want %q", got.Status, "interrupted")
+	}
+}
+
 func TestGetRestoreStatusLeaseRaces(t *testing.T) {
 	tests := []struct {
-		name            string
-		raceAction      func(t *testing.T, cas *casHarness, activeTime time.Time)
-		wantStatus      string
-		wantLeaseHolder string
+		name             string
+		raceAction       func(t *testing.T, cas *casHarness, activeTime time.Time)
+		wantStatus       string
+		wantLeaseHolder  string
+		wantLeaseMissing bool
 	}{
 		{
 			name: "concurrent Lease renewal prevents false interruption",
@@ -1550,6 +1588,14 @@ func TestGetRestoreStatusLeaseRaces(t *testing.T) {
 			wantStatus:      "interrupted",
 			wantLeaseHolder: "restore-new-job",
 		},
+		{
+			name: "concurrent Lease deletion marks old job interrupted",
+			raceAction: func(t *testing.T, cas *casHarness, activeTime time.Time) {
+				cas.deleteTracked(t, leaseResource, restoreLeaseName)
+			},
+			wantStatus:       "interrupted",
+			wantLeaseMissing: true,
+		},
 	}
 
 	for _, tc := range tests {
@@ -1590,6 +1636,12 @@ func TestGetRestoreStatusLeaseRaces(t *testing.T) {
 			}
 
 			updatedLease, err := dynamicClient.Resource(leaseResource).Namespace("default").Get(context.Background(), restoreLeaseName, metav1.GetOptions{})
+			if tc.wantLeaseMissing {
+				if !apierrors.IsNotFound(err) {
+					t.Fatalf("expected Lease to stay deleted, got err=%v", err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("Get(Lease after race) error = %v", err)
 			}

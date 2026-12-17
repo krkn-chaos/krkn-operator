@@ -605,7 +605,7 @@ func (h *backupHandler) startRestore(jobID, tempPath, passphrase string, allowUn
 	if err != nil {
 		return RestoreResponse{}, err
 	}
-	if err := h.jobTracker.Start(jobID, "restore"); err != nil {
+	if err := h.jobTracker.StartWithLease(jobID, "restore"); err != nil {
 		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(h.baseCtx), restoreContextTimeout)
 		defer cancel()
 		_ = lease.Release(releaseCtx)
@@ -909,7 +909,7 @@ func (h *backupHandler) PostRestoreFromURL(w http.ResponseWriter, r *http.Reques
 		}
 		return
 	}
-	if err := h.jobTracker.Start(jobID, "restore"); err != nil {
+	if err := h.jobTracker.StartWithLease(jobID, "restore"); err != nil {
 		<-h.restoreSlots
 		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(h.baseCtx), restoreContextTimeout)
 		defer cancel()
@@ -1132,6 +1132,7 @@ func (h *backupHandler) GetRestoreStatus(w http.ResponseWriter, r *http.Request)
 	if h.restoreCoordinator != nil {
 		reconciledJob, err := h.restoreCoordinator.ReconcileStatus(ctx, job)
 		if err != nil {
+			log.FromContext(ctx).Error(err, "Failed to reconcile restore job status", "jobID", job.ID)
 			writeJSONError(w, http.StatusInternalServerError, ErrorResponse{
 				Error:   "internal_error",
 				Message: "Failed to retrieve restore job status",
