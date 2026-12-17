@@ -497,11 +497,15 @@ func newRestoreLeaseObject(holder, namespace string, now time.Time) *unstructure
 		"spec": map[string]interface{}{
 			"holderIdentity":       holder,
 			"leaseDurationSeconds": int64(restoreLeaseDuration / time.Second),
-			"acquireTime":          now.Format(time.RFC3339Nano),
-			"renewTime":            now.Format(time.RFC3339Nano),
+			"acquireTime":          formatRestoreLeaseTime(now),
+			"renewTime":            formatRestoreLeaseTime(now),
 			"leaseTransitions":     int64(1),
 		},
 	}}
+}
+
+func formatRestoreLeaseTime(now time.Time) string {
+	return now.UTC().Format(metav1.RFC3339Micro)
 }
 
 func restoreLeaseIsActive(obj *unstructured.Unstructured, now time.Time) bool {
@@ -536,5 +540,5 @@ func setLeaseHolder(obj *unstructured.Unstructured, holder string, now time.Time
 }
 
 func setLeaseRenewTime(obj *unstructured.Unstructured, now time.Time) {
-	_ = unstructured.SetNestedField(obj.Object, now.Format(time.RFC3339Nano), "spec", "renewTime")
+	_ = unstructured.SetNestedField(obj.Object, formatRestoreLeaseTime(now), "spec", "renewTime")
 }

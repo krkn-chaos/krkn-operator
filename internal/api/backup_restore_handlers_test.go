@@ -1187,6 +1187,34 @@ func TestRestoreLeasePreventsConcurrentRestoresAcrossHandlers(t *testing.T) {
 	}
 }
 
+func TestRestoreLeaseTimestampsUseMicrosecondPrecision(t *testing.T) {
+	acquiredAt := time.Date(2026, time.December, 16, 22, 14, 22, 575679466, time.UTC)
+	lease := newRestoreLeaseObject("restore-id", "krkn-operator-system", acquiredAt)
+
+	for _, field := range []string{"acquireTime", "renewTime"} {
+		value, found, err := unstructured.NestedString(lease.Object, "spec", field)
+		if err != nil || !found {
+			t.Fatalf("Lease spec.%s missing: value=%q found=%t err=%v", field, value, found, err)
+		}
+		if value != "2026-12-16T22:14:22.575679Z" {
+			t.Errorf("Lease spec.%s = %q, want microsecond precision", field, value)
+		}
+		if _, err := time.Parse(metav1.RFC3339Micro, value); err != nil {
+			t.Errorf("Lease spec.%s is not a Kubernetes MicroTime: %v", field, err)
+		}
+	}
+
+	renewedAt := time.Date(2026, time.December, 16, 22, 14, 23, 987654321, time.UTC)
+	setLeaseRenewTime(lease, renewedAt)
+	renewed, found, err := unstructured.NestedString(lease.Object, "spec", "renewTime")
+	if err != nil || !found {
+		t.Fatalf("renewTime missing after renewal: value=%q found=%t err=%v", renewed, found, err)
+	}
+	if renewed != "2026-12-16T22:14:23.987654Z" {
+		t.Errorf("renewed Lease timestamp = %q, want microsecond precision", renewed)
+	}
+}
+
 func TestGetRestoreStatusAdminOnly(t *testing.T) {
 	handler := createTestHandler()
 
