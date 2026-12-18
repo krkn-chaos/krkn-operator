@@ -70,6 +70,26 @@ jobs:
           grep -A1 'name: KRKN_BACKUP_S3_BUCKET' /tmp/krkn-operator-with-s3.yaml \
             | grep -q 'value: "helm-test-bucket"'
 
+      - name: Render metrics authentication RBAC
+        run: |
+          helm template krkn-operator charts/krkn-operator \
+            --namespace krkn-operator-system > /tmp/krkn-operator-all.yaml
+          helm template krkn-operator charts/krkn-operator \
+            --namespace krkn-operator-system \
+            --show-only templates/operator/metrics-auth-rbac.yaml > /tmp/krkn-operator-metrics.yaml
+          for resource in tokenreviews subjectaccessreviews; do
+            test "$(grep -c -- "- ${resource}$" /tmp/krkn-operator-all.yaml)" -eq 1
+            grep -A2 -- "- ${resource}$" /tmp/krkn-operator-metrics.yaml \
+              | grep -q -- '- create'
+          done
+          helm template krkn-operator charts/krkn-operator \
+            --namespace krkn-operator-system \
+            --set rbac.create=false > /tmp/krkn-operator-no-rbac.yaml
+          if grep -q -- 'metrics-auth' /tmp/krkn-operator-no-rbac.yaml; then
+            echo "metrics authentication RBAC must not render when rbac.create=false"
+            exit 1
+          fi
+
   auth-backend-integration:
     name: Authentication backend integration (${{ matrix.provider }})
     runs-on: ubuntu-24.04
