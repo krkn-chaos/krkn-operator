@@ -14,6 +14,7 @@ NC='\033[0m' # No Color
 API_PORT=${API_PORT:-8080}
 METRICS_ADDR=${METRICS_ADDR:-":8443"}
 HEALTH_PROBE_ADDR=${HEALTH_PROBE_ADDR:-":8083"}
+GRPC_SERVER_ADDR="localhost:50051"
 KRKN_NAMESPACE=${KRKN_NAMESPACE:-"krkn-operator-system"}
 INSTALL_CRDS=${INSTALL_CRDS:-true}
 BUILD=${BUILD:-true}
@@ -135,6 +136,7 @@ run_operator() {
     print_info "  API Port: $API_PORT"
     print_info "  Metrics Address: $METRICS_ADDR"
     print_info "  Health Probe Address: $HEALTH_PROBE_ADDR"
+    print_info "  gRPC Server Address: $GRPC_SERVER_ADDR"
     print_info "  KrknTargetRequest Namespace: $KRKN_NAMESPACE"
     echo ""
     print_info "Press Ctrl+C to stop the operator"
@@ -157,6 +159,7 @@ run_operator() {
         --api-port="$API_PORT" \
         --metrics-bind-address="$METRICS_ADDR" \
         --health-probe-bind-address="$HEALTH_PROBE_ADDR" \
+        --grpc-server-address="$GRPC_SERVER_ADDR" \
         --metrics-secure=false \
         --leader-elect=false
 }
@@ -195,6 +198,7 @@ Options:
     -H, --health ADDR       Set health probe address (default: :8083)
     --skip-crds             Skip CRD installation
     --skip-build            Skip operator build
+    --grpc-server-address ADDR    Set gRPC data provider address (default: localhost:50051)
 
 Environment variables:
     API_PORT                REST API port (default: 8080)
@@ -210,6 +214,9 @@ Examples:
 
     # Run with custom API port
     $0 --api-port 9090
+
+    # Use a custom gRPC server address
+    $0 --grpc-server-address=localhost:50052
 
     # Skip CRD installation and build
     $0 --skip-crds --skip-build
@@ -233,6 +240,22 @@ while [[ $# -gt 0 ]]; do
         -m|--metrics)
             METRICS_ADDR="$2"
             shift 2
+            ;;
+        --grpc-server-address)
+            if [[ -z "${2:-}" ]]; then
+                print_error "Missing value for --grpc-server-address"
+                exit 1
+            fi
+            GRPC_SERVER_ADDR="$2"
+            shift 2
+            ;;
+        --grpc-server-address=*)
+            GRPC_SERVER_ADDR="${1#*=}"
+            if [[ -z "$GRPC_SERVER_ADDR" ]]; then
+                print_error "Missing value for --grpc-server-address"
+                exit 1
+            fi
+            shift
             ;;
         -H|--health)
             HEALTH_PROBE_ADDR="$2"
