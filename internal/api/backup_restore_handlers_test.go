@@ -29,8 +29,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,11 +40,13 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
 	"github.com/krkn-chaos/krknctl/pkg/backup"
 	"github.com/krkn-chaos/krknctl/pkg/backupstore"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -1144,6 +1148,68 @@ func TestRestoreJobStatusIsSharedAcrossHandlers(t *testing.T) {
 	}
 }
 
+func TestJobTrackerCompleteAndFailDoNotOverwriteInterrupted(t *testing.T) {
+	dynamicClient := newTestDynamicClient()
+	handler := newHandler(fake.NewClientBuilder().Build(), nil, "default", "", &auth.SecretManager{}, KrknAIServiceConfig{Enabled: true}, dynamicClient, nil, nil)
+	t.Cleanup(handler.Shutdown)
+
+	for _, tc := range []struct {
+		name string
+		call func(*JobTracker, string) error
+	}{
+		{
+			name: "Complete",
+			call: func(jt *JobTracker, id string) error { return jt.Complete(id) },
+		},
+		{
+			name: "Fail",
+			call: func(jt *JobTracker, id string) error { return jt.Fail(id, "worker error") },
+		},
+	} {
+		t.Run("persistent/"+tc.name, func(t *testing.T) {
+			jobID := "interrupted-" + strings.ToLower(tc.name)
+			if err := handler.backupHandler.jobTracker.Start(jobID, "restore"); err != nil {
+				t.Fatalf("Start() error = %v", err)
+			}
+			if err := handler.backupHandler.jobTracker.MarkInterrupted(context.Background(), jobID); err != nil {
+				t.Fatalf("MarkInterrupted() error = %v", err)
+			}
+			if err := tc.call(handler.backupHandler.jobTracker, jobID); err != nil {
+				t.Fatalf("%s() error = %v", tc.name, err)
+			}
+			persisted, ok, err := handler.backupHandler.jobTracker.GetPersistent(context.Background(), jobID)
+			if err != nil || !ok {
+				t.Fatalf("GetPersistent() ok=%v err=%v", ok, err)
+			}
+			if persisted.Status != "interrupted" {
+				t.Fatalf("persisted Status = %q, want interrupted", persisted.Status)
+			}
+			local, ok := handler.backupHandler.jobTracker.Get(jobID)
+			if !ok || local.Status != "interrupted" {
+				t.Fatalf("local Status = %q ok=%v, want interrupted", local.Status, ok)
+			}
+		})
+
+		t.Run("in-memory/"+tc.name, func(t *testing.T) {
+			jt := NewJobTracker()
+			const jobID = "in-memory-job"
+			if err := jt.Start(jobID, "restore"); err != nil {
+				t.Fatalf("Start() error = %v", err)
+			}
+			if err := jt.MarkInterrupted(context.Background(), jobID); err != nil {
+				t.Fatalf("MarkInterrupted() error = %v", err)
+			}
+			if err := tc.call(jt, jobID); err != nil {
+				t.Fatalf("%s() error = %v", tc.name, err)
+			}
+			local, ok := jt.Get(jobID)
+			if !ok || local.Status != "interrupted" {
+				t.Fatalf("local Status = %q ok=%v, want interrupted", local.Status, ok)
+			}
+		})
+	}
+}
+
 func TestRestoreLeasePreventsConcurrentRestoresAcrossHandlers(t *testing.T) {
 	dynamicClient := newTestDynamicClient()
 	handlerA := newHandler(fake.NewClientBuilder().Build(), nil, "default", "", &auth.SecretManager{}, KrknAIServiceConfig{Enabled: true}, dynamicClient, nil, nil)
@@ -1212,6 +1278,378 @@ func TestRestoreLeaseTimestampsUseMicrosecondPrecision(t *testing.T) {
 	}
 	if renewed != "2026-12-16T22:14:23.987654Z" {
 		t.Errorf("renewed Lease timestamp = %q, want microsecond precision", renewed)
+	}
+}
+
+func newRestoreTestHandlerWithClock(dynamicClient *dynamicfake.FakeDynamicClient, nowFn func() time.Time) *Handler {
+	handler := newHandler(fake.NewClientBuilder().Build(), nil, "default", "", &auth.SecretManager{}, KrknAIServiceConfig{Enabled: true}, dynamicClient, nil, nil)
+	if nowFn != nil {
+		handler.backupHandler.restoreCoordinator.now = nowFn
+	}
+	return handler
+}
+
+func fetchRestoreStatus(t *testing.T, handler *Handler, jobID string) RestoreResponse {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, RestorePath+"/"+jobID, nil)
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserClaimsKey, &auth.Claims{
+		UserID: "admin",
+		Role:   "admin",
+	}))
+	w := httptest.NewRecorder()
+	handler.GetRestoreStatus(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GetRestoreStatus(%q) status = %d, body = %s", jobID, w.Code, w.Body.String())
+	}
+	var status RestoreResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil {
+		t.Fatalf("decode GetRestoreStatus(%q) response: %v", jobID, err)
+	}
+	if status.JobID != jobID {
+		t.Fatalf("GetRestoreStatus(%q) jobId = %q, want %q", jobID, status.JobID, jobID)
+	}
+	return status
+}
+
+type casHarness struct {
+	client *dynamicfake.FakeDynamicClient
+	mu     sync.Mutex
+	rvSeq  int64
+}
+
+func (c *casHarness) nextRVLocked() string {
+	c.rvSeq++
+	return strconv.FormatInt(c.rvSeq, 10)
+}
+
+func (c *casHarness) updateTracked(t *testing.T, gvr schema.GroupVersionResource, name string, mutate func(*unstructured.Unstructured)) {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	raw, err := c.client.Tracker().Get(gvr, "default", name)
+	if err != nil {
+		t.Fatalf("Tracker().Get(%s/%s) error = %v", gvr.Resource, name, err)
+	}
+	obj := raw.(*unstructured.Unstructured).DeepCopy()
+	mutate(obj)
+	obj.SetResourceVersion(c.nextRVLocked())
+	if err := c.client.Tracker().Update(gvr, obj, "default"); err != nil {
+		t.Fatalf("Tracker().Update(%s/%s) error = %v", gvr.Resource, name, err)
+	}
+}
+
+func (c *casHarness) deleteTracked(t *testing.T, gvr schema.GroupVersionResource, name string) {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.client.Tracker().Delete(gvr, "default", name); err != nil {
+		t.Fatalf("Tracker().Delete(%s/%s) error = %v", gvr.Resource, name, err)
+	}
+}
+
+func installResourceVersionCAS(dynamicClient *dynamicfake.FakeDynamicClient, beforeLeaseUpdate func(*casHarness)) *casHarness {
+	h := &casHarness{client: dynamicClient}
+	var hookOnce atomic.Bool
+
+	dynamicClient.PrependReactor("create", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		createAction, ok := action.(k8stesting.CreateAction)
+		if !ok {
+			return false, nil, nil
+		}
+		obj, ok := createAction.GetObject().(*unstructured.Unstructured)
+		if !ok {
+			return false, nil, nil
+		}
+		h.mu.Lock()
+		if obj.GetResourceVersion() == "" {
+			obj.SetResourceVersion(h.nextRVLocked())
+		}
+		h.mu.Unlock()
+		return false, nil, nil
+	})
+
+	dynamicClient.PrependReactor("update", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		updateAction, ok := action.(k8stesting.UpdateAction)
+		if !ok {
+			return false, nil, nil
+		}
+		obj, ok := updateAction.GetObject().(*unstructured.Unstructured)
+		if !ok {
+			return false, nil, nil
+		}
+		if beforeLeaseUpdate != nil && action.GetResource().Resource == "leases" && hookOnce.CompareAndSwap(false, true) {
+			beforeLeaseUpdate(h)
+		}
+
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		currentRaw, err := dynamicClient.Tracker().Get(action.GetResource(), action.GetNamespace(), obj.GetName())
+		if err == nil {
+			if currentObj, ok := currentRaw.(*unstructured.Unstructured); ok {
+				currentRV := currentObj.GetResourceVersion()
+				if currentRV != "" && obj.GetResourceVersion() != currentRV {
+					return true, nil, apierrors.NewConflict(action.GetResource().GroupResource(), obj.GetName(), fmt.Errorf("resourceVersion mismatch: got %q, want %q", obj.GetResourceVersion(), currentRV))
+				}
+			}
+		}
+		obj.SetResourceVersion(h.nextRVLocked())
+		return false, nil, nil
+	})
+
+	return h
+}
+
+func TestGetRestoreStatusMarksExpiredLeaseJobInterruptedWithoutSubsequentRestore(t *testing.T) {
+	dynamicClient := newTestDynamicClient()
+	installResourceVersionCAS(dynamicClient, nil)
+
+	baseTime := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	currentTime := baseTime
+	nowFn := func() time.Time { return currentTime }
+
+	handlerA := newRestoreTestHandlerWithClock(dynamicClient, nowFn)
+	handlerB := newRestoreTestHandlerWithClock(dynamicClient, nowFn)
+	t.Cleanup(handlerA.Shutdown)
+	t.Cleanup(handlerB.Shutdown)
+
+	const abandonedJobID = "restore-abandoned-1"
+	lease, _, err := handlerA.backupHandler.restoreCoordinator.Acquire(context.Background(), abandonedJobID)
+	if err != nil {
+		t.Fatalf("Acquire() error = %v", err)
+	}
+	// Cancel only the renew goroutine to simulate an operator replica crash leaving the Lease held.
+	lease.cancel()
+	<-lease.done
+
+	if err := handlerA.backupHandler.jobTracker.Start(abandonedJobID, "restore"); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+
+	leaseObj, err := dynamicClient.Resource(leaseResource).Namespace("default").Get(context.Background(), restoreLeaseName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("Get(Lease) error = %v", err)
+	}
+	durSecs, _, _ := unstructured.NestedInt64(leaseObj.Object, "spec", "leaseDurationSeconds")
+	if durSecs <= 0 {
+		t.Fatalf("unexpected leaseDurationSeconds = %d", durSecs)
+	}
+
+	// Before expiry, polling status from another replica must leave the job in_progress.
+	currentTime = baseTime.Add(5 * time.Second)
+	statusBeforeExpiry := fetchRestoreStatus(t, handlerB, abandonedJobID)
+	if statusBeforeExpiry.Status != "in_progress" {
+		t.Fatalf("status before Lease expiry = %q, want %q", statusBeforeExpiry.Status, "in_progress")
+	}
+
+	// After Lease expiry (without any subsequent restore), polling must persist and return interrupted.
+	currentTime = baseTime.Add(time.Duration(durSecs)*time.Second + time.Second)
+	statusAfterExpiry := fetchRestoreStatus(t, handlerB, abandonedJobID)
+	if statusAfterExpiry.Status != "interrupted" {
+		t.Fatalf("status after Lease expiry = %q, want %q", statusAfterExpiry.Status, "interrupted")
+	}
+	if statusAfterExpiry.Message == "" {
+		t.Fatalf("expected non-empty interruption message in restore status response")
+	}
+
+	persisted, ok, err := handlerB.backupHandler.jobTracker.GetPersistent(context.Background(), abandonedJobID)
+	if err != nil || !ok {
+		t.Fatalf("GetPersistent() ok=%v err=%v", ok, err)
+	}
+	if persisted.Status != "interrupted" {
+		t.Fatalf("persisted status = %q, want %q", persisted.Status, "interrupted")
+	}
+	if persisted.CompletedAt == nil {
+		t.Fatalf("expected persisted CompletedAt to be set on interrupted restore job")
+	}
+
+	fencedLease, err := dynamicClient.Resource(leaseResource).Namespace("default").Get(context.Background(), restoreLeaseName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("Get(Lease after reconcile) error = %v", err)
+	}
+	holder, _, _ := unstructured.NestedString(fencedLease.Object, "spec", "holderIdentity")
+	if holder != "" {
+		t.Fatalf("expected expired Lease holderIdentity to be cleared, got %q", holder)
+	}
+}
+
+func TestGetRestoreStatusMarksInterruptedWhenLeaseHeldByAnotherJob(t *testing.T) {
+	dynamicClient := newTestDynamicClient()
+	installResourceVersionCAS(dynamicClient, nil)
+
+	baseTime := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	handler := newRestoreTestHandlerWithClock(dynamicClient, func() time.Time { return baseTime })
+	t.Cleanup(handler.Shutdown)
+
+	const abandonedJobID = "restore-old-job"
+	const activeJobID = "restore-active-job"
+
+	if err := handler.backupHandler.jobTracker.Start(abandonedJobID, "restore"); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	lease, _, err := handler.backupHandler.restoreCoordinator.Acquire(context.Background(), activeJobID)
+	if err != nil {
+		t.Fatalf("Acquire() error = %v", err)
+	}
+	t.Cleanup(func() { _ = lease.Release(context.Background()) })
+
+	status := fetchRestoreStatus(t, handler, abandonedJobID)
+	if status.Status != "interrupted" {
+		t.Fatalf("status = %q, want %q", status.Status, "interrupted")
+	}
+
+	leaseObj, err := dynamicClient.Resource(leaseResource).Namespace("default").Get(context.Background(), restoreLeaseName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("Get(Lease) error = %v", err)
+	}
+	holder, _, _ := unstructured.NestedString(leaseObj.Object, "spec", "holderIdentity")
+	if holder != activeJobID {
+		t.Fatalf("expected active Lease holder %q to be preserved, got %q", activeJobID, holder)
+	}
+}
+
+func TestGetRestoreStatusMarksInterruptedWhenLeaseDeletedBeforeReconcile(t *testing.T) {
+	dynamicClient := newTestDynamicClient()
+	handler := newRestoreTestHandlerWithClock(dynamicClient, func() time.Time {
+		return time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	})
+	t.Cleanup(handler.Shutdown)
+
+	const jobID = "restore-deleted-lease-job"
+	lease, _, err := handler.backupHandler.restoreCoordinator.Acquire(context.Background(), jobID)
+	if err != nil {
+		t.Fatalf("Acquire() error = %v", err)
+	}
+	lease.cancel()
+	<-lease.done
+
+	if err := handler.backupHandler.jobTracker.Start(jobID, "restore"); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	if err := dynamicClient.Resource(leaseResource).Namespace("default").Delete(context.Background(), restoreLeaseName, metav1.DeleteOptions{}); err != nil {
+		t.Fatalf("Delete(Lease) error = %v", err)
+	}
+
+	got := fetchRestoreStatus(t, handler, jobID)
+	if got.Status != "interrupted" {
+		t.Fatalf("GetRestoreStatus() = %q, want %q", got.Status, "interrupted")
+	}
+}
+
+func TestGetRestoreStatusLeaseRaces(t *testing.T) {
+	tests := []struct {
+		name             string
+		raceAction       func(t *testing.T, cas *casHarness, activeTime time.Time)
+		wantStatus       string
+		wantLeaseHolder  string
+		wantLeaseMissing bool
+	}{
+		{
+			name: "concurrent Lease renewal prevents false interruption",
+			raceAction: func(t *testing.T, cas *casHarness, activeTime time.Time) {
+				cas.updateTracked(t, leaseResource, restoreLeaseName, func(leaseObj *unstructured.Unstructured) {
+					setLeaseRenewTime(leaseObj, activeTime)
+				})
+			},
+			wantStatus:      "in_progress",
+			wantLeaseHolder: "restore-race-job",
+		},
+		{
+			name: "concurrent Complete and Release preserves completed status",
+			raceAction: func(t *testing.T, cas *casHarness, activeTime time.Time) {
+				cas.updateTracked(t, configMapResource, restoreJobConfigMapName("restore-race-job"), func(cmObj *unstructured.Unstructured) {
+					job, err := decodeRestoreJob(cmObj)
+					if err != nil {
+						t.Fatalf("decodeRestoreJob() error = %v", err)
+					}
+					job.Status = "completed"
+					job.CompletedAt = &activeTime
+					data, err := json.Marshal(&job)
+					if err != nil {
+						t.Fatalf("json.Marshal() error = %v", err)
+					}
+					if err := unstructured.SetNestedField(cmObj.Object, map[string]interface{}{"status": string(data)}, "data"); err != nil {
+						t.Fatalf("SetNestedField() error = %v", err)
+					}
+				})
+				cas.updateTracked(t, leaseResource, restoreLeaseName, func(leaseObj *unstructured.Unstructured) {
+					setLeaseHolder(leaseObj, "", activeTime)
+				})
+			},
+			wantStatus:      "completed",
+			wantLeaseHolder: "",
+		},
+		{
+			name: "concurrent Lease takeover marks old job interrupted without clearing new holder",
+			raceAction: func(t *testing.T, cas *casHarness, activeTime time.Time) {
+				cas.updateTracked(t, leaseResource, restoreLeaseName, func(leaseObj *unstructured.Unstructured) {
+					setLeaseHolder(leaseObj, "restore-new-job", activeTime)
+				})
+			},
+			wantStatus:      "interrupted",
+			wantLeaseHolder: "restore-new-job",
+		},
+		{
+			name: "concurrent Lease deletion marks old job interrupted",
+			raceAction: func(t *testing.T, cas *casHarness, activeTime time.Time) {
+				cas.deleteTracked(t, leaseResource, restoreLeaseName)
+			},
+			wantStatus:       "interrupted",
+			wantLeaseMissing: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dynamicClient := newTestDynamicClient()
+			acquireTime := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+			currentTime := acquireTime
+
+			installResourceVersionCAS(dynamicClient, func(cas *casHarness) {
+				tc.raceAction(t, cas, currentTime)
+			})
+
+			handler := newRestoreTestHandlerWithClock(dynamicClient, func() time.Time { return currentTime })
+			t.Cleanup(handler.Shutdown)
+
+			const jobID = "restore-race-job"
+			lease, _, err := handler.backupHandler.restoreCoordinator.Acquire(context.Background(), jobID)
+			if err != nil {
+				t.Fatalf("Acquire() error = %v", err)
+			}
+			lease.cancel()
+			<-lease.done
+
+			if err := handler.backupHandler.jobTracker.Start(jobID, "restore"); err != nil {
+				t.Fatalf("Start() error = %v", err)
+			}
+
+			leaseObj, err := dynamicClient.Resource(leaseResource).Namespace("default").Get(context.Background(), restoreLeaseName, metav1.GetOptions{})
+			if err != nil {
+				t.Fatalf("Get(Lease) error = %v", err)
+			}
+			durSecs, _, _ := unstructured.NestedInt64(leaseObj.Object, "spec", "leaseDurationSeconds")
+			currentTime = acquireTime.Add(time.Duration(durSecs)*time.Second + time.Second)
+
+			got := fetchRestoreStatus(t, handler, jobID)
+			if got.Status != tc.wantStatus {
+				t.Fatalf("GetRestoreStatus() = %q, want %q", got.Status, tc.wantStatus)
+			}
+
+			updatedLease, err := dynamicClient.Resource(leaseResource).Namespace("default").Get(context.Background(), restoreLeaseName, metav1.GetOptions{})
+			if tc.wantLeaseMissing {
+				if !apierrors.IsNotFound(err) {
+					t.Fatalf("expected Lease to stay deleted, got err=%v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Get(Lease after race) error = %v", err)
+			}
+			holder, _, _ := unstructured.NestedString(updatedLease.Object, "spec", "holderIdentity")
+			if holder != tc.wantLeaseHolder {
+				t.Fatalf("Lease holderIdentity = %q, want %q", holder, tc.wantLeaseHolder)
+			}
+		})
 	}
 }
 
@@ -1376,6 +1814,7 @@ func newTestDynamicClient() *dynamicfake.FakeDynamicClient {
 		{Group: "krkn.krkn-chaos.dev", Version: "v1alpha1", Resource: "krknoperatortargetproviders"}: "KrknOperatorTargetProviderList",
 		{Group: "", Version: "v1", Resource: "secrets"}:                                              "SecretList",
 		{Group: "", Version: "v1", Resource: "configmaps"}:                                           "ConfigMapList",
+		{Group: "coordination.k8s.io", Version: "v1", Resource: "leases"}:                            "LeaseList",
 	}
 	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, listKinds)
 }
