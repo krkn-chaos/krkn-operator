@@ -456,6 +456,7 @@ func main() {
 
 	if err = (&controller.KrknTargetRequestReconciler{
 		Client:            mgr.GetClient(),
+		APIReader:         mgr.GetAPIReader(),
 		Scheme:            mgr.GetScheme(),
 		OperatorName:      "krkn-operator",
 		OperatorNamespace: krknNamespace,

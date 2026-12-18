@@ -85,6 +85,7 @@ rules:
   - krknairuns/finalizers
   - krkngraphruns/finalizers
   - krknscenarioruns/finalizers
+  - krkntargetrequests/finalizers
   verbs:
   - update
 - apiGroups:

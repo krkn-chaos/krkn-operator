@@ -292,7 +292,17 @@ func TestReconcileFailsPermanentProvisioningErrors(t *testing.T) {
 				}
 			}
 			if tc.missing != nil {
-				if err := c.Delete(ctx, tc.missing); err != nil {
+				existing := tc.missing.DeepCopyObject().(client.Object)
+				if err := c.Get(ctx, client.ObjectKeyFromObject(tc.missing), existing); err != nil {
+					t.Fatal(err)
+				}
+				if len(existing.GetFinalizers()) > 0 {
+					existing.SetFinalizers(nil)
+					if err := c.Update(ctx, existing); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := c.Delete(ctx, existing); err != nil {
 					t.Fatal(err)
 				}
 			}

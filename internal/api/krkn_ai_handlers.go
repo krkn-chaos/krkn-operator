@@ -20,6 +20,7 @@ import (
 	"github.com/krkn-chaos/krkn-operator/pkg/files"
 	"github.com/krkn-chaos/krkn-operator/pkg/groupauth"
 	"github.com/krkn-chaos/krkn-operator/pkg/krknaiserver"
+	operatorprovider "github.com/krkn-chaos/krkn-operator/pkg/provider"
 	"github.com/krkn-chaos/krkn-operator/pkg/registry"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -153,7 +154,22 @@ func validateKrknAIRunName(name string) error {
 	return nil
 }
 
+func (h *Handler) liveTargetReader() client.Reader {
+	if h.krknAIRunReader != nil {
+		return h.krknAIRunReader
+	}
+	return h.client
+}
+
 func (h *Handler) resolveKrknAITarget(ctx context.Context, requestID string, targets map[string][]string, action groupauth.Action) (string, string, string, error) {
+	return h.resolveKrknAITargetWithOptions(ctx, requestID, targets, action, false)
+}
+
+func (h *Handler) resolveKrknAITargetForCreate(ctx context.Context, requestID string, targets map[string][]string, action groupauth.Action) (string, string, string, error) {
+	return h.resolveKrknAITargetWithOptions(ctx, requestID, targets, action, true)
+}
+
+func (h *Handler) resolveKrknAITargetWithOptions(ctx context.Context, requestID string, targets map[string][]string, action groupauth.Action, rejectDeleting bool) (string, string, string, error) {
 	if requestID == "" || len(targets) != 1 {
 		return "", "", "", fmt.Errorf("exactly one target provider and cluster is required")
 	}
@@ -166,8 +182,15 @@ func (h *Handler) resolveKrknAITarget(ctx context.Context, requestID string, tar
 		cluster = clusters[0]
 	}
 	var target krknv1alpha1.KrknTargetRequest
-	if err := h.client.Get(ctx, client.ObjectKey{Name: requestID, Namespace: h.namespace}, &target); err != nil {
+	var reader client.Reader = h.client
+	if rejectDeleting {
+		reader = h.liveTargetReader()
+	}
+	if err := reader.Get(ctx, client.ObjectKey{Name: requestID, Namespace: h.namespace}, &target); err != nil {
 		return "", "", "", fmt.Errorf("target request not found: %w", err)
+	}
+	if rejectDeleting && !target.DeletionTimestamp.IsZero() {
+		return "", "", "", fmt.Errorf("target request is being deleted")
 	}
 	if !strings.EqualFold(target.Status.Status, "completed") {
 		return "", "", "", fmt.Errorf("target request is not completed")
@@ -515,7 +538,7 @@ func (h *Handler) createKrknAIDiscovery(w http.ResponseWriter, r *http.Request) 
 		writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: err.Error()})
 		return
 	}
-	provider, cluster, _, err := h.resolveKrknAITarget(r.Context(), request.TargetRequestID, request.TargetClusters, groupauth.ActionRun)
+	provider, cluster, _, err := h.resolveKrknAITargetForCreate(r.Context(), request.TargetRequestID, request.TargetClusters, groupauth.ActionRun)
 	if err != nil {
 		h.writeKrknAITargetError(w, err)
 		return
@@ -576,7 +599,7 @@ func (h *Handler) createKrknAIConfig(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, ErrorResponse{Error: "bad_request", Message: "configYaml must be a non-empty YAML object"})
 		return
 	}
-	provider, cluster, _, err := h.resolveKrknAITarget(r.Context(), request.TargetRequestID, request.TargetClusters, groupauth.ActionRun)
+	provider, cluster, _, err := h.resolveKrknAITargetForCreate(r.Context(), request.TargetRequestID, request.TargetClusters, groupauth.ActionRun)
 	if err != nil {
 		h.writeKrknAITargetError(w, err)
 		return
@@ -678,7 +701,7 @@ func (h *Handler) createKrknAIRun(w http.ResponseWriter, r *http.Request) {
 		}
 		activeDeadlineSeconds = *request.ActiveDeadlineSeconds
 	}
-	provider, cluster, apiURL, err := h.resolveKrknAITarget(r.Context(), request.TargetRequestID, request.TargetClusters, groupauth.ActionRun)
+	provider, cluster, apiURL, err := h.resolveKrknAITargetForCreate(r.Context(), request.TargetRequestID, request.TargetClusters, groupauth.ActionRun)
 	if err != nil {
 		h.writeKrknAITargetError(w, err)
 		return
@@ -747,6 +770,27 @@ func (h *Handler) createKrknAIRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "failed to create run"})
+		return
+	}
+
+	// Attach target & Secret protection finalizers after persisting the run, then re-verify
+	// target deletion status via live API read so concurrent deletion cannot remove credentials
+	// before the controller observes the admitted run.
+	if err := operatorprovider.EnsureTargetRequestProtectionFinalizer(r.Context(), h.client, h.liveTargetReader(), h.namespace, request.TargetRequestID); err != nil {
+		uid := run.UID
+		_ = h.client.Delete(r.Context(), run, client.Preconditions{UID: &uid})
+		if apierrors.IsNotFound(err) || errors.Is(err, operatorprovider.ErrTargetRequestDeleting) {
+			writeJSONError(w, http.StatusConflict, ErrorResponse{Error: "target_deleting", Message: "target request is being deleted"})
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "failed to protect target request for run"})
+		return
+	}
+	var persistedTarget krknv1alpha1.KrknTargetRequest
+	if err := h.liveTargetReader().Get(r.Context(), client.ObjectKey{Name: request.TargetRequestID, Namespace: h.namespace}, &persistedTarget); err != nil || !persistedTarget.DeletionTimestamp.IsZero() {
+		uid := run.UID
+		_ = h.client.Delete(r.Context(), run, client.Preconditions{UID: &uid})
+		writeJSONError(w, http.StatusConflict, ErrorResponse{Error: "target_deleting", Message: "target request is being deleted"})
 		return
 	}
 	writeJSON(w, http.StatusCreated, run)
@@ -1583,14 +1627,18 @@ func (h *Handler) proxyKrknAIDiscovery(w http.ResponseWriter, r *http.Request, m
 
 func (h *Handler) writeKrknAITargetError(w http.ResponseWriter, err error) {
 	message := err.Error()
+	errorCode := "target_access"
 	statusCode := http.StatusForbidden
 	switch {
 	case strings.HasPrefix(message, "target request not found:"),
 		message == "target cluster not found":
 		statusCode = http.StatusNotFound
+	case message == "target request is being deleted":
+		statusCode = http.StatusConflict
+		errorCode = "target_deleting"
 	case strings.Contains(message, "exactly one"),
 		strings.Contains(message, "not completed"):
 		statusCode = http.StatusBadRequest
 	}
-	writeJSONError(w, statusCode, ErrorResponse{Error: "target_access", Message: message})
+	writeJSONError(w, statusCode, ErrorResponse{Error: errorCode, Message: message})
 }
