@@ -645,9 +645,22 @@ Example scenario request:
   "targetRequestId": "target-request-id",
   "targetClusters": {"provider": ["cluster"]},
   "scenario": {"name": "pod-delete", "private": false},
-  "maxRetries": 0
+  "maxRetries": 0,
+  "duration": "30m"
 }
 ```
+
+### Scenario execution deadline (`duration`)
+
+`POST /api/v1/scenarios/run` (and `KrknScenarioRunSpec.duration`) accepts an
+optional `duration` Go duration string (such as `"30s"`, `"5m"`, or `"1h30m"`).
+When omitted or empty, scenario pods run without an execution deadline. When
+specified, it is converted to `PodSpec.ActiveDeadlineSeconds`. Invalid syntax,
+non-positive values (`<= 0`), sub-second values (`< 1s`), and fractional-second
+values (such as `"1.5s"` or `"1500ms"`) are rejected with HTTP `400` (`bad_request`)
+on `POST /api/v1/scenarios/run` (or `FailureReason: "InvalidDuration"` on direct
+CRs). Pods terminated by Kubernetes for exceeding `activeDeadlineSeconds` fail
+with `FailureReason: "DeadlineExceeded"` without retry.
 
 Scenario run requests identify the scenario rather than supplying an executable
 image. The operator resolves the image from the scenario name and selected

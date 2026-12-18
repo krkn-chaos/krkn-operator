@@ -2088,6 +2088,10 @@ definitions:
       customRunName:
         description: CustomRunName is the user-provided label for this run
         type: string
+      duration:
+        description: Duration is the configured execution deadline for scenario pods,
+          when set.
+        type: string
       failedJobs:
         description: FailedJobs is the number of failed jobs
         type: integer
@@ -2177,6 +2181,12 @@ definitions:
         type: string
       customRunName:
         description: CustomRunName is a user-provided label for the run (optional)
+        type: string
+      duration:
+        description: |-
+          Duration limits how long each scenario pod may run (e.g., "30s", "5m", "1h30m").
+          When empty, scenario pods run without an execution deadline.
+          Invalid, non-positive (<= 0), sub-second (< 1s), or fractional-second inputs return 400 bad_request.
         type: string
       elasticsearchConfigName:
         description: |-
