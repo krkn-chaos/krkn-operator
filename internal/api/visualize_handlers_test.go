@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/krkn-chaos/krkn-operator/pkg/auth"
+	"github.com/krkn-chaos/krkn-operator/pkg/elasticsearch"
 	"github.com/krkn-chaos/krkn-operator/pkg/visualize"
 	routev1 "github.com/openshift/api/route/v1"
 	routefake "github.com/openshift/client-go/route/clientset/versioned/fake"
@@ -709,4 +710,79 @@ func TestVisualizeRouterRoutesDashboards(t *testing.T) {
 	handler.VisualizeRouter(rr, req)
 
 	assert.Equal(t, http.StatusBadGateway, rr.Code)
+}
+
+// TestElasticsearchDatasourceConfig pins the Grafana datasource URL built from
+// a stored Elasticsearch configuration Secret. Reading the wrong annotation
+// keys (or formatting the URL ad hoc) left the datasource URL empty, which
+// makes every OpenSearch-backed dashboard panel fail with
+// "An error occurred within the plugin".
+func TestElasticsearchDatasourceConfig(t *testing.T) {
+	tests := []struct {
+		name    string
+		host    string
+		port    string
+		wantURL string
+	}{
+		{
+			name:    "host with scheme appends the configured port",
+			host:    "https://es.example.com",
+			port:    "9200",
+			wantURL: "https://es.example.com:9200",
+		},
+		{
+			name:    "bare host assumes https",
+			host:    "es.example.com",
+			port:    "9200",
+			wantURL: "https://es.example.com:9200",
+		},
+		{
+			name:    "host that already carries a port is left untouched",
+			host:    "https://es.example.com:9443",
+			port:    "9200",
+			wantURL: "https://es.example.com:9443",
+		},
+		{
+			name:    "missing port falls back to the default",
+			host:    "https://es.example.com",
+			port:    "",
+			wantURL: "https://es.example.com:9200",
+		},
+		{
+			name:    "unparsable port falls back to the default",
+			host:    "es.example.com",
+			port:    "not-a-port",
+			wantURL: "https://es.example.com:9200",
+		},
+		{
+			name:    "missing host leaves the datasource URL empty",
+			host:    "",
+			port:    "9200",
+			wantURL: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			secret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{}},
+				Data: map[string][]byte{
+					elasticsearch.SecretKeyUsername: []byte("ocp-qe"),
+					elasticsearch.SecretKeyPassword: []byte("s3cret"),
+				},
+			}
+			if tt.host != "" {
+				secret.Annotations[elasticsearch.HostAnnotation] = tt.host
+				if tt.port != "" {
+					secret.Annotations[elasticsearch.PortAnnotation] = tt.port
+				}
+			}
+
+			datasourceURL, username, password := elasticsearchDatasourceConfig(secret)
+
+			assert.Equal(t, tt.wantURL, datasourceURL)
+			assert.Equal(t, "ocp-qe", username)
+			assert.Equal(t, "s3cret", password)
+		})
+	}
 }

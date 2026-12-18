@@ -173,14 +173,7 @@ func (h *Handler) CreateVisualizeInstance(w http.ResponseWriter, r *http.Request
 			Namespace: h.namespace,
 			Name:      req.ElasticsearchConfigName,
 		}, &esSecret); err == nil {
-			// Extract ES config from Secret
-			host := esSecret.Annotations["krkn.io/es-host"]
-			port := esSecret.Annotations["krkn.io/es-port"]
-			if host != "" && port != "" {
-				esURL = fmt.Sprintf("%s:%s", host, port)
-			}
-			esUsername = string(esSecret.Data["username"])
-			esPassword = string(esSecret.Data["password"])
+			esURL, esUsername, esPassword = elasticsearchDatasourceConfig(&esSecret)
 			logger.Info("Fetched Elasticsearch config", "configName", req.ElasticsearchConfigName, "esURL", esURL)
 		} else {
 			logger.Error(err, "Failed to fetch Elasticsearch config", "configName", req.ElasticsearchConfigName)
@@ -281,6 +274,29 @@ func (h *Handler) CreateVisualizeInstance(w http.ResponseWriter, r *http.Request
 		Message: "krkn-visualize installation started",
 		Name:    req.Name,
 	})
+}
+
+// elasticsearchDatasourceConfig returns the datasource URL and basic-auth
+// credentials Grafana must use for a stored Elasticsearch configuration.
+//
+// The configuration Secret is written by the Elasticsearch handlers: host and
+// port live in pkg/elasticsearch annotations and the credentials in its
+// well-known data keys. Reading those symbols (instead of ad-hoc keys) keeps
+// the visualizer's datasources pointed at the same endpoint the operator's
+// telemetry client uses, including scheme and port handling; an empty URL in
+// the provisioned datasource makes every OpenSearch-backed panel fail with
+// "An error occurred within the plugin".
+func elasticsearchDatasourceConfig(secret *corev1.Secret) (datasourceURL, username, password string) {
+	// Reuse the query client's connection assembly so the datasource resolves
+	// the same address: it reads the canonical annotations, falls back to
+	// elasticsearch.DefaultPort for a missing or unparsable port, and applies
+	// the scheme/port rules through BaseURL.
+	params := buildConnectionParams(secret)
+	username, password = params.Username, params.Password
+	if params.Host == "" {
+		return "", username, password
+	}
+	return params.BaseURL(), username, password
 }
 
 // runVisualizeDeployImage runs the deployment image published by the

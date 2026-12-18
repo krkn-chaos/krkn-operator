@@ -357,8 +357,8 @@ func graphRunRegistrySecret(name string, availableToAll bool) *corev1.Secret {
 	}
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: "default",
+			Name:        name,
+			Namespace:   "default",
 			Labels:      registryutil.BuildRegistryLabels(registryutil.AuthTypePassword, nil, availableToAll),
 			Annotations: registryutil.BuildRegistryAnnotations("registry.example:5000", "team/shared", "", false, false, "test"),
 		},
@@ -409,12 +409,12 @@ func TestCreateGraphRun_TriggerPrivateRegistry(t *testing.T) {
 		expectError   string
 	}{
 		{
-			name:         "private trigger with accessible registry is accepted",
-			node:         privateTrigger,
+			name:          "private trigger with accessible registry is accepted",
+			node:          privateTrigger,
 			setupRegistry: graphRunRegistrySecret("corp", false),
-			userID:       "admin",
-			isAdmin:      true,
-			expectStatus: http.StatusCreated,
+			userID:        "admin",
+			isAdmin:       true,
+			expectStatus:  http.StatusCreated,
 		},
 		{
 			name:         "public trigger remains accepted without registry selection",
@@ -432,13 +432,13 @@ func TestCreateGraphRun_TriggerPrivateRegistry(t *testing.T) {
 			expectError:  "not found",
 		},
 		{
-			name:         "private trigger without registry access is rejected",
-			node:         privateTrigger,
+			name:          "private trigger without registry access is rejected",
+			node:          privateTrigger,
 			setupRegistry: graphRunRegistrySecret("corp", false),
-			userID:       "user1",
-			isAdmin:      false,
-			expectStatus: http.StatusForbidden,
-			expectError:  "Access denied",
+			userID:        "user1",
+			isAdmin:       false,
+			expectStatus:  http.StatusForbidden,
+			expectError:   "Access denied",
 		},
 		{
 			name: "trigger with wrong scenario name is rejected",
