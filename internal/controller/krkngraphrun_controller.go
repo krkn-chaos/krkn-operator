@@ -235,23 +235,11 @@ func (r *KrknGraphRunReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if !statusAlreadyUpdated {
 		r.calculateGlobalStatus(&graphRun)
 
-		// 7.1. Calculate resiliency score if enabled and GraphRun is in terminal state
-		// Check for sentinel values (calculated == -1) or empty scores
-		if graphRun.Spec.ResiliencyScoreEnabled &&
-			r.isTerminalPhase(graphRun.Status.Phase) &&
-			r.hasOnlySentinelScores(graphRun.Status.ResiliencyScores) {
-			if err := r.calculateResiliencyScore(ctx, &graphRun, existingRuns); err != nil {
-				logger.Error(err, "failed to calculate resiliency score", "graphRun", graphRun.Name)
-
-				// Mark every existing sentinel score as error to prevent retries
-				errMsg := fmt.Sprintf("Failed to calculate resiliency score: %v", err)
-				for i := range graphRun.Status.ResiliencyScores {
-					graphRun.Status.ResiliencyScores[i].Calculated = 0
-					graphRun.Status.ResiliencyScores[i].Status = "error"
-					graphRun.Status.ResiliencyScores[i].Message = errMsg
-				}
-			}
-		}
+		// 7.1. Resolve pending resiliency scores once the run is terminal.
+		// Trigger-node failures never take the fail-fast path, so their
+		// sentinel scores are finalized here; scenario failures keep the
+		// original fail-fast behavior above.
+		r.finalizeResiliencyScore(ctx, &graphRun, existingRuns)
 
 		// 8. Persist all status updates in a single call
 		if err := r.Status().Update(ctx, &graphRun); err != nil {
@@ -436,11 +424,12 @@ func (r *KrknGraphRunReconciler) processLevels(
 	for levelIdx, level := range graphRun.Status.ResolvedLevels {
 		logger.Info("processing level", "graphRun", graphRun.Name, "level", levelIdx, "nodes", level)
 
-		// Check if previous levels are complete
+		// Check if previous levels are complete. Scenario-node failures keep the
+		// original fail-fast behavior; only trigger-node failures are scoped to
+		// their dependents below.
 		if levelIdx > 0 {
-			prevLevelComplete, hasFailures := r.checkPreviousLevel(graphRun, levelIdx-1)
-			if hasFailures {
-				// Fail-fast: mark dependent nodes as blocked (already updates status)
+			prevLevelComplete, failFast := r.checkPreviousLevel(graphRun, levelIdx-1)
+			if failFast {
 				return r.handleFailFast(ctx, graphRun, levelIdx)
 			}
 			if !prevLevelComplete {
@@ -451,8 +440,13 @@ func (r *KrknGraphRunReconciler) processLevels(
 			}
 		}
 
-		// Process each node in this level (modifies status in memory)
+		// Process each node in this level (modifies status in memory). A node
+		// downstream of a failed trigger is marked Blocked here, without
+		// stopping unrelated branches.
 		for _, nodeID := range level {
+			if r.blockNodeIfDependencyFailed(graphRun, nodeID) {
+				continue
+			}
 			_, err := r.processNode(ctx, graphRun, nodeID, existingRuns)
 			if err != nil {
 				return ctrl.Result{}, false, err
@@ -463,33 +457,126 @@ func (r *KrknGraphRunReconciler) processLevels(
 	return ctrl.Result{RequeueAfter: 30 * time.Second}, false, nil
 }
 
-// checkPreviousLevel checks if all nodes in the previous level are complete
-func (r *KrknGraphRunReconciler) checkPreviousLevel(graphRun *krknv1alpha1.KrknGraphRun, levelIdx int) (complete bool, hasFailures bool) {
+// checkPreviousLevel reports whether the previous level has settled (every
+// node Completed, Failed or Blocked) and whether it requires fail-fast.
+//
+// Fail-fast is preserved for scenario nodes only: a failed trigger node no
+// longer aborts the graph, its dependents are blocked individually instead.
+func (r *KrknGraphRunReconciler) checkPreviousLevel(graphRun *krknv1alpha1.KrknGraphRun, levelIdx int) (complete bool, failFast bool) {
 	if levelIdx < 0 || levelIdx >= len(graphRun.Status.ResolvedLevels) {
 		return true, false
 	}
 
-	nodesInLevel := graphRun.Status.ResolvedLevels[levelIdx]
-	allComplete := true
-	anyFailed := false
-
-	for _, nodeID := range nodesInLevel {
+	complete = true
+	for _, nodeID := range graphRun.Status.ResolvedLevels[levelIdx] {
 		nodeStatus := r.findNodeStatus(graphRun, nodeID)
 		if nodeStatus == nil {
-			allComplete = false
+			complete = false
 			continue
 		}
 
-		if nodeStatus.Phase == "Failed" {
-			anyFailed = true
+		if nodeStatus.Phase == "Failed" && !r.isTriggerNode(graphRun, nodeID) {
+			failFast = true
 		}
 
-		if nodeStatus.Phase != "Completed" && nodeStatus.Phase != "Failed" {
-			allComplete = false
+		// Blocked nodes are settled: they will never run, and waiting for them
+		// would stall the remaining branches of a failed trigger.
+		if nodeStatus.Phase != "Completed" && nodeStatus.Phase != "Failed" && nodeStatus.Phase != "Blocked" {
+			complete = false
+		}
+	}
+	return complete, failFast
+}
+
+// isTriggerNode reports whether the graph node is a trigger node.
+func (r *KrknGraphRunReconciler) isTriggerNode(graphRun *krknv1alpha1.KrknGraphRun, nodeID string) bool {
+	return graphRun.Spec.Graph[nodeID].NodeType == krknv1alpha1.GraphNodeTypeTrigger
+}
+
+// hasNonTriggerFailure reports whether any failed node is a scenario node.
+// Scenario failures keep the original fail-fast/error semantics; only
+// trigger-node failures use the dependency-scoped, zero-score behavior.
+func (r *KrknGraphRunReconciler) hasNonTriggerFailure(graphRun *krknv1alpha1.KrknGraphRun) bool {
+	for _, nodeStatus := range graphRun.Status.NodeStatuses {
+		if nodeStatus.Phase == "Failed" && !r.isTriggerNode(graphRun, nodeStatus.NodeID) {
+			return true
+		}
+	}
+	return false
+}
+
+// handleFailFast marks dependent nodes as blocked when a scenario-node failure
+// triggers fail-fast. Returns true to indicate it has already updated the status.
+func (r *KrknGraphRunReconciler) handleFailFast(
+	ctx context.Context,
+	graphRun *krknv1alpha1.KrknGraphRun,
+	fromLevel int,
+) (ctrl.Result, bool, error) {
+	logger := log.FromContext(ctx)
+	logger.Info("fail-fast triggered, marking dependent nodes as blocked",
+		"graphRun", graphRun.Name,
+		"fromLevel", fromLevel)
+
+	// Mark all nodes in subsequent levels as blocked (batch in memory)
+	for levelIdx := fromLevel; levelIdx < len(graphRun.Status.ResolvedLevels); levelIdx++ {
+		for _, nodeID := range graphRun.Status.ResolvedLevels[levelIdx] {
+			if _, err := r.setNodeStatus(graphRun, nodeID, "Blocked", "", nil, nil); err != nil {
+				logger.Error(err, "failed to set node status to blocked during fail-fast",
+					"nodeID", nodeID, "graphRun", graphRun.Name)
+			}
 		}
 	}
 
-	return allComplete, anyFailed
+	// Calculate global status before updating
+	r.calculateGlobalStatus(graphRun)
+
+	if err := r.Status().Update(ctx, graphRun); err != nil {
+		if apierrors.IsConflict(err) {
+			logger.Info("conflict in handleFailFast, will retry on next reconcile")
+			return ctrl.Result{RequeueAfter: 100 * time.Millisecond}, true, nil
+		}
+		return ctrl.Result{}, true, err
+	}
+
+	return ctrl.Result{}, true, nil
+}
+
+// blockNodeIfDependencyFailed reports whether nodeID must be skipped for this
+// reconcile.
+//
+// A node whose dependency failed or was itself blocked is marked Blocked, so
+// its own dependents are skipped on later levels without failing the rest of
+// the graph. A node whose dependency is still running is skipped but left
+// untouched, and is retried on the next reconcile.
+func (r *KrknGraphRunReconciler) blockNodeIfDependencyFailed(
+	graphRun *krknv1alpha1.KrknGraphRun,
+	nodeID string,
+) bool {
+	nodeStatus := r.findNodeStatus(graphRun, nodeID)
+	if nodeStatus == nil {
+		return false
+	}
+	if nodeStatus.Phase == "Blocked" {
+		return true
+	}
+	if nodeStatus.Phase == "Completed" || nodeStatus.Phase == "Failed" {
+		return false
+	}
+
+	dependsOn := graphRun.Spec.Graph[nodeID].DependsOn
+	if dependsOn == nil || *dependsOn == "" {
+		return false
+	}
+	parent := r.findNodeStatus(graphRun, *dependsOn)
+	if parent == nil {
+		return false
+	}
+
+	if parent.Phase == "Failed" || parent.Phase == "Blocked" {
+		_, _ = r.setNodeStatus(graphRun, nodeID, "Blocked", "", nil, nil)
+		return true
+	}
+	return parent.Phase != "Completed"
 }
 
 // findNodeStatus finds a node status by node ID
@@ -841,42 +928,6 @@ func (r *KrknGraphRunReconciler) setNodeStatus(
 	return false, fmt.Errorf("node status not found for %s", nodeID)
 }
 
-// handleFailFast marks dependent nodes as blocked when fail-fast is triggered.
-// Returns true to indicate it has already updated the status.
-func (r *KrknGraphRunReconciler) handleFailFast(
-	ctx context.Context,
-	graphRun *krknv1alpha1.KrknGraphRun,
-	fromLevel int,
-) (ctrl.Result, bool, error) {
-	logger := log.FromContext(ctx)
-	logger.Info("fail-fast triggered, marking dependent nodes as blocked",
-		"graphRun", graphRun.Name,
-		"fromLevel", fromLevel)
-
-	// Mark all nodes in subsequent levels as blocked (batch in memory)
-	for levelIdx := fromLevel; levelIdx < len(graphRun.Status.ResolvedLevels); levelIdx++ {
-		for _, nodeID := range graphRun.Status.ResolvedLevels[levelIdx] {
-			if _, err := r.setNodeStatus(graphRun, nodeID, "Blocked", "", nil, nil); err != nil {
-				logger.Error(err, "failed to set node status to blocked during fail-fast",
-					"nodeID", nodeID, "graphRun", graphRun.Name)
-			}
-		}
-	}
-
-	// Calculate global status before updating
-	r.calculateGlobalStatus(graphRun)
-
-	if err := r.Status().Update(ctx, graphRun); err != nil {
-		if apierrors.IsConflict(err) {
-			logger.Info("conflict in handleFailFast, will retry on next reconcile")
-			return ctrl.Result{RequeueAfter: 100 * time.Millisecond}, true, nil
-		}
-		return ctrl.Result{}, true, err
-	}
-
-	return ctrl.Result{}, true, nil
-}
-
 // calculateGlobalStatus calculates the global phase and summary based on node statuses.
 // Updates the graphRun status in memory without persisting to the API server.
 func (r *KrknGraphRunReconciler) calculateGlobalStatus(graphRun *krknv1alpha1.KrknGraphRun) {
@@ -886,6 +937,7 @@ func (r *KrknGraphRunReconciler) calculateGlobalStatus(graphRun *krknv1alpha1.Kr
 	runningNodes := 0
 	failedNodes := 0
 	pendingNodes := 0
+	blockedNodes := 0
 
 	for _, nodeStatus := range graphRun.Status.NodeStatuses {
 		switch nodeStatus.Phase {
@@ -895,26 +947,43 @@ func (r *KrknGraphRunReconciler) calculateGlobalStatus(graphRun *krknv1alpha1.Kr
 			runningNodes++
 		case "Failed":
 			failedNodes++
-		case "Pending", "Blocked":
+		case "Blocked":
+			blockedNodes++
+		case "Pending":
 			pendingNodes++
 		}
 	}
 
-	// Calculate global phase
+	// Scenario-node failures keep the original behavior: the run settles
+	// immediately (fail-fast). Trigger-node failures only block their
+	// dependents, so the run stays Running while independent branches execute,
+	// and blocked nodes never run so they do not hold the run open.
+	nonTriggerFailure := r.hasNonTriggerFailure(graphRun)
+
 	phase := "Pending"
-	if failedNodes > 0 {
+	switch {
+	case nonTriggerFailure:
 		if completedNodes > 0 {
 			phase = "PartiallyFailed"
 		} else {
 			phase = "Failed"
 		}
-	} else if completedNodes == totalNodes {
+	case runningNodes > 0 || (failedNodes > 0 && pendingNodes > 0):
+		phase = "Running"
+	case failedNodes > 0:
+		if completedNodes > 0 {
+			phase = "PartiallyFailed"
+		} else {
+			phase = "Failed"
+		}
+	case completedNodes == totalNodes:
 		phase = "Completed"
 		if graphRun.Status.CompletionTime == nil {
 			graphRun.Status.CompletionTime = &metav1.Time{Time: time.Now()}
 		}
-	} else if runningNodes > 0 || completedNodes > 0 {
-		// If any work has started (running or completed), we're in "Running" phase
+	case completedNodes > 0:
+		// Work has started but nothing is running: wait for the remaining
+		// (pending) nodes to be scheduled.
 		phase = "Running"
 	}
 
@@ -924,7 +993,9 @@ func (r *KrknGraphRunReconciler) calculateGlobalStatus(graphRun *krknv1alpha1.Kr
 		CompletedNodes: completedNodes,
 		RunningNodes:   runningNodes,
 		FailedNodes:    failedNodes,
-		PendingNodes:   pendingNodes,
+		// The summary keeps blocked nodes in the pending bucket so existing
+		// consumers do not need to know about the distinction.
+		PendingNodes: pendingNodes + blockedNodes,
 	}
 }
 
@@ -968,6 +1039,56 @@ func (r *KrknGraphRunReconciler) hasOnlySentinelScores(scores []krknv1alpha1.Gra
 	for _, s := range scores {
 		if s.Calculated != -1 {
 			return false
+		}
+	}
+	return true
+}
+
+// finalizeResiliencyScore replaces the pending sentinel scores (calculated=-1)
+// with final results once the graph run reaches a terminal phase.
+//
+// It is safe to call on every reconcile: non-terminal runs and already
+// finalized scores are left untouched. Calls that resolve the scores (whether
+// they succeed or fail) return true so the caller persists the status update.
+func (r *KrknGraphRunReconciler) finalizeResiliencyScore(
+	ctx context.Context,
+	graphRun *krknv1alpha1.KrknGraphRun,
+	existingRuns map[string]*krknv1alpha1.KrknScenarioRun,
+) bool {
+	if !graphRun.Spec.ResiliencyScoreEnabled ||
+		!r.isTerminalPhase(graphRun.Status.Phase) ||
+		!r.hasOnlySentinelScores(graphRun.Status.ResiliencyScores) {
+		return false
+	}
+
+	logger := log.FromContext(ctx).WithName("finalize-resiliency-score")
+	if err := r.calculateResiliencyScore(ctx, graphRun, existingRuns); err != nil {
+		logger.Error(err, "failed to calculate resiliency score", "graphRun", graphRun.Name)
+
+		if r.hasNonTriggerFailure(graphRun) {
+			// Scenario-node failures keep the original error status.
+			message := fmt.Sprintf("Failed to calculate resiliency score: %v", err)
+			for i := range graphRun.Status.ResiliencyScores {
+				graphRun.Status.ResiliencyScores[i].Calculated = 0
+				graphRun.Status.ResiliencyScores[i].Status = "error"
+				graphRun.Status.ResiliencyScores[i].Message = message
+			}
+			return true
+		}
+
+		// A failed trigger stopped the workflow before any report could be
+		// produced. Record a zero score instead of leaving the sentinel
+		// "calculating" value: with a baseline configured that is a failed
+		// comparison, otherwise there is no baseline to compare against.
+		status := "no-baseline"
+		if graphRun.Spec.ResiliencyScoreBaseline != nil {
+			status = "fail"
+		}
+		message := fmt.Sprintf("Resiliency score is 0: %v", err)
+		for i := range graphRun.Status.ResiliencyScores {
+			graphRun.Status.ResiliencyScores[i].Calculated = 0
+			graphRun.Status.ResiliencyScores[i].Status = status
+			graphRun.Status.ResiliencyScores[i].Message = message
 		}
 	}
 	return true
