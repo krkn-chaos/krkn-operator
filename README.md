@@ -496,6 +496,14 @@ requests are retained by default while AI is disabled. Set
 `krknAI.cleanupOldTargetRequestsWhenDisabled=true` only when you have confirmed
 no retained run depends on those requests.
 
+While Krkn-AI is disabled, `DELETE /api/v1/targets/{uuid}` returns `409` because
+the operator cannot list `KrknAIRun` objects to prove no run uses the target. The
+exception is when the API server confirms the `KrknAIRun` kind is not served
+(for example a default Helm install, which does not install that CRD): no run
+can exist, so the target is deleted. If the CRD is installed, or discovery fails
+for any other reason, the target stays protected. Saved Krkn-AI configs that
+reference the target still block deletion in every case.
+
 See [OpenShift OLM quickstart](docs/olm-openshift-krkn-ai.md) for installation
 and `/api/swagger/index.html` on the operator for REST endpoint schemas.
 
