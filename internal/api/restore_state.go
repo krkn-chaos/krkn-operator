@@ -322,14 +322,6 @@ func (jt *JobTracker) createPersistent(ctx context.Context, job *JobStatus) erro
 	return err
 }
 
-func (jt *JobTracker) updatePersistent(ctx context.Context, id string, mutate func(*JobStatus)) error {
-	_, _, err := jt.updatePersistentIfChanged(ctx, id, func(job *JobStatus) bool {
-		mutate(job)
-		return true
-	})
-	return err
-}
-
 func (jt *JobTracker) updatePersistentIfChanged(ctx context.Context, id string, mutate func(*JobStatus) bool) (JobStatus, bool, error) {
 	var lastErr error
 	for attempt := 0; attempt < restoreLeaseRetryCount; attempt++ {
