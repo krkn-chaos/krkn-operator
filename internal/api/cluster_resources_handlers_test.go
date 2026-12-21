@@ -24,14 +24,21 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
+	"github.com/krkn-chaos/krkn-operator/pkg/auth"
 	"github.com/krkn-chaos/krkn-operator/pkg/groupauth"
 	pb "github.com/krkn-chaos/krkn-operator/proto/dataprovider"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	fakekube "k8s.io/client-go/kubernetes/fake"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 type resourceProviderStub struct {
@@ -289,4 +296,90 @@ func TestGetClusterResourcesRejectsUnknownProvider(t *testing.T) {
 	if response.Code != http.StatusNotFound || len(stub.requests) != 0 {
 		t.Fatalf("status = %d, body = %s, provider request = %+v", response.Code, response.Body.String(), stub.requests)
 	}
+}
+
+// TestGetClusterResources_RouteAndAuth verifies the endpoint is registered on
+// the server mux and that authenticated requests reach the handler. The route
+// registration added with the endpoint was accidentally dropped from server.go
+// by a later change while the handler, docs, and direct-handler tests stayed
+// intact, so requests returned 404. Driving the request through the real
+// server wiring (Server.HTTPHandler) instead of calling the handler directly
+// catches a missing registration.
+func TestGetClusterResources_RouteAndAuth(t *testing.T) {
+	const namespace = "krkn-operator-system"
+	const userID = "viewer@example.com"
+
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := krknv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+
+	activeUser := &krknv1alpha1.KrknUser{
+		ObjectMeta: metav1.ObjectMeta{Name: sanitizeUsername(userID), Namespace: namespace},
+		Spec:       krknv1alpha1.KrknUserSpec{UserID: userID, Role: "user"},
+		Status:     krknv1alpha1.KrknUserStatus{Active: true},
+	}
+	k8sClient := fakeclient.NewClientBuilder().WithScheme(scheme).
+		WithObjects(activeUser).Build()
+
+	// Start a real SecretManager so the middleware can validate tokens against
+	// the same JWT secret the server uses.
+	secretManager := auth.NewSecretManager(k8sClient, namespace, TokenDuration, "krkn-operator")
+	smCtx, smCancel := context.WithCancel(context.Background())
+	defer smCancel()
+	startResult := make(chan error, 1)
+	go func() { startResult <- secretManager.Start(smCtx) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for !secretManager.IsReady() {
+		select {
+		case err := <-startResult:
+			t.Fatalf("secret manager exited before becoming ready: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("secret manager did not become ready in time")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	server := NewServer(0, k8sClient, fakekube.NewSimpleClientset(), namespace, "localhost:50051", secretManager, KrknAIServiceConfig{}, dynamicfake.NewSimpleDynamicClient(runtime.NewScheme()))
+	defer func() { _ = server.Shutdown() }()
+	mux := server.HTTPHandler()
+
+	t.Run("anonymous request is rejected by the registered route", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, ClusterResourcesPath, nil))
+		// 404 means the route is not registered; 401 means the auth middleware
+		// owns the route and rejected the anonymous request.
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("anonymous status = %d, want 401 (404 means the route is not registered): %s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("authenticated request reaches the handler", func(t *testing.T) {
+		tokenGen, err := secretManager.GetTokenGenerator()
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, err := tokenGen.GenerateToken(userID, "user", "Regular", "User", "Org")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The required id/cluster-name/operator-name parameters are missing, so
+		// a 400 proves the request was dispatched to GetClusterResources
+		// instead of the mux 404 fallback.
+		request := httptest.NewRequest(http.MethodGet, ClusterResourcesPath+"?resource=nodes", nil)
+		request.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, request)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("authenticated status = %d, want 400 (404 means the route is not registered): %s", w.Code, w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "id, cluster-name, and operator-name are required") {
+			t.Fatalf("unexpected error body: %s", w.Body.String())
+		}
+	})
 }
