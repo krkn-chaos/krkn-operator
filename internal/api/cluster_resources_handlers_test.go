@@ -330,9 +330,15 @@ func TestGetClusterResources_RouteAndAuth(t *testing.T) {
 	secretManager := auth.NewSecretManager(k8sClient, namespace, TokenDuration, "krkn-operator")
 	smCtx, smCancel := context.WithCancel(context.Background())
 	defer smCancel()
-	go func() { _ = secretManager.Start(smCtx) }()
+	startResult := make(chan error, 1)
+	go func() { startResult <- secretManager.Start(smCtx) }()
 	deadline := time.Now().Add(5 * time.Second)
 	for !secretManager.IsReady() {
+		select {
+		case err := <-startResult:
+			t.Fatalf("secret manager exited before becoming ready: %v", err)
+		default:
+		}
 		if time.Now().After(deadline) {
 			t.Fatal("secret manager did not become ready in time")
 		}
