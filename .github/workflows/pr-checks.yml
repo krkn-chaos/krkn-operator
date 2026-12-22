@@ -137,6 +137,12 @@ jobs:
           bash hack/olm/test-select-compatible-release.sh
           bash hack/olm/test-select-ai-release.sh
 
+      - name: Install yq
+        run: bash hack/olm/install-yq.sh
+
+      - name: Test OLM catalog channel helpers
+        run: bash hack/olm/test-catalog-channel.sh
+
       - name: Run gosec security scanner
         uses: securego/gosec@master
         with:
