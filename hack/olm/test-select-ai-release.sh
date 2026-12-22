@@ -79,16 +79,28 @@ export PATH
 AI_IMAGE_METADATA=$metadata_fixture
 export AI_IMAGE_METADATA
 
+# Assertions must fail loudly and behave the same on every bash version:
+# bare `[[ ... ]]` failures are silent, and bash 3.2 does not apply errexit
+# after a command substitution whose function used `||` internally.
+assert_selection() {
+  local field=$1 expected=$2 selection=$3 actual
+  actual=$(jq -r ".$field" <<< "$selection")
+  if [[ "$expected" != "$actual" ]]; then
+    echo "AI selection $field: expected '$expected', got '$actual'" >&2
+    exit 1
+  fi
+}
+
 selection=$(AI_IMAGE_CASE=compatible-pair bash "$selector" "$releases_fixture")
-[[ $(jq -r '.release' <<< "$selection") == v0.1.10 ]]
-[[ $(jq -r '.orchestratorImage' <<< "$selection") == \
-  quay.io/krkn-chaos/krkn-ai-operator@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b852 ]]
-[[ $(jq -r '.serviceImage' <<< "$selection") == \
-  quay.io/krkn-chaos/krkn-ai-service@sha256:7007b387ccd52bd42a050f2e8020e56e64622c9269bf7bbe257b326fe99daf12 ]]
+assert_selection release v0.1.10 "$selection"
+assert_selection orchestratorImage \
+  quay.io/krkn-chaos/krkn-ai-operator@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b852 "$selection"
+assert_selection serviceImage \
+  quay.io/krkn-chaos/krkn-ai-service@sha256:7007b387ccd52bd42a050f2e8020e56e64622c9269bf7bbe257b326fe99daf12 "$selection"
 
 # The no-fixture path must fetch releases through gh and still ask the generic selector for all candidates.
 selection=$(GH_RELEASES_FIXTURE="$releases_fixture" AI_IMAGE_CASE=compatible-pair bash "$selector")
-[[ $(jq -r '.release' <<< "$selection") == v0.1.10 ]]
+assert_selection release v0.1.10 "$selection"
 
 expect_failure() {
   local scenario=$1 fixture=$2 output
@@ -101,7 +113,7 @@ expect_failure() {
 
 for scenario in service-missing-label service-null-label operator-wrong-major; do
   selection=$(AI_IMAGE_CASE="$scenario" bash "$selector" "$releases_fixture")
-  [[ $(jq -r '.release' <<< "$selection") == v0.1.10 ]]
+  assert_selection release v0.1.10 "$selection"
 done
 
 expect_failure no-compatible-pair "$single_release_fixture"
