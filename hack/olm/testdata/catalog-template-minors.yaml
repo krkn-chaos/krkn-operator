@@ -1,0 +1,34 @@
+---
+schema: olm.template.basic
+entries:
+  - defaultChannel: stable-ocp-1.2
+    name: krkn-operator
+    schema: olm.package
+  - entries:
+      - name: krkn-operator.v1.0.10
+        replaces: krkn-operator.v1.0.6
+      - name: krkn-operator.v1.0.6
+    name: stable-ocp
+    package: krkn-operator
+    schema: olm.channel
+  - entries:
+      - name: krkn-operator.v1.1.1
+        replaces: krkn-operator.v1.1.0-rc7
+      - name: krkn-operator.v1.1.0-rc7
+    name: stable-ocp-1.1
+    package: krkn-operator
+    schema: olm.channel
+  - entries: []
+    name: stable-ocp-1.2
+    package: krkn-operator
+    schema: olm.channel
+  - entries:
+      - name: other-operator.v9.9.9
+    name: stable-ocp-1.1
+    package: other-operator
+    schema: olm.channel
+  - entries:
+      - name: krkn-operator.v0.9.0
+    name: legacy
+    package: krkn-operator
+    schema: olm.channel

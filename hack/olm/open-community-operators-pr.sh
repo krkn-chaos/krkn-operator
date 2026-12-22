@@ -61,10 +61,16 @@ ensure_catalog_channel "$catalog_template" krkn-operator "$channel_name"
 previous_bundle=""
 if channel_has_entries "$catalog_template" krkn-operator "$channel_name"; then
   previous_bundle=$(bash "$script_dir/channel-head.sh" "$catalog_template" krkn-operator "$channel_name")
-  [[ "$previous_bundle" =~ ^krkn-operator\.v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]] || {
-    echo "unable to determine the previous $channel_name bundle from $catalog_template: $previous_bundle" >&2
-    exit 1
-  }
+else
+  # First release of a new minor channel: chain it to the head of the highest
+  # published earlier channel (for example 1.2.0 -> head of stable-ocp-1.1) so
+  # switching the subscription channel upgrades in place instead of prompting
+  # an uninstall.
+  previous_bundle=$(previous_minor_channel_head "$catalog_template" krkn-operator stable-ocp "$version")
+fi
+if [[ -n "$previous_bundle" ]] && [[ ! "$previous_bundle" =~ ^krkn-operator\.v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then
+  echo "unable to determine the previous $channel_name bundle from $catalog_template: $previous_bundle" >&2
+  exit 1
 fi
 if [[ "$channel_name" != stable-ocp && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   update_default_channel "$catalog_template" krkn-operator "$channel_name"
