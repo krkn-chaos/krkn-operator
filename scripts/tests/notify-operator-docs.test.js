@@ -236,8 +236,10 @@ test('successful chart publication calls the reusable notifier with the exact ta
   assert.match(chart, /^permissions:\n  contents: read$/m);
   assert.match(chart, /notify-website:\n\s+name: Notify Website\n\s+needs: release-chart\n\s+if: \$\{\{ needs\.release-chart\.result == 'success' \}\}\n\s+uses: \.\/\.github\/workflows\/notify-operator-docs\.yml\n\s+with:\n\s+operator_tag: \$\{\{ github\.ref_name \}\}\n\s+secrets:\n\s+DOC_SYNC_BOT_APP_PRIVATE_KEY: \$\{\{ secrets\.DOC_SYNC_BOT_APP_PRIVATE_KEY \}\}/m);
   assert.match(notifierConfig, /workflow_run:/);
-  assert.match(notifierConfig, /workflows: \["Release Helm Chart"\]/);
-  assert.doesNotMatch(notifierConfig, /workflows: \["Release Helm Chart", "Release"\]/);
+  assert.match(notifierConfig, /workflows: \["Release"\]/);
+  assert.doesNotMatch(notifierConfig, /"Release Helm Chart"/);
+  assert.match(notifierConfig, /client-id: \$\{\{ vars\.DOC_SYNC_BOT_APP_ID \}\}/);
+  assert.doesNotMatch(notifierConfig, /^\s+app-id:/m);
   assert.match(notifierConfig, /github\.event\.workflow_run\.event == 'push'/);
   assert.match(notifierConfig, /github\.event\.workflow_run\.conclusion == 'success'/);
   assert.match(notifierConfig, /github\.event\.workflow_run\.head_repository\.full_name/);
