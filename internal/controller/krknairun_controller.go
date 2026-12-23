@@ -117,6 +117,11 @@ func (r *KrknAIRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	if aiRun.Status.Phase == aiRunPhaseCancelling || aiRun.Status.Phase == aiRunPhaseCancelled ||
 		(aiRun.Spec.CancelRequested && aiRun.Status.Phase != aiRunPhaseSucceeded && aiRun.Status.Phase != aiRunPhaseFailed) {
+		if isActiveKrknAIRunConsumer(&aiRun) {
+			if err := ensureTargetRequestProtectionFinalizer(ctx, r.Client, r.Namespace, aiRun.Spec.TargetRequestID); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
 		if !controllerutil.ContainsFinalizer(&aiRun, krknAIRunFinalizer) {
 			controllerutil.AddFinalizer(&aiRun, krknAIRunFinalizer)
 			if err := r.Update(ctx, &aiRun); err != nil {
@@ -129,6 +134,12 @@ func (r *KrknAIRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	if err := r.retainTargetIdentity(ctx, &aiRun); err != nil {
 		return ctrl.Result{}, err
+	}
+
+	if isActiveKrknAIRunConsumer(&aiRun) {
+		if err := ensureTargetRequestProtectionFinalizer(ctx, r.Client, r.Namespace, aiRun.Spec.TargetRequestID); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 
 	if !controllerutil.ContainsFinalizer(&aiRun, krknAIRunFinalizer) {
@@ -271,6 +282,19 @@ func (r *KrknAIRunReconciler) reconcileDeletion(
 	}
 	if pending {
 		return r.deletionPending(ctx, aiRun, "Waiting for the owned kubeconfig ConfigMap to be deleted.")
+	}
+
+	if !meta.IsStatusConditionTrue(aiRun.Status.Conditions, krknAIRunWorkloadsStoppedCondition) {
+		meta.SetStatusCondition(&aiRun.Status.Conditions, metav1.Condition{
+			Type:               krknAIRunWorkloadsStoppedCondition,
+			Status:             metav1.ConditionTrue,
+			Reason:             "WorkloadsStopped",
+			Message:            "Owned orchestrator and child scenario workloads have stopped.",
+			ObservedGeneration: aiRun.Generation,
+		})
+		if err := r.Status().Update(ctx, aiRun); err != nil {
+			return ctrl.Result{}, fmt.Errorf("record KrknAIRun workload cleanup before artifact purge: %w", err)
+		}
 	}
 
 	if err := r.deleteArtifactRun(ctx, aiRun); err != nil {

@@ -297,6 +297,80 @@ func TestGetTargetByUUID_NotFound(t *testing.T) {
 	}
 }
 
+func TestGetTargetByUUID_DeletingReturnsConflict(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = krknv1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+
+	targetRequest := &krknv1alpha1.KrknTargetRequest{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "deleting-uuid",
+			Namespace:  "default",
+			Finalizers: []string{"krkn.krkn-chaos.dev/ai-target-protection"},
+		},
+		Spec:   krknv1alpha1.KrknTargetRequestSpec{UUID: "deleting-uuid"},
+		Status: krknv1alpha1.KrknTargetRequestStatus{Status: "Completed"},
+	}
+
+	fakeClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(targetRequest).Build()
+	if err := fakeClient.Delete(context.Background(), targetRequest); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewTestHandler(fakeClient, fake.NewSimpleClientset(), "default", "localhost:50051")
+
+	req := httptest.NewRequest(http.MethodGet, TargetsPath+"/deleting-uuid", nil)
+	w := httptest.NewRecorder()
+	handler.GetTargetByUUID(w, req)
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("GetTargetByUUID status = %d, want %d (%s)", w.Code, http.StatusConflict, w.Body.String())
+	}
+	var errResp ErrorResponse
+	if err := json.NewDecoder(w.Body).Decode(&errResp); err != nil {
+		t.Fatal(err)
+	}
+	if errResp.Error != "target_deleting" {
+		t.Fatalf("error = %q, want %q", errResp.Error, "target_deleting")
+	}
+}
+
+func TestGetClusters_DeletingReturnsConflict(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = krknv1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+
+	targetRequest := &krknv1alpha1.KrknTargetRequest{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "deleting-clusters-uuid",
+			Namespace:  "default",
+			Finalizers: []string{"krkn.krkn-chaos.dev/ai-target-protection"},
+		},
+		Spec:   krknv1alpha1.KrknTargetRequestSpec{UUID: "deleting-clusters-uuid"},
+		Status: krknv1alpha1.KrknTargetRequestStatus{Status: "Completed"},
+	}
+
+	fakeClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(targetRequest).Build()
+	if err := fakeClient.Delete(context.Background(), targetRequest); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewTestHandler(fakeClient, fake.NewSimpleClientset(), "default", "localhost:50051")
+
+	req := httptest.NewRequest(http.MethodGet, ClustersPath+"?id=deleting-clusters-uuid", nil)
+	w := httptest.NewRecorder()
+	handler.GetClusters(w, req)
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("GetClusters status = %d, want %d (%s)", w.Code, http.StatusConflict, w.Body.String())
+	}
+	var errResp ErrorResponse
+	if err := json.NewDecoder(w.Body).Decode(&errResp); err != nil {
+		t.Fatal(err)
+	}
+	if errResp.Error != "target_deleting" {
+		t.Fatalf("error = %q, want %q", errResp.Error, "target_deleting")
+	}
+}
+
 // TestDeleteTargetByUUID_Success tests successful deletion of a KrknTargetRequest
 func TestDeleteTargetByUUID_Success(t *testing.T) {
 	scheme := runtime.NewScheme()
