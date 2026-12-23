@@ -55,6 +55,30 @@ if [[ ! "$OPERATOR_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ 
   exit 0
 fi
 
+# Idempotency guard: automatic triggers skip dispatch when the Website already
+# published this version, so reruns and retries cannot reopen a completed docs
+# release. A manual workflow_dispatch retry deliberately continues so the run
+# can repair an interrupted release; the Website receiver refuses to duplicate
+# an existing versions/<tag>/ directory, so continuing is safe.
+# Only a successful lookup (2xx, directory exists) or an explicit 404 (directory
+# absent) lets the run decide; any other failure (401, rate limit, 5xx, network)
+# fails the run so a broken lookup can never masquerade as a first release.
+versions_path="repos/krkn-chaos/website/contents/content/en/docs/krkn-operator/versions/${OPERATOR_TAG}"
+if check_error=$(gh api "$versions_path" 2>&1 >/dev/null); then
+  if [[ "${GITHUB_EVENT_NAME:-}" == "workflow_dispatch" ]]; then
+    echo "Version ${OPERATOR_TAG} is already published under ${versions_path}; continuing because this is a manual dispatch." >&2
+  else
+    echo "Version ${OPERATOR_TAG} is already published under ${versions_path}; skipping dispatch." >&2
+    exit 0
+  fi
+elif [[ "$check_error" == *"HTTP 404"* ]]; then
+  echo "No published version directory for ${OPERATOR_TAG} under ${versions_path}; dispatching." >&2
+else
+  echo "Unable to verify whether ${OPERATOR_TAG} is already published on the Website:" >&2
+  echo "$check_error" >&2
+  exit 1
+fi
+
 gh api --method POST repos/krkn-chaos/website/dispatches \
   -f event_type=operator-docs-release-ready \
   -F "client_payload[operator_tag]=$OPERATOR_TAG"

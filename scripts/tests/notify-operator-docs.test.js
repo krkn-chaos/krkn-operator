@@ -29,12 +29,23 @@ function createOperatorTagFixture(t, chartWorkflowContent, tags) {
   return { repo, workflowPath, headSha };
 }
 
-function createFakeGh(temp) {
+function createFakeGh(temp, { versionExists = false, versionCheckError = false } = {}) {
   const fakeBin = path.join(temp, 'bin');
-  fs.mkdirSync(fakeBin);
+  fs.mkdirSync(fakeBin, { recursive: true });
   const capture = path.join(temp, 'gh-args.txt');
   const fakeGh = path.join(fakeBin, 'gh');
-  fs.writeFileSync(fakeGh, '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$GH_ARGS_CAPTURE"\n');
+  const script = [
+    '#!/usr/bin/env bash',
+    'if [[ "$*" == *"website/contents/content/en/docs/krkn-operator/versions/"* ]]; then',
+  ];
+  if (versionExists) {
+    script.push('  exit 0');
+  } else {
+    const status = versionCheckError ? 'gh: HTTP 503: Service Unavailable' : 'gh: HTTP 404: Not Found';
+    script.push(`  printf '%s\\n' '${status}' >&2`, '  exit 1');
+  }
+  script.push('fi', 'printf \'%s\\n\' "$@" > "$GH_ARGS_CAPTURE"', '');
+  fs.writeFileSync(fakeGh, script.join('\n'));
   fs.chmodSync(fakeGh, 0o755);
   return { capture, path: `${fakeBin}${path.delimiter}${process.env.PATH}` };
 }
@@ -42,12 +53,8 @@ function createFakeGh(temp) {
 test('dispatches the workflow input or explicit tag through the agreed event contract', (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'operator-docs-notifier-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
-  const fakeBin = path.join(temp, 'bin');
-  fs.mkdirSync(fakeBin);
-  const capture = path.join(temp, 'gh-args.txt');
-  const fakeGh = path.join(fakeBin, 'gh');
-  fs.writeFileSync(fakeGh, '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$GH_ARGS_CAPTURE"\n');
-  fs.chmodSync(fakeGh, 0o755);
+  const fakeGh = createFakeGh(temp);
+  const capture = fakeGh.capture;
 
   const cases = [
     {
@@ -66,7 +73,7 @@ test('dispatches the workflow input or explicit tag through the agreed event con
         ...process.env,
         ...env,
         GH_ARGS_CAPTURE: capture,
-        PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`,
+        PATH: fakeGh.path,
       },
     });
 
@@ -96,28 +103,128 @@ test('fails before dispatch when the release tag is missing', () => {
   assert.match(result.stderr, /OPERATOR_TAG must be set/);
 });
 
-test('skips an RC tag based on its tag even if release metadata is unavailable', (t) => {
+test('skips RC and other non-stable tags without dispatching a docs release', (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'operator-docs-notifier-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
-  const fakeBin = path.join(temp, 'bin');
-  fs.mkdirSync(fakeBin);
-  const capture = path.join(temp, 'gh-args.txt');
-  const fakeGh = path.join(fakeBin, 'gh');
-  fs.writeFileSync(fakeGh, '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$GH_ARGS_CAPTURE"\n');
-  fs.chmodSync(fakeGh, 0o755);
+  const fakeGh = createFakeGh(temp);
+
+  const cases = [
+    'v1.1.0-rc7',
+    'v1.2.3-rc.1',
+    'v1.2.3-beta',
+    'v1.2.3-pre',
+    '1.2.3',
+    'v1.2',
+  ];
+
+  for (const tag of cases) {
+    const result = spawnSync('bash', [notifier], {
+      env: {
+        ...process.env,
+        INPUT_OPERATOR_TAG: tag,
+        GH_ARGS_CAPTURE: fakeGh.capture,
+        PATH: fakeGh.path,
+      },
+      encoding: 'utf8',
+    });
+
+    assert.equal(result.status, 0, `${tag}: ${result.stderr}`);
+    assert.match(result.stderr, /Skipping non-stable Operator release tag/i);
+    assert.equal(
+      fs.existsSync(fakeGh.capture),
+      false,
+      `${tag} must not dispatch a docs release`
+    );
+  }
+});
+
+test('workflow_run fallback skips an RC tag resolved from the run head SHA', (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'operator-docs-fallback-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const fixture = createOperatorTagFixture(t, 'jobs:\n  release-chart:\n    runs-on: ubuntu-latest\n', ['v1.2.3-rc1']);
+  const fakeGh = createFakeGh(temp);
+  const result = spawnSync('bash', [notifier], {
+    cwd: repoRoot,
+    env: {
+      ...process.env,
+      GITHUB_EVENT_NAME: 'workflow_run',
+      INPUT_OPERATOR_TAG: '',
+      PUSHED_TAG: 'v1.2.3-rc1',
+      WORKFLOW_RUN_HEAD_SHA: fixture.headSha,
+      OPERATOR_REPO_ROOT: fixture.repo,
+      SOURCE_RELEASE_CHART: fixture.workflowPath,
+      GH_ARGS_CAPTURE: fakeGh.capture,
+      PATH: fakeGh.path,
+    },
+    encoding: 'utf8',
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /Skipping non-stable Operator release tag: v1\.2\.3-rc1/i);
+  assert.equal(fs.existsSync(fakeGh.capture), false);
+});
+
+test('automatic triggers skip dispatch when the version is already published on the website', (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'operator-docs-notifier-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const fakeGh = createFakeGh(temp, { versionExists: true });
 
   const result = spawnSync('bash', [notifier], {
     env: {
       ...process.env,
-      INPUT_OPERATOR_TAG: 'v1.1.0-rc7',
-      GH_ARGS_CAPTURE: capture,
-      PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`,
+      GITHUB_EVENT_NAME: 'workflow_call',
+      INPUT_OPERATOR_TAG: 'v1.2.3',
+      GH_ARGS_CAPTURE: fakeGh.capture,
+      PATH: fakeGh.path,
     },
     encoding: 'utf8',
   });
+
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /Skipping non-stable Operator release tag/i);
-  assert.equal(fs.existsSync(capture), false);
+  assert.match(result.stderr, /already published.*versions\/v1\.2\.3.*skipping dispatch/i);
+  assert.equal(fs.existsSync(fakeGh.capture), false);
+});
+
+test('manual dispatch continues when the version is already published on the website', (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'operator-docs-notifier-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const fakeGh = createFakeGh(temp, { versionExists: true });
+
+  const result = spawnSync('bash', [notifier], {
+    env: {
+      ...process.env,
+      GITHUB_EVENT_NAME: 'workflow_dispatch',
+      INPUT_OPERATOR_TAG: 'v1.2.3',
+      GH_ARGS_CAPTURE: fakeGh.capture,
+      PATH: fakeGh.path,
+    },
+    encoding: 'utf8',
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /already published.*versions\/v1\.2\.3.*manual dispatch/i);
+  assert.match(fs.readFileSync(fakeGh.capture, 'utf8'), /client_payload\[operator_tag\]=v1\.2\.3/);
+});
+
+test('fails closed without dispatching when the version lookup errors', (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'operator-docs-notifier-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const fakeGh = createFakeGh(temp, { versionCheckError: true });
+
+  const result = spawnSync('bash', [notifier], {
+    env: {
+      ...process.env,
+      INPUT_OPERATOR_TAG: 'v1.2.3',
+      GH_ARGS_CAPTURE: fakeGh.capture,
+      PATH: fakeGh.path,
+    },
+    encoding: 'utf8',
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Unable to verify whether v1\.2\.3 is already published/i);
+  assert.match(result.stderr, /HTTP 503/);
+  assert.equal(fs.existsSync(fakeGh.capture), false);
 });
 
 test('successful chart publication calls the reusable notifier with the exact tag', () => {
