@@ -200,6 +200,7 @@ func BuildUnifiedJobList(scenarioRuns []krknv1alpha1.KrknScenarioRun, graphRuns 
 			GraphRunName:            sr.Labels["krkn.dev/graph-run"],
 			GraphNodeID:             sr.Labels["krkn.dev/graph-node"],
 			CustomRunName:           sr.Spec.CustomRunName,
+			Duration:                sr.Spec.Duration,
 			ResiliencyScoreEnabled:  sr.Spec.ResiliencyScoreEnabled,
 			ResiliencyScoreBaseline: sr.Spec.ResiliencyScoreBaseline,
 			ResiliencyScore:         averageResiliencyScore(sr.Status.ResiliencyScores),

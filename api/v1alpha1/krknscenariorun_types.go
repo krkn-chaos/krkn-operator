@@ -21,6 +21,7 @@ package v1alpha1
 import (
 	"fmt"
 	"regexp"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -301,6 +302,16 @@ type KrknScenarioRunSpec struct {
 	// +kubebuilder:default="10s"
 	RetryDelay string `json:"retryDelay,omitempty"`
 
+	// Duration limits how long each scenario pod may run (e.g., "30s", "5m", "1h30m").
+	// When specified, it is parsed with time.ParseDuration as a positive whole-second duration
+	// (>= 1s) and applied to PodSpec.ActiveDeadlineSeconds; invalid, non-positive, sub-second,
+	// or fractional-second values fail validation (HTTP 400 bad_request on POST /api/v1/scenarios/run,
+	// or FailureReason "InvalidDuration" on direct CR submission).
+	// Pods exceeding the deadline fail with FailureReason "DeadlineExceeded" without retry.
+	// When empty, scenario pods run without an execution deadline.
+	// +optional
+	Duration string `json:"duration,omitempty"`
+
 	// ResiliencyScoreEnabled enables resiliency score calculation for this scenario run.
 	// When enabled:
 	// 1. RESILIENCY_SCORE=true environment variable is set in all scenario pods
@@ -316,6 +327,33 @@ type KrknScenarioRunSpec struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	ResiliencyScoreBaseline *float64 `json:"resiliencyScoreBaseline,omitempty"`
+}
+
+// ParseScenarioDuration parses an optional scenario duration string (such as "30s",
+// "5m", or "1h30m") into Kubernetes PodSpec.ActiveDeadlineSeconds.
+//
+// An empty string returns nil, nil so pods run without a deadline.
+// Unparseable inputs return a wrapped time.ParseDuration error; non-positive (<= 0),
+// sub-second (< 1s), and fractional-second (not divisible by 1s) durations are rejected.
+func ParseScenarioDuration(raw string) (*int64, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid duration %q: %w", raw, err)
+	}
+	if d <= 0 {
+		return nil, fmt.Errorf("duration %q must be positive", raw)
+	}
+	if d < time.Second {
+		return nil, fmt.Errorf("duration %q must be at least 1s", raw)
+	}
+	if d%time.Second != 0 {
+		return nil, fmt.Errorf("duration %q must be a whole number of seconds", raw)
+	}
+	seconds := int64(d / time.Second)
+	return &seconds, nil
 }
 
 // ReportStatus tracks the status of report generation for a scenario run

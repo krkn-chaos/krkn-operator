@@ -7561,6 +7561,10 @@ const docTemplate = `{
                     "description": "CustomRunName is the user-provided label for this run",
                     "type": "string"
                 },
+                "duration": {
+                    "description": "Duration is the configured execution deadline for scenario pods, when set.",
+                    "type": "string"
+                },
                 "failedJobs": {
                     "description": "FailedJobs is the number of failed jobs",
                     "type": "integer"
@@ -7669,6 +7673,10 @@ const docTemplate = `{
                 },
                 "customRunName": {
                     "description": "CustomRunName is a user-provided label for the run (optional)",
+                    "type": "string"
+                },
+                "duration": {
+                    "description": "Duration limits how long each scenario pod may run (e.g., \"30s\", \"5m\", \"1h30m\").\nWhen empty, scenario pods run without an execution deadline.\nInvalid, non-positive (\u003c= 0), sub-second (\u003c 1s), or fractional-second inputs return 400 bad_request.",
                     "type": "string"
                 },
                 "elasticsearchConfigName": {

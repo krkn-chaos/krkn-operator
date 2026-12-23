@@ -13,6 +13,7 @@ func TestScenarioRunWebSocketResponsesIncludeRollbackIdentity(t *testing.T) {
 	run := krknv1alpha1.KrknScenarioRun{
 		ObjectMeta: metav1.ObjectMeta{Name: "node-cpu-hog-953e3861"},
 		Spec: krknv1alpha1.KrknScenarioRunSpec{
+			Duration:                "5m",
 			RollbackEnabled:         true,
 			RollbackSource:          &krknv1alpha1.RollbackSource{RunName: "source-run", JobID: "attempt"},
 			ResiliencyScoreBaseline: &baseline,
@@ -34,6 +35,9 @@ func TestScenarioRunWebSocketResponsesIncludeRollbackIdentity(t *testing.T) {
 		var payload map[string]any
 		if err := json.Unmarshal(encoded, &payload); err != nil {
 			t.Fatalf("decode %s response: %v", name, err)
+		}
+		if payload["duration"] != "5m" {
+			t.Errorf("%s response omitted duration: %s", name, encoded)
 		}
 		if payload["rollbackEnabled"] != true {
 			t.Errorf("%s response omitted rollbackEnabled: %s", name, encoded)

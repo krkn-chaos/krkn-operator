@@ -71,6 +71,16 @@ spec:
                 description: CustomRunName is a user-provided label for the run, displayed
                   in the console
                 type: string
+              duration:
+                description: |-
+                  Duration limits how long each scenario pod may run (e.g., "30s", "5m", "1h30m").
+                  When specified, it is parsed with time.ParseDuration as a positive whole-second duration
+                  (>= 1s) and applied to PodSpec.ActiveDeadlineSeconds; invalid, non-positive, sub-second,
+                  or fractional-second values fail validation (HTTP 400 bad_request on POST /api/v1/scenarios/run,
+                  or FailureReason "InvalidDuration" on direct CR submission).
+                  Pods exceeding the deadline fail with FailureReason "DeadlineExceeded" without retry.
+                  When empty, scenario pods run without an execution deadline.
+                type: string
               environment:
                 additionalProperties:
                   type: string
