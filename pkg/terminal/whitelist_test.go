@@ -289,3 +289,219 @@ func TestIsStreamingFlag(t *testing.T) {
 		})
 	}
 }
+
+func TestParseAndValidateCommand_SecurityAllowlist(t *testing.T) {
+	tests := []struct {
+		name        string
+		command     string
+		wantErr     bool
+		expectedErr error
+	}{
+		{
+			name: "valid read-only get with allowed flags",
+			command: `kubectl get pods -n default -l "app=nginx" ` +
+				`--field-selector=status.phase=Running --output=json --show-labels -A`,
+			wantErr: false,
+		},
+		{
+			name:    "valid logs with negative tail count",
+			command: "kubectl logs nginx -c sidecar --tail=-1 --since=10m --timestamps --previous",
+			wantErr: false,
+		},
+		{
+			name:    "valid oc get with label columns and sort-by",
+			command: "oc get routes -n openshift-ingress -L host --sort-by=.metadata.name --no-headers",
+			wantErr: false,
+		},
+		{
+			name:    "valid boolean flag explicit false",
+			command: "kubectl get pods --show-labels=false",
+			wantErr: false,
+		},
+		{
+			name:    "valid short boolean flag before resource name",
+			command: "kubectl get -A pods",
+			wantErr: false,
+		},
+		{
+			name:    "valid long boolean flag before resource name",
+			command: "kubectl get --show-labels pods",
+			wantErr: false,
+		},
+		{
+			name:    "valid short value flag using equals syntax",
+			command: "kubectl get pods -n=kube-system -o=yaml",
+			wantErr: false,
+		},
+		{
+			name:        "reject short boolean flag value smuggling impersonation",
+			command:     "kubectl get pods -A=--as=system:admin",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:    "valid logs with space-separated negative tail count",
+			command: "kubectl logs nginx --tail -1",
+			wantErr: false,
+		},
+		{
+			name:    "valid jsonpath output format without local file",
+			command: "kubectl get pods -o jsonpath={.items[0].metadata.name}",
+			wantErr: false,
+		},
+		{
+			name:        "reject file-backed custom-columns-file output",
+			command:     "kubectl get pods -o=custom-columns-file=/etc/passwd",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject file-backed go-template-file output",
+			command:     "kubectl get pods --output=go-template-file=/etc/passwd",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject file-backed jsonpath-file output",
+			command:     "kubectl get pods --output jsonpath-file=/etc/passwd",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject conflicting boolean spellings",
+			command:     "kubectl get pods -A --all-namespaces=false",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject conflicting repeated boolean flag",
+			command:     "kubectl get pods --show-labels --show-labels=false",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:    "valid root help flag",
+			command: "kubectl --help",
+			wantErr: false,
+		},
+		{
+			name:        "reject non-help flag without subcommand",
+			command:     "kubectl --all-namespaces",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject impersonation --as",
+			command:     "kubectl get secrets -A --as=system:admin",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject impersonation --as-group space separated",
+			command:     "kubectl get secrets -A --as-group system:masters",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject impersonation --as-uid",
+			command:     "kubectl get pods --as-uid=0",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject boolean flag value smuggling impersonation",
+			command:     "kubectl get pods --show-labels=--as=system:admin",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject boolean flag value smuggling short flag",
+			command:     "kubectl get pods --all-namespaces=-s=https://evil.example",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject valued flag with flag-shaped value",
+			command:     "kubectl get pods --namespace=--as=system:admin",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject non-numeric negative tail smuggling",
+			command:     "kubectl logs nginx --tail=-s",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject transport flags --server and -s",
+			command:     "kubectl get pods --server=https://attacker.example:6443 --insecure-skip-tls-verify",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject short -s transport override",
+			command:     "kubectl get pods -s https://attacker.example:6443",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject credential override --token",
+			command:     "kubectl get secrets --token=eyJhbGciOiJIUzI1NiJ9.payload.sig",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject kubeconfig identity switches --context --user --cluster --kubeconfig",
+			command:     "kubectl get pods --context=admin --kubeconfig=/tmp/evil",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject --raw path bypass",
+			command:     "kubectl get --raw=/api/v1/secrets",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject verbosity flag -v",
+			command:     "kubectl get pods -v=9",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject unknown arbitrary flag by default deny",
+			command:     "kubectl get pods --dry-run=server",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject dash-prefixed positional arg after double-dash",
+			command:     "kubectl get pods -- --as=system:admin",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+		{
+			name:        "reject value flag passed as trailing boolean without value",
+			command:     "kubectl get pods -n",
+			wantErr:     true,
+			expectedErr: ErrCommandNotPermitted,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := ParseCommand(tt.command)
+			if err != nil {
+				t.Fatalf("ParseCommand(%q) unexpected error = %v", tt.command, err)
+			}
+			err = ValidateCommand(parsed)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("ValidateCommand() error = %v, wantErr %v (parsed=%+v)", err, tt.wantErr, parsed)
+				return
+			}
+			if tt.wantErr && !errors.Is(err, tt.expectedErr) {
+				t.Errorf("ValidateCommand() error = %v, want %v", err, tt.expectedErr)
+			}
+		})
+	}
+}

@@ -18,17 +18,26 @@ package api
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	krknv1alpha1 "github.com/krkn-chaos/krkn-operator/api/v1alpha1"
+	pb "github.com/krkn-chaos/krkn-operator/proto/dataprovider"
 )
 
 func TestExecuteTerminal_ValidationErrors(t *testing.T) {
@@ -210,4 +219,196 @@ func TestExecuteTerminal_IntegrationCases(t *testing.T) {
 	// 8. User with run permission can execute commands (200 OK)
 	// 9. User without run permission gets 403 Forbidden
 	// 10. Admin can execute commands on any cluster
+}
+
+type mockTerminalDataProviderServer struct {
+	pb.UnimplementedDataProviderServiceServer
+	mu       sync.Mutex
+	requests []*pb.ExecuteKubectlRequest
+	fn       func(context.Context, *pb.ExecuteKubectlRequest) (*pb.ExecuteKubectlResponse, error)
+}
+
+func (m *mockTerminalDataProviderServer) ExecuteKubectl(
+	ctx context.Context,
+	req *pb.ExecuteKubectlRequest,
+) (*pb.ExecuteKubectlResponse, error) {
+	m.mu.Lock()
+	m.requests = append(m.requests, req)
+	m.mu.Unlock()
+	return m.fn(ctx, req)
+}
+
+func newTerminalTestHandlerWithTarget(
+	t *testing.T,
+	grpcServer *mockTerminalDataProviderServer,
+) *Handler {
+	t.Helper()
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen mock gRPC server: %v", err)
+	}
+	srv := grpc.NewServer()
+	pb.RegisterDataProviderServiceServer(srv, grpcServer)
+	go func() {
+		_ = srv.Serve(lis)
+	}()
+	t.Cleanup(srv.Stop)
+
+	scheme := runtime.NewScheme()
+	if err := krknv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("register krkn scheme: %v", err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatalf("register core scheme: %v", err)
+	}
+
+	const (
+		namespace   = "test-namespace"
+		targetID    = "target-1"
+		provider    = "krkn-operator"
+		clusterName = "cluster-1"
+	)
+	managedClusters, err := json.Marshal(map[string]map[string]map[string]string{
+		provider: {
+			clusterName: {
+				"cluster-api": "https://api.example.invalid:6443",
+				"kubeconfig":  base64.StdEncoding.EncodeToString([]byte("apiVersion: v1\nkind: Config\n")),
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal managed-clusters: %v", err)
+	}
+
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: targetID, Namespace: namespace},
+		Data:       map[string][]byte{"managed-clusters": managedClusters},
+	}
+	targetRequest := &krknv1alpha1.KrknTargetRequest{
+		ObjectMeta: metav1.ObjectMeta{Name: targetID, Namespace: namespace},
+		Status: krknv1alpha1.KrknTargetRequestStatus{
+			Status: "Completed",
+			TargetData: map[string][]krknv1alpha1.ClusterTarget{
+				provider: {{ClusterName: clusterName, ClusterAPIURL: "https://api.example.invalid:6443"}},
+			},
+		},
+	}
+
+	k8sClient := fakeclient.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(secret, targetRequest).
+		Build()
+	clientset := fake.NewSimpleClientset()
+	return NewTestHandler(k8sClient, clientset, namespace, lis.Addr().String())
+}
+
+func TestExecuteTerminal_FlagAllowlistReturnsForbiddenBeforeGRPC(t *testing.T) {
+	mockSrv := &mockTerminalDataProviderServer{
+		fn: func(_ context.Context, _ *pb.ExecuteKubectlRequest) (*pb.ExecuteKubectlResponse, error) {
+			t.Fatal("gRPC data provider should not be called for disallowed commands")
+			return nil, nil
+		},
+	}
+	handler := newTerminalTestHandlerWithTarget(t, mockSrv)
+
+	blockedCommands := []string{
+		"kubectl get secrets --as=system:admin",
+		"kubectl get pods -o go-template-file=/etc/passwd",
+		"kubectl get pods --request-timeout=10s",
+		"kubectl get pods -A --all-namespaces=false",
+		"kubectl get --raw=/api/v1/secrets",
+	}
+
+	for _, cmd := range blockedCommands {
+		t.Run(cmd, func(t *testing.T) {
+			body, err := json.Marshal(TerminalRequest{
+				ClusterID:    "cluster-1",
+				OperatorName: "krkn-operator",
+				UUID:         "target-1",
+				Command:      cmd,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/terminal", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+
+			handler.ExecuteTerminal(w, req)
+
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want %d (%s)", w.Code, http.StatusForbidden, w.Body.String())
+			}
+			var errResp ErrorResponse
+			if err := json.NewDecoder(w.Body).Decode(&errResp); err != nil {
+				t.Fatalf("decode error response: %v", err)
+			}
+			if errResp.Error != "not_permitted" {
+				t.Fatalf("error = %q, want %q", errResp.Error, "not_permitted")
+			}
+		})
+	}
+}
+
+func TestExecuteTerminal_GRPCInvalidArgumentAndValidNegativeTail(t *testing.T) {
+	mockSrv := &mockTerminalDataProviderServer{
+		fn: func(_ context.Context, req *pb.ExecuteKubectlRequest) (*pb.ExecuteKubectlResponse, error) {
+			if req.Subcommand == "describe" {
+				return nil, status.Error(codes.InvalidArgument, "flag is not permitted")
+			}
+			return &pb.ExecuteKubectlResponse{
+				StdoutBase64: base64.StdEncoding.EncodeToString([]byte("line-1\n")),
+				ExitCode:     0,
+			}, nil
+		},
+	}
+	handler := newTerminalTestHandlerWithTarget(t, mockSrv)
+
+	t.Run("gRPC InvalidArgument maps to 403 not_permitted", func(t *testing.T) {
+		body, _ := json.Marshal(TerminalRequest{
+			ClusterID:    "cluster-1",
+			OperatorName: "krkn-operator",
+			UUID:         "target-1",
+			Command:      "kubectl describe pod nginx",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/terminal", bytes.NewReader(body))
+		w := httptest.NewRecorder()
+
+		handler.ExecuteTerminal(w, req)
+
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want %d (%s)", w.Code, http.StatusForbidden, w.Body.String())
+		}
+		var errResp ErrorResponse
+		if err := json.NewDecoder(w.Body).Decode(&errResp); err != nil {
+			t.Fatalf("decode error response: %v", err)
+		}
+		if errResp.Error != "not_permitted" {
+			t.Fatalf("error = %q, want %q", errResp.Error, "not_permitted")
+		}
+	})
+
+	t.Run("space-separated tail -1 forwards cleanly to gRPC", func(t *testing.T) {
+		body, _ := json.Marshal(TerminalRequest{
+			ClusterID:    "cluster-1",
+			OperatorName: "krkn-operator",
+			UUID:         "target-1",
+			Command:      "kubectl logs nginx --tail -1",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/terminal", bytes.NewReader(body))
+		w := httptest.NewRecorder()
+
+		handler.ExecuteTerminal(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d (%s)", w.Code, http.StatusOK, w.Body.String())
+		}
+		mockSrv.mu.Lock()
+		last := mockSrv.requests[len(mockSrv.requests)-1]
+		mockSrv.mu.Unlock()
+		if last.Flags["tail"] != "-1" {
+			t.Fatalf("forwarded tail flag = %q, want %q", last.Flags["tail"], "-1")
+		}
+	})
 }

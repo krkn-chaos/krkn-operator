@@ -66,52 +66,28 @@ func ParseCommand(cmdString string) (*ParsedCommand, error) {
 	// First token is the command (kubectl or oc)
 	cmd.Command = tokens[0]
 
-	// Second token is the subcommand (optional - allows bare "kubectl" or "oc" for help)
-	if len(tokens) >= 2 {
+	// Second token is the subcommand unless it is a flag (e.g. "kubectl --help" or bare "kubectl").
+	i := 1
+	if len(tokens) >= 2 && !strings.HasPrefix(tokens[1], "-") {
 		cmd.Subcommand = tokens[1]
-	} else {
-		// No subcommand provided (e.g., just "kubectl" or "oc")
-		// This is valid - will show help output
-		cmd.Subcommand = ""
-		return cmd, nil
+		i = 2
 	}
 
 	// Parse remaining tokens as args or flags
-	i := 2
 	for i < len(tokens) {
 		token := tokens[i]
 
-		if strings.HasPrefix(token, "--") {
-			// Long flag
-			flagName, flagValue, hasValue := parseLongFlag(token)
-
-			if hasValue {
-				// Flag with embedded value: --output=yaml
-				cmd.Flags[flagName] = flagValue
-				i++
-			} else if i+1 < len(tokens) && !strings.HasPrefix(tokens[i+1], "-") {
-				// Flag with next token as value: --output yaml
-				cmd.Flags[flagName] = tokens[i+1]
-				i += 2
-			} else {
-				// Boolean flag: --all-namespaces
-				cmd.BooleanFlags = append(cmd.BooleanFlags, flagName)
-				i++
-			}
-		} else if strings.HasPrefix(token, "-") && len(token) > 1 {
-			// Short flag: -n default
-			flagName := strings.TrimPrefix(token, "-")
-
-			if i+1 < len(tokens) && !strings.HasPrefix(tokens[i+1], "-") {
-				// Short flag with value
-				cmd.Flags[flagName] = tokens[i+1]
-				i += 2
-			} else {
-				// Boolean short flag
-				cmd.BooleanFlags = append(cmd.BooleanFlags, flagName)
-				i++
-			}
-		} else {
+		switch {
+		case token == "--":
+			// Preserve end-of-options and trailing tokens as positional arguments so
+			// ValidateCommand can reject dash-prefixed smuggling attempts explicitly.
+			cmd.Args = append(cmd.Args, tokens[i:]...)
+			return cmd, nil
+		case strings.HasPrefix(token, "--"):
+			i = consumeParsedFlag(cmd, tokens, i, parseLongFlag)
+		case strings.HasPrefix(token, "-") && len(token) > 1:
+			i = consumeParsedFlag(cmd, tokens, i, parseShortFlag)
+		default:
 			// Positional argument
 			cmd.Args = append(cmd.Args, token)
 			i++
@@ -119,6 +95,30 @@ func ParseCommand(cmdString string) (*ParsedCommand, error) {
 	}
 
 	return cmd, nil
+}
+
+func consumeParsedFlag(
+	cmd *ParsedCommand,
+	tokens []string,
+	index int,
+	parseFn func(string) (string, string, bool),
+) int {
+	flagName, flagValue, hasValue := parseFn(tokens[index])
+	_, isKnownBool := AllowedBooleanFlags[flagName]
+
+	switch {
+	case hasValue:
+		cmd.Flags[flagName] = flagValue
+		return index + 1
+	case !isKnownBool && !IsStreamingFlag(flagName) &&
+		index+1 < len(tokens) &&
+		(!strings.HasPrefix(tokens[index+1], "-") || (flagName == "tail" && isNegativeInteger(tokens[index+1]))):
+		cmd.Flags[flagName] = tokens[index+1]
+		return index + 2
+	default:
+		cmd.BooleanFlags = append(cmd.BooleanFlags, flagName)
+		return index + 1
+	}
 }
 
 // tokenize splits a command string into tokens, respecting quoted strings
@@ -179,14 +179,18 @@ func tokenize(s string) ([]string, error) {
 // parseLongFlag parses a long flag (--flag or --flag=value)
 // Returns: flagName, flagValue, hasValue
 func parseLongFlag(flag string) (string, string, bool) {
-	// Remove leading --
-	flag = strings.TrimPrefix(flag, "--")
+	return parseFlagAssignment(strings.TrimPrefix(flag, "--"))
+}
 
-	// Check for embedded value: --output=yaml
+// parseShortFlag parses a short flag (-f or -f=value)
+// Returns: flagName, flagValue, hasValue
+func parseShortFlag(flag string) (string, string, bool) {
+	return parseFlagAssignment(strings.TrimPrefix(flag, "-"))
+}
+
+func parseFlagAssignment(flag string) (string, string, bool) {
 	if idx := strings.Index(flag, "="); idx != -1 {
 		return flag[:idx], flag[idx+1:], true
 	}
-
-	// No embedded value: --all-namespaces
 	return flag, "", false
 }

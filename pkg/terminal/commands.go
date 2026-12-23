@@ -79,6 +79,106 @@ var BlockedFlagsSpec = []BlockedFlagSpec{
 	{Name: "watch-only", Description: "Streaming flag blocked in v1 - requires WebSocket/SSE"},
 }
 
+// SecurityBlockedFlags explicitly rejects high-risk identity, transport, API path,
+// and verbosity flags regardless of any future allowlist changes.
+var SecurityBlockedFlags = map[string]struct{}{
+	"as":                               {},
+	"as-group":                         {},
+	"as-uid":                           {},
+	"as-user-extra":                    {},
+	"cache-dir":                        {},
+	"certificate-authority":            {},
+	"client-certificate":               {},
+	"client-key":                       {},
+	"cluster":                          {},
+	"context":                          {},
+	"insecure-skip-tls-verify":         {},
+	"insecure-skip-tls-verify-backend": {},
+	"kubeconfig":                       {},
+	"match-server-version":             {},
+	"password":                         {},
+	"profile":                          {},
+	"profile-output":                   {},
+	"raw":                              {},
+	"s":                                {},
+	"server":                           {},
+	"tls-server-name":                  {},
+	"token":                            {},
+	"user":                             {},
+	"username":                         {},
+	"v":                                {},
+	"vmodule":                          {},
+}
+
+// AllowedValueFlags enumerates read-only kubectl/oc flags that expect a value.
+var AllowedValueFlags = map[string]struct{}{
+	"L":                {},
+	"api-group":        {},
+	"api-version":      {},
+	"c":                {},
+	"categories":       {},
+	"chunk-size":       {},
+	"container":        {},
+	"field-selector":   {},
+	"l":                {},
+	"label-columns":    {},
+	"limit-bytes":      {},
+	"max-log-requests": {},
+	"n":                {},
+	"namespace":        {},
+	"o":                {},
+	"output":           {},
+	"selector":         {},
+	"since":            {},
+	"since-time":       {},
+	"sort-by":          {},
+	"subresource":      {},
+	"tail":             {},
+	"verbs":            {},
+}
+
+// AllowedBooleanFlags enumerates read-only kubectl/oc flags that do not take arbitrary string values.
+var AllowedBooleanFlags = map[string]struct{}{
+	"A":                    {},
+	"all":                  {},
+	"all-containers":       {},
+	"all-namespaces":       {},
+	"cached":               {},
+	"client":               {},
+	"containers":           {},
+	"h":                    {},
+	"help":                 {},
+	"ignore-errors":        {},
+	"ignore-not-found":     {},
+	"namespaced":           {},
+	"no-headers":           {},
+	"p":                    {},
+	"prefix":               {},
+	"previous":             {},
+	"recursive":            {},
+	"short":                {},
+	"show-events":          {},
+	"show-kind":            {},
+	"show-labels":          {},
+	"show-managed-fields":  {},
+	"sum":                  {},
+	"timestamps":           {},
+	"use-protocol-buffers": {},
+}
+
+// CanonicalFlagAliases maps short flag spellings to their canonical long name
+// so validators can detect conflicting duplicate flags regardless of spelling.
+var CanonicalFlagAliases = map[string]string{
+	"A": "all-namespaces",
+	"L": "label-columns",
+	"c": "container",
+	"h": "help",
+	"l": "selector",
+	"n": "namespace",
+	"o": "output",
+	"p": "previous",
+}
+
 // IsCommandAllowed checks if a command name is in the allowed list
 func IsCommandAllowed(command string) bool {
 	_, exists := AvailableCommands[command]

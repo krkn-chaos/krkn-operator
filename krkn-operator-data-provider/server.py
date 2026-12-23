@@ -36,6 +36,183 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+ALLOWED_COMMANDS = frozenset({"kubectl", "oc"})
+ALLOWED_SUBCOMMANDS = frozenset({
+    "get",
+    "describe",
+    "logs",
+    "top",
+    "explain",
+    "version",
+    "api-resources",
+    "api-versions",
+    "cluster-info",
+})
+ALLOWED_VALUE_FLAGS = frozenset({
+    "L",
+    "api-group",
+    "api-version",
+    "c",
+    "categories",
+    "chunk-size",
+    "container",
+    "field-selector",
+    "l",
+    "label-columns",
+    "limit-bytes",
+    "max-log-requests",
+    "n",
+    "namespace",
+    "o",
+    "output",
+    "selector",
+    "since",
+    "since-time",
+    "sort-by",
+    "subresource",
+    "tail",
+    "verbs",
+})
+ALLOWED_BOOLEAN_FLAGS = frozenset({
+    "A",
+    "all",
+    "all-containers",
+    "all-namespaces",
+    "cached",
+    "client",
+    "containers",
+    "h",
+    "help",
+    "ignore-errors",
+    "ignore-not-found",
+    "namespaced",
+    "no-headers",
+    "p",
+    "prefix",
+    "previous",
+    "recursive",
+    "short",
+    "show-events",
+    "show-kind",
+    "show-labels",
+    "show-managed-fields",
+    "sum",
+    "timestamps",
+    "use-protocol-buffers",
+})
+
+
+CANONICAL_FLAG_ALIASES = {
+    "A": "all-namespaces",
+    "L": "label-columns",
+    "c": "container",
+    "h": "help",
+    "l": "selector",
+    "n": "namespace",
+    "o": "output",
+    "p": "previous",
+}
+ALLOWED_OUTPUT_FORMATS = frozenset({"json", "yaml", "wide", "name"})
+ALLOWED_OUTPUT_PREFIXES = ("custom-columns=", "go-template=", "jsonpath=")
+
+
+def _canonical_flag_name(key):
+    return CANONICAL_FLAG_ALIASES.get(key, key)
+
+
+def _is_allowed_output_format(value):
+    if value in ALLOWED_OUTPUT_FORMATS:
+        return True
+    return any(value.startswith(prefix) and len(value) > len(prefix) for prefix in ALLOWED_OUTPUT_PREFIXES)
+
+
+def _is_negative_integer(value):
+    return len(value) >= 2 and value.startswith("-") and value[1:].isdigit()
+
+
+def _is_safe_flag_value(key, value):
+    if any(ch in value for ch in ("\x00", "\r", "\n")):
+        return False
+    trimmed = value.strip()
+    if not trimmed:
+        return False
+    if _canonical_flag_name(key) == "output":
+        return _is_allowed_output_format(trimmed)
+    if trimmed.startswith("-"):
+        return key == "tail" and _is_negative_integer(trimmed)
+    return True
+
+
+class CommandValidationError(ValueError):
+    """Raised when an ExecuteKubectl request fails read-only command validation."""
+
+
+def build_kubectl_command(request, kubeconfig_path):
+    """Build a validated argv list for kubectl/oc without shell interpolation.
+
+    Raises:
+        CommandValidationError: If the command is outside allowed binaries, uses
+            a disallowed subcommand (or supplies args/non-help flags without a
+            subcommand), passes empty/dash-prefixed/multiline positional args,
+            uses disallowed/conflicting flags, or passes unsafe/file-backed values.
+    """
+    if request.command not in ALLOWED_COMMANDS:
+        raise CommandValidationError("command is not permitted")
+
+    if not request.subcommand:
+        if request.args or request.flags or any(flag not in ("h", "help") for flag in request.boolean_flags):
+            raise CommandValidationError("empty subcommand only permits bare help")
+        cmd = [request.command]
+        for flag in request.boolean_flags:
+            prefix = "-" if len(flag) == 1 else "--"
+            cmd.append(f"{prefix}{flag}")
+        cmd.append(f"--kubeconfig={kubeconfig_path}")
+        return cmd
+
+    if request.subcommand not in ALLOWED_SUBCOMMANDS:
+        raise CommandValidationError("subcommand is not permitted")
+
+    cmd = [request.command, request.subcommand]
+
+    for arg in request.args:
+        trimmed = arg.strip()
+        if not trimmed or trimmed.startswith("-") or any(ch in arg for ch in ("\x00", "\r", "\n")):
+            raise CommandValidationError("positional argument is not permitted")
+        cmd.append(arg)
+
+    seen_boolean = set()
+    for flag in request.boolean_flags:
+        if flag not in ALLOWED_BOOLEAN_FLAGS:
+            raise CommandValidationError("boolean flag is not permitted")
+        canon = _canonical_flag_name(flag)
+        if canon in seen_boolean:
+            raise CommandValidationError("duplicate boolean flag is not permitted")
+        seen_boolean.add(canon)
+
+    seen_valued = set()
+    for key, value in request.flags.items():
+        canon = _canonical_flag_name(key)
+        if canon in seen_boolean or canon in seen_valued:
+            raise CommandValidationError("conflicting or duplicate flag is not permitted")
+        seen_valued.add(canon)
+
+        if key in ALLOWED_BOOLEAN_FLAGS and key not in ALLOWED_VALUE_FLAGS:
+            if value not in ("true", "false"):
+                raise CommandValidationError("boolean flag does not accept arbitrary value")
+        elif key not in ALLOWED_VALUE_FLAGS or not _is_safe_flag_value(key, value):
+            raise CommandValidationError("flag or flag value is not permitted")
+        prefix = "-" if len(key) == 1 else "--"
+        # Bind flag and value in one argv element so boolean/short flags never reinterpret values as separate flags.
+        cmd.append(f"{prefix}{key}={value}")
+
+    for flag in request.boolean_flags:
+        prefix = "-" if len(flag) == 1 else "--"
+        cmd.append(f"{prefix}{flag}")
+
+    cmd.append(f"--kubeconfig={kubeconfig_path}")
+    return cmd
+
+
 class DataProviderServicer(dataprovider_pb2_grpc.DataProviderServiceServicer):
     """Implementation of DataProviderService"""
 
@@ -116,6 +293,8 @@ class DataProviderServicer(dataprovider_pb2_grpc.DataProviderServiceServicer):
             ExecuteKubectlResponse containing stdout/stderr in base64 and exit code
         """
         try:
+            # Build validated command argv before writing kubeconfig or logging user-supplied tokens.
+            build_kubectl_command(request, "")
             logger.info(f"Received ExecuteKubectl request: {request.command} {request.subcommand}")
 
             # Decode base64 kubeconfig
@@ -128,31 +307,8 @@ class DataProviderServicer(dataprovider_pb2_grpc.DataProviderServiceServicer):
                 kubeconfig_file.flush()  # Ensure data is written to disk
                 logger.debug(f"Temporary kubeconfig created at {kubeconfig_file.name}")
 
-                # Build command
-                cmd = [request.command, request.subcommand]
-                cmd.extend(request.args)
-
-                # Add named flags (use single - for short flags, double -- for long flags)
-                for key, value in request.flags.items():
-                    if len(key) == 1:
-                        # Short flag: -n
-                        cmd.append(f"-{key}")
-                    else:
-                        # Long flag: --namespace
-                        cmd.append(f"--{key}")
-                    cmd.append(value)
-
-                # Add boolean flags (use single - for short flags, double -- for long flags)
-                for flag in request.boolean_flags:
-                    if len(flag) == 1:
-                        # Short flag: -A
-                        cmd.append(f"-{flag}")
-                    else:
-                        # Long flag: --all-namespaces
-                        cmd.append(f"--{flag}")
-
-                # Add kubeconfig flag
-                cmd.append(f"--kubeconfig={kubeconfig_file.name}")
+                # Build validated command argv
+                cmd = build_kubectl_command(request, kubeconfig_file.name)
 
                 logger.info(f"Executing command: {' '.join(cmd)}")
 
@@ -202,6 +358,17 @@ class DataProviderServicer(dataprovider_pb2_grpc.DataProviderServiceServicer):
                 stderr_base64="",
                 exit_code=-1,
                 error="not_found"
+            )
+
+        except CommandValidationError as e:
+            logger.warning(f"Rejected unsafe ExecuteKubectl request: {str(e)}")
+            context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
+            context.set_details(str(e))
+            return dataprovider_pb2.ExecuteKubectlResponse(
+                stdout_base64="",
+                stderr_base64="",
+                exit_code=-1,
+                error="not_permitted"
             )
 
         except Exception as e:
