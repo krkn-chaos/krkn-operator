@@ -38,9 +38,29 @@ const (
 	restoreJobLabelValue      = "true"
 	restoreLeaseName          = "krkn-restore-lock"
 	restoreLeaseDuration      = 60 * time.Second
-	restoreLeaseRetryCount    = 5
-	restoreContextTimeout     = 10 * time.Second
+	restoreLeaseRetryCount     = 5
+	restoreContextTimeout      = 10 * time.Second
+	restoreConflictBaseDelay   = 5 * time.Millisecond
+	restoreConflictMaxBackoff  = 100 * time.Millisecond
 )
+
+func waitConflictBackoff(ctx context.Context, attempt int) error {
+	if attempt+1 >= restoreLeaseRetryCount {
+		return nil
+	}
+	delay := restoreConflictBaseDelay << attempt
+	if delay > restoreConflictMaxBackoff {
+		delay = restoreConflictMaxBackoff
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
 
 var (
 	errRestoreInProgress = errors.New("another restore is already in progress")
@@ -55,8 +75,9 @@ type JobStatus struct {
 	Type        string     `json:"type"`
 	Status      string     `json:"status"`
 	Error       string     `json:"error,omitempty"`
-	StartedAt   time.Time  `json:"startedAt"`
-	CompletedAt *time.Time `json:"completedAt,omitempty"`
+	StartedAt     time.Time  `json:"startedAt"`
+	CompletedAt   *time.Time `json:"completedAt,omitempty"`
+	LeaseRequired bool       `json:"leaseRequired,omitempty"`
 }
 
 // JobTracker provides thread-safe tracking of async job status. When a
@@ -85,8 +106,24 @@ func NewKubernetesJobTracker(dynamicClient dynamic.Interface, namespace string) 
 
 // Start registers a new in-progress job with the given ID and type.
 func (jt *JobTracker) Start(id, jobType string) error {
+	return jt.startJob(id, jobType, false)
+}
+
+// StartWithLease registers a new in-progress job that requires an active Lease
+// in Kubernetes coordination storage.
+func (jt *JobTracker) StartWithLease(id, jobType string) error {
+	return jt.startJob(id, jobType, true)
+}
+
+func (jt *JobTracker) startJob(id, jobType string, leaseRequired bool) error {
 	started := time.Now().UTC()
-	job := &JobStatus{ID: id, Type: jobType, Status: "in_progress", StartedAt: started}
+	job := &JobStatus{
+		ID:            id,
+		Type:          jobType,
+		Status:        "in_progress",
+		StartedAt:     started,
+		LeaseRequired: leaseRequired,
+	}
 
 	if jt.dynamicClient != nil {
 		if err := jt.evictOldestPersistent(context.Background()); err != nil {
@@ -135,44 +172,45 @@ func (jt *JobTracker) evictOldestCompleted() {
 	}
 }
 
-// Complete marks a tracked job as completed.
+// Complete marks a tracked job as completed if it is still in progress.
 func (jt *JobTracker) Complete(id string) error {
-	now := time.Now().UTC()
-	if jt.dynamicClient != nil {
-		if err := jt.updatePersistent(context.Background(), id, func(job *JobStatus) {
-			job.Status = "completed"
-			job.CompletedAt = &now
-		}); err != nil {
-			return err
-		}
-	}
-
-	jt.mu.Lock()
-	defer jt.mu.Unlock()
-	if job, ok := jt.jobs[id]; ok {
-		job.Status = "completed"
-		job.CompletedAt = &now
-	}
-	return nil
+	return jt.finishIfInProgress(id, "completed", "")
 }
 
-// Fail marks a tracked job as failed with the given error message.
+// Fail marks a tracked job as failed with the given error message if it is still
+// in progress.
 func (jt *JobTracker) Fail(id, errMsg string) error {
+	return jt.finishIfInProgress(id, "failed", errMsg)
+}
+
+func (jt *JobTracker) finishIfInProgress(id, status, errMsg string) error {
 	now := time.Now().UTC()
 	if jt.dynamicClient != nil {
-		if err := jt.updatePersistent(context.Background(), id, func(job *JobStatus) {
-			job.Status = "failed"
+		job, changed, err := jt.updatePersistentIfChanged(context.Background(), id, func(job *JobStatus) bool {
+			if job.Status != "in_progress" {
+				return false
+			}
+			job.Status = status
 			job.Error = errMsg
 			job.CompletedAt = &now
-		}); err != nil {
+			return true
+		})
+		if err != nil {
 			return err
 		}
+
+		jt.mu.Lock()
+		defer jt.mu.Unlock()
+		if local, ok := jt.jobs[id]; ok && (changed || job.ID != "") {
+			*local = job
+		}
+		return nil
 	}
 
 	jt.mu.Lock()
 	defer jt.mu.Unlock()
-	if job, ok := jt.jobs[id]; ok {
-		job.Status = "failed"
+	if job, ok := jt.jobs[id]; ok && job.Status == "in_progress" {
+		job.Status = status
 		job.Error = errMsg
 		job.CompletedAt = &now
 	}
@@ -180,29 +218,50 @@ func (jt *JobTracker) Fail(id, errMsg string) error {
 }
 
 // MarkInterrupted marks a previous holder's in-progress job as interrupted
-// after its Lease expires and another restore takes ownership.
+// after its Lease expires or is no longer held by that job.
 func (jt *JobTracker) MarkInterrupted(ctx context.Context, id string) error {
+	_, err := jt.markInterruptedWithResult(ctx, id)
+	return err
+}
+
+func (jt *JobTracker) markInterruptedWithResult(ctx context.Context, id string) (JobStatus, error) {
 	now := time.Now().UTC()
+	const interruptedMsg = "Restore interrupted after the previous operator instance stopped renewing its lease"
 	if jt.dynamicClient != nil {
-		if err := jt.updatePersistent(ctx, id, func(job *JobStatus) {
-			if job.Status == "in_progress" {
-				job.Status = "interrupted"
-				job.Error = "Restore interrupted after the previous operator instance stopped renewing its lease"
-				job.CompletedAt = &now
+		job, _, err := jt.updatePersistentIfChanged(ctx, id, func(job *JobStatus) bool {
+			if job.Status != "in_progress" {
+				return false
 			}
-		}); err != nil && !apierrors.IsNotFound(err) {
-			return err
+			job.Status = "interrupted"
+			job.Error = interruptedMsg
+			job.CompletedAt = &now
+			return true
+		})
+		if err != nil {
+			if apierrors.IsNotFound(err) {
+				return JobStatus{}, nil
+			}
+			return JobStatus{}, err
 		}
+		jt.mu.Lock()
+		if local, ok := jt.jobs[id]; ok {
+			*local = job
+		}
+		jt.mu.Unlock()
+		return job, nil
 	}
 
 	jt.mu.Lock()
 	defer jt.mu.Unlock()
-	if job, ok := jt.jobs[id]; ok && job.Status == "in_progress" {
-		job.Status = "interrupted"
-		job.Error = "Restore interrupted after the previous operator instance stopped renewing its lease"
-		job.CompletedAt = &now
+	if job, ok := jt.jobs[id]; ok {
+		if job.Status == "in_progress" {
+			job.Status = "interrupted"
+			job.Error = interruptedMsg
+			job.CompletedAt = &now
+		}
+		return *job, nil
 	}
-	return nil
+	return JobStatus{}, nil
 }
 
 // Get returns a copy of the local job status. API handlers should use
@@ -263,34 +322,39 @@ func (jt *JobTracker) createPersistent(ctx context.Context, job *JobStatus) erro
 	return err
 }
 
-func (jt *JobTracker) updatePersistent(ctx context.Context, id string, mutate func(*JobStatus)) error {
+func (jt *JobTracker) updatePersistentIfChanged(ctx context.Context, id string, mutate func(*JobStatus) bool) (JobStatus, bool, error) {
 	var lastErr error
 	for attempt := 0; attempt < restoreLeaseRetryCount; attempt++ {
 		obj, err := jt.configMaps().Get(ctx, restoreJobConfigMapName(id), metav1.GetOptions{})
 		if err != nil {
-			return err
+			return JobStatus{}, false, err
 		}
 		job, err := decodeRestoreJob(obj)
 		if err != nil {
-			return err
+			return JobStatus{}, false, err
 		}
-		mutate(&job)
+		if !mutate(&job) {
+			return job, false, nil
+		}
 		data, err := json.Marshal(&job)
 		if err != nil {
-			return err
+			return JobStatus{}, false, err
 		}
 		if err := unstructured.SetNestedField(obj.Object, map[string]interface{}{"status": string(data)}, "data"); err != nil {
-			return err
+			return JobStatus{}, false, err
 		}
 		if _, err = jt.configMaps().Update(ctx, obj, metav1.UpdateOptions{}); err == nil {
-			return nil
+			return job, true, nil
 		} else if !apierrors.IsConflict(err) {
-			return err
+			return JobStatus{}, false, err
 		} else {
 			lastErr = err
+			if backoffErr := waitConflictBackoff(ctx, attempt); backoffErr != nil {
+				return JobStatus{}, false, backoffErr
+			}
 		}
 	}
-	return lastErr
+	return JobStatus{}, false, lastErr
 }
 
 func (jt *JobTracker) evictOldestPersistent(ctx context.Context) error {
@@ -346,13 +410,120 @@ func restoreJobConfigMapName(id string) string {
 // restoreCoordinator uses a Kubernetes Lease to serialize restores across
 // operator replicas. The lease expires if its holder stops renewing it.
 type restoreCoordinator struct {
+	mu            sync.Mutex
+	acquiredJobs  map[string]struct{}
 	dynamicClient dynamic.Interface
 	namespace     string
 	jobTracker    *JobTracker
+	now           func() time.Time
 }
 
 func newRestoreCoordinator(dynamicClient dynamic.Interface, namespace string, jobTracker *JobTracker) *restoreCoordinator {
-	return &restoreCoordinator{dynamicClient: dynamicClient, namespace: namespace, jobTracker: jobTracker}
+	return &restoreCoordinator{
+		acquiredJobs:  make(map[string]struct{}),
+		dynamicClient: dynamicClient,
+		namespace:     namespace,
+		jobTracker:    jobTracker,
+		now:           func() time.Time { return time.Now().UTC() },
+	}
+}
+
+func (c *restoreCoordinator) recordLeaseAcquired(jobID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.acquiredJobs == nil {
+		c.acquiredJobs = make(map[string]struct{})
+	}
+	c.acquiredJobs[jobID] = struct{}{}
+}
+
+func (c *restoreCoordinator) wasLeaseAcquired(jobID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.acquiredJobs[jobID]
+	return ok
+}
+
+func (c *restoreCoordinator) currentTime() time.Time {
+	if c != nil && c.now != nil {
+		return c.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// ReconcileStatus checks the restore Lease for an in-progress restore job so
+// abandoned jobs whose Lease has expired or changed ownership are persisted as
+// interrupted even if no subsequent restore is submitted.
+func (c *restoreCoordinator) ReconcileStatus(ctx context.Context, job JobStatus) (JobStatus, error) {
+	if job.Status != "in_progress" || c == nil || c.dynamicClient == nil || c.jobTracker == nil {
+		return job, nil
+	}
+
+	resource := c.dynamicClient.Resource(leaseResource).Namespace(c.namespace)
+	for attempt := 0; attempt < restoreLeaseRetryCount; attempt++ {
+		if attempt > 0 {
+			latest, ok, err := c.jobTracker.GetPersistent(ctx, job.ID)
+			if err != nil {
+				return JobStatus{}, err
+			}
+			if !ok {
+				return job, nil
+			}
+			job = latest
+			if job.Status != "in_progress" {
+				return job, nil
+			}
+		}
+
+		leaseObj, err := resource.Get(ctx, restoreLeaseName, metav1.GetOptions{})
+		if err == nil {
+			now := c.currentTime()
+			holder, _, _ := unstructured.NestedString(leaseObj.Object, "spec", "holderIdentity")
+			if holder == job.ID {
+				if restoreLeaseIsActive(leaseObj, now) {
+					return job, nil
+				}
+				// Fence the expired Lease using its ResourceVersion before mutating the job
+				// ConfigMap so a concurrent renewal or Lease takeover beats us with 409 Conflict.
+				setLeaseHolder(leaseObj, "", now)
+				if _, updateErr := resource.Update(ctx, leaseObj, metav1.UpdateOptions{}); updateErr != nil {
+					if apierrors.IsConflict(updateErr) {
+						if backoffErr := waitConflictBackoff(ctx, attempt); backoffErr != nil {
+							return JobStatus{}, backoffErr
+						}
+						continue
+					}
+					if !apierrors.IsNotFound(updateErr) {
+						return JobStatus{}, updateErr
+					}
+				}
+			}
+		} else if !apierrors.IsNotFound(err) {
+			return JobStatus{}, err
+		} else if !job.LeaseRequired && !c.wasLeaseAcquired(job.ID) {
+			return job, nil
+		}
+
+		updated, err := c.jobTracker.markInterruptedWithResult(ctx, job.ID)
+		if err != nil {
+			return JobStatus{}, err
+		}
+		if updated.ID != "" {
+			return updated, nil
+		}
+		return job, nil
+	}
+
+	// If concurrent updates exhausted CAS retries, return the latest persisted job status
+	// without overwriting any active or completed transition.
+	latest, ok, err := c.jobTracker.GetPersistent(ctx, job.ID)
+	if err != nil {
+		return JobStatus{}, err
+	}
+	if ok {
+		return latest, nil
+	}
+	return job, nil
 }
 
 type restoreLease struct {
@@ -371,12 +542,16 @@ func (c *restoreCoordinator) Acquire(ctx context.Context, holder string) (*resto
 	for attempt := 0; attempt < restoreLeaseRetryCount; attempt++ {
 		obj, err := resource.Get(ctx, restoreLeaseName, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
-			now := time.Now().UTC()
+			now := c.currentTime()
 			lease := newRestoreLeaseObject(holder, c.namespace, now)
 			if _, err := resource.Create(ctx, lease, metav1.CreateOptions{}); err == nil {
+				c.recordLeaseAcquired(holder)
 				leaseHandle, jobCtx := c.startLease(ctx, holder)
 				return leaseHandle, jobCtx, nil
 			} else if apierrors.IsAlreadyExists(err) {
+				if backoffErr := waitConflictBackoff(ctx, attempt); backoffErr != nil {
+					return nil, nil, backoffErr
+				}
 				continue
 			} else {
 				return nil, nil, err
@@ -387,20 +562,24 @@ func (c *restoreCoordinator) Acquire(ctx context.Context, holder string) (*resto
 		}
 
 		existingHolder, _, _ := unstructured.NestedString(obj.Object, "spec", "holderIdentity")
-		if existingHolder != "" && existingHolder != holder && restoreLeaseIsActive(obj, time.Now().UTC()) {
+		now := c.currentTime()
+		if existingHolder != "" && existingHolder != holder && restoreLeaseIsActive(obj, now) {
 			return nil, nil, errRestoreInProgress
 		}
 
 		previousHolder := existingHolder
-		setLeaseHolder(obj, holder, time.Now().UTC())
+		setLeaseHolder(obj, holder, now)
 		if _, err := resource.Update(ctx, obj, metav1.UpdateOptions{}); err == nil {
 			if previousHolder != "" && previousHolder != holder && c.jobTracker != nil {
 				_ = c.jobTracker.MarkInterrupted(ctx, previousHolder)
 			}
+			c.recordLeaseAcquired(holder)
 			leaseHandle, jobCtx := c.startLease(ctx, holder)
 			return leaseHandle, jobCtx, nil
 		} else if !apierrors.IsConflict(err) {
 			return nil, nil, err
+		} else if backoffErr := waitConflictBackoff(ctx, attempt); backoffErr != nil {
+			return nil, nil, backoffErr
 		}
 	}
 	return nil, nil, fmt.Errorf("failed to acquire restore Lease after concurrent updates")
