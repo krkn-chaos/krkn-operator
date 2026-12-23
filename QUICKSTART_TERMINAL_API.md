@@ -4,21 +4,38 @@
 
 ### 1. Setup gRPC Server
 
+The terminal API requires the local gRPC data provider to be running on `localhost:50051`.
+
+**First-time setup:**
+
+From the repository root, run:
+
 ```bash
 cd krkn-operator-data-provider
 
-# Run setup script (one-time)
+# Set up the Python environment, install dependencies, verify the generated gRPC stubs, and start the server.
 ./setup-dev.sh
+```
+The script automatically creates the virtual environment, installs the required dependencies, verifies the generated gRPC stubs, and starts the gRPC server.
 
-# Activate venv
+For manual setup instructions, refer to [RUN_LOCALLY.md](krkn-operator-data-provider/RUN_LOCALLY.md)
+
+**For subsequent runs:**
+Once the initial setup is complete, activate the existing virtual environment and start the server:
+
+```bash
+cd krkn-operator-data-provider
+
+# Activate the virtual environment
 source venv-dev/bin/activate
 
-# Start gRPC server
+# Start the gRPC server
 python server.py
 ```
 
 You should see:
-```
+
+```text
 INFO - Starting gRPC server on [::]:50051
 INFO - gRPC server started successfully
 ```
@@ -27,20 +44,35 @@ INFO - gRPC server started successfully
 
 ### 2. Run Operator (new terminal)
 
+**Prerequisite:** Ensure a Kubernetes cluster is already running and accessible through your current kubeconfig context. The operator will use this cluster to install/manage its resources and interact with Kubernetes.
+
+**First-time setup:**
+From the repository root:
+
 ```bash
-cd krkn-operator
-
-# Run operator locally
-make run
+# Start the operator locally
+./start_operator.sh
 ```
 
-You should see:
+ The `start_operator.sh` script handles the initial bootstrap, builds the operator, installs the CRDs, creates the namespace and supporting resources, and starts the operator.
+
+**For subsequent runs:**
+From the repository root:
+
+```bash
+./start_operator.sh --skip-crds
 ```
+
+You should see logs similar to:
+
+```text
 INFO  gRPC server address  {"address": "localhost:50051"}
 INFO  🌐 Starting REST API server (waiting for JWT secret to be ready)
 ```
 
 **Keep this terminal open!**
+
+**Note:** The operator connects to the gRPC data provider at `localhost:50051` by default. Ensure the provider is running on the same address. To use a different address, pass `--grpc-server-address=<host>:<port>` when running start_operator.sh (e.g., `./start_operator.sh --grpc-server-address=localhost:50052`).
 
 ### 3. Test the API (new terminal)
 
@@ -61,14 +93,21 @@ curl -X POST http://localhost:8080/api/v1/auth/login \
 export TOKEN="<paste-token-here>"
 ```
 
-Get a KrknTargetRequest UUID:
-
+Register the cluster selected by your current kubeconfig. Cluster registration is required only once per cluster name. Subsequent attempts to register a cluster with the same name will return a conflict response.
 ```bash
-# List available target requests
-kubectl get krkntargetrequests -n krkn-operator -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.uuid}{"\n"}{end}'
+KUBECONFIG_B64="$(kubectl config view --raw --minify --flatten | base64 | tr -d '\n')"
+jq -n --arg kubeconfig "$KUBECONFIG_B64" \
+  '{clusterName:"local-cluster",secretType:"kubeconfig",kubeconfig:$kubeconfig}' |
+  curl -fsS -X POST http://localhost:8080/api/v1/operator/targets \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $TOKEN" \
+    --data-binary @-
 
-# Save UUID
-export UUID="<paste-uuid-here>"
+# Get a KrknTargetRequest UUID: Create a discovery request; THIS UUID is for the terminal API.
+UUID="$(curl -fsS -X POST http://localhost:8080/api/v1/targets -H "Authorization: Bearer $TOKEN" | jq -r '.uuid')"
+
+# Wait until the request contains the registered cluster. Use the same namespace configured in start_operator.sh.
+kubectl get krkntargetrequest "$UUID" -n krkn-operator-system -o jsonpath='{.status.targetData.krkn-operator}'
 ```
 
 Test terminal command:
@@ -105,13 +144,14 @@ echo "TkFNRSAgICAgICAgICAgICAgICAgICAgUkVBRFkgICBTVEFUVVMgICAgUkVTVEFSVFMgICBBR0
 
 ## 🧪 Automated Testing
 
-Use the test script:
-
 ```bash
-cd krkn-operator-data-provider
+#Register admin user (first registered user must have role "admin")
+curl -X POST http://localhost:8080/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"admin@local.dev","password":"Admin1234!","name":"Admin","surname":"User","role":"admin"}'
 
-# Set UUID (or will prompt)
-export UUID="your-uuid-here"
+#Use the test script:
+cd krkn-operator-data-provider
 
 # Run tests
 ./test-terminal-api.sh
@@ -131,6 +171,22 @@ export UUID="your-uuid-here"
    - Working directory: `/path/to/krkn-operator-data-provider`
 
 3. **Click Run** (green play button)
+
+## Development Workflow
+
+```bash
+# Terminal 1: gRPC Server (PyCharm or command line)
+cd krkn-operator-data-provider
+source venv-dev/bin/activate
+python server.py
+
+# Terminal 2: Operator
+# From repository root
+./start_operator.sh --skip-crds
+
+# Terminal 3: Test API calls
+curl -X POST http://localhost:8080/api/v1/terminal ...
+```
 
 ### Debugging
 
@@ -196,7 +252,7 @@ brew install kubectl
 **Check**: Valid UUID?
 
 ```bash
-kubectl get krkntargetrequests -n krkn-operator
+kubectl get krkntargetrequests -n krkn-operator-system
 ```
 
 **Fix**: Use a valid UUID from the list
