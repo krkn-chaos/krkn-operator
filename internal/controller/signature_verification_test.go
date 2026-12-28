@@ -37,7 +37,7 @@ func TestGraphRunInvalidImageSignatureFailsWithoutRetry(t *testing.T) {
 	fakeClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(graphRun).Build()
 	reconciler := &KrknGraphRunReconciler{Client: fakeClient}
 
-	result, err := reconciler.updateStatusWithError(context.Background(), graphRun, &InvalidImageSignatureError{
+	result, err := reconciler.updateStatusWithError(context.Background(), graphRun, nil, &InvalidImageSignatureError{
 		Image:  "quay.io/krkn-chaos/krkn-hub:cpu-hog",
 		Status: verify.SignatureUnsigned,
 	})

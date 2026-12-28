@@ -207,8 +207,8 @@ func (r *KrknGraphRunReconciler) Reconcile(ctx context.Context, req ctrl.Request
 			if apierrors.IsConflict(err) {
 				return ctrl.Result{RequeueAfter: 100 * time.Millisecond}, nil
 			}
-			// For other errors, mark as Failed
-			return r.updateStatusWithError(ctx, &graphRun, err)
+			// For other errors, mark as Failed. No scenario runs exist yet.
+			return r.updateStatusWithError(ctx, &graphRun, nil, err)
 		}
 		return ctrl.Result{RequeueAfter: 100 * time.Millisecond}, nil
 	}
@@ -228,7 +228,7 @@ func (r *KrknGraphRunReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		// createScenarioRun (e.g. invalid image signature marking the node
 		// Failed) are reflected in the same status update that fails the run.
 		r.calculateGlobalStatus(&graphRun)
-		return r.updateStatusWithError(ctx, &graphRun, err)
+		return r.updateStatusWithError(ctx, &graphRun, existingRuns, err)
 	}
 
 	// 7. Calculate global phase and summary (if not already updated by fail-fast)
@@ -499,6 +499,16 @@ func (r *KrknGraphRunReconciler) isTriggerNode(graphRun *krknv1alpha1.KrknGraphR
 func (r *KrknGraphRunReconciler) hasNonTriggerFailure(graphRun *krknv1alpha1.KrknGraphRun) bool {
 	for _, nodeStatus := range graphRun.Status.NodeStatuses {
 		if nodeStatus.Phase == "Failed" && !r.isTriggerNode(graphRun, nodeStatus.NodeID) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasFailedNode returns true when any node, trigger or scenario, has failed.
+func hasFailedNode(graphRun *krknv1alpha1.KrknGraphRun) bool {
+	for _, nodeStatus := range graphRun.Status.NodeStatuses {
+		if nodeStatus.Phase == "Failed" {
 			return true
 		}
 	}
@@ -1003,12 +1013,16 @@ func (r *KrknGraphRunReconciler) calculateGlobalStatus(graphRun *krknv1alpha1.Kr
 func (r *KrknGraphRunReconciler) updateStatusWithError(
 	ctx context.Context,
 	graphRun *krknv1alpha1.KrknGraphRun,
+	existingRuns map[string]*krknv1alpha1.KrknScenarioRun,
 	err error,
 ) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
 	graphRun.Status.Phase = "Failed"
 	graphRun.Status.Message = err.Error()
 	graphRun.Status.CompletionTime = &metav1.Time{Time: time.Now()}
+	// Terminal runs are not reconciled again, so pending scores must be
+	// resolved in this update.
+	r.finalizeResiliencyScore(ctx, graphRun, existingRuns)
 	if updateErr := r.Status().Update(ctx, graphRun); updateErr != nil {
 		logger.Error(updateErr, "failed to update status to Failed",
 			"graphRun", graphRun.Name, "originalError", err)
@@ -1065,7 +1079,10 @@ func (r *KrknGraphRunReconciler) finalizeResiliencyScore(
 	if err := r.calculateResiliencyScore(ctx, graphRun, existingRuns); err != nil {
 		logger.Error(err, "failed to calculate resiliency score", "graphRun", graphRun.Name)
 
-		if r.hasNonTriggerFailure(graphRun) {
+		// A run can also fail without a failed node, e.g. when the graph or a
+		// scenario image cannot be resolved.
+		failedWithoutNode := graphRun.Status.Phase == "Failed" && !hasFailedNode(graphRun)
+		if r.hasNonTriggerFailure(graphRun) || failedWithoutNode {
 			// Scenario-node failures keep the original error status.
 			message := fmt.Sprintf("Failed to calculate resiliency score: %v", err)
 			for i := range graphRun.Status.ResiliencyScores {
