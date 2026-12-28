@@ -978,13 +978,17 @@ func (r *KrknGraphRunReconciler) calculateGlobalStatus(graphRun *krknv1alpha1.Kr
 		}
 	case completedNodes == totalNodes:
 		phase = "Completed"
-		if graphRun.Status.CompletionTime == nil {
-			graphRun.Status.CompletionTime = &metav1.Time{Time: time.Now()}
-		}
 	case completedNodes > 0:
 		// Work has started but nothing is running: wait for the remaining
 		// (pending) nodes to be scheduled.
 		phase = "Running"
+	}
+
+	// CompletionTime is when the run became terminal. It is set once, and after
+	// a scenario failure it can precede the end of sibling nodes still running.
+	// Terminal runs are not reconciled again, so failed runs need it set here.
+	if r.isTerminalPhase(phase) && graphRun.Status.CompletionTime == nil {
+		graphRun.Status.CompletionTime = &metav1.Time{Time: time.Now()}
 	}
 
 	graphRun.Status.Phase = phase
