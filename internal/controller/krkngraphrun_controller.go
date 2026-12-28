@@ -236,9 +236,7 @@ func (r *KrknGraphRunReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		r.calculateGlobalStatus(&graphRun)
 
 		// 7.1. Resolve pending resiliency scores once the run is terminal.
-		// Trigger-node failures never take the fail-fast path, so their
-		// sentinel scores are finalized here; scenario failures keep the
-		// original fail-fast behavior above.
+		// Runs that take the fail-fast path are finalized in handleFailFast.
 		r.finalizeResiliencyScore(ctx, &graphRun, existingRuns)
 
 		// 8. Persist all status updates in a single call
@@ -430,7 +428,7 @@ func (r *KrknGraphRunReconciler) processLevels(
 		if levelIdx > 0 {
 			prevLevelComplete, failFast := r.checkPreviousLevel(graphRun, levelIdx-1)
 			if failFast {
-				return r.handleFailFast(ctx, graphRun, levelIdx)
+				return r.handleFailFast(ctx, graphRun, levelIdx, existingRuns)
 			}
 			if !prevLevelComplete {
 				logger.Info("previous level not complete, requeuing",
@@ -511,6 +509,7 @@ func (r *KrknGraphRunReconciler) handleFailFast(
 	ctx context.Context,
 	graphRun *krknv1alpha1.KrknGraphRun,
 	fromLevel int,
+	existingRuns map[string]*krknv1alpha1.KrknScenarioRun,
 ) (ctrl.Result, bool, error) {
 	logger := log.FromContext(ctx)
 	logger.Info("fail-fast triggered, marking dependent nodes as blocked",
@@ -529,6 +528,10 @@ func (r *KrknGraphRunReconciler) handleFailFast(
 
 	// Calculate global status before updating
 	r.calculateGlobalStatus(graphRun)
+
+	// Fail-fast persists the terminal status itself and terminal runs are not
+	// reconciled again, so pending scores must be resolved in this update.
+	r.finalizeResiliencyScore(ctx, graphRun, existingRuns)
 
 	if err := r.Status().Update(ctx, graphRun); err != nil {
 		if apierrors.IsConflict(err) {
