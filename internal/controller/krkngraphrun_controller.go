@@ -20,6 +20,7 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -31,6 +32,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -56,6 +58,10 @@ const (
 
 	// MaxLabelValueLength is the maximum length for Kubernetes label values (RFC 1123)
 	MaxLabelValueLength = 63
+
+	// scenarioRunNameHashLength is the number of hash characters added to a
+	// KrknScenarioRun name that had to be changed to be valid
+	scenarioRunNameHashLength = 8
 )
 
 // KrknGraphRunReconciler reconciles a KrknGraphRun object
@@ -117,6 +123,30 @@ func sanitizeNodeID(nodeID string) string {
 	}
 
 	return sanitized
+}
+
+// scenarioRunName returns the name of the KrknScenarioRun for a graph node.
+//
+// The name is also set as a label value on the run's pods and ConfigMaps, so it
+// must be both a valid resource name and at most 63 characters. A sanitized node
+// ID alone does not guarantee that: it may contain '_', which resource names do
+// not allow, and the graph run name is added in front of it.
+//
+// A name that is already valid is returned unchanged. Otherwise the invalid
+// characters are replaced, the name is shortened, and a hash of the original is
+// added so that, for example, "a_b" and "a-b" do not end up with the same name.
+func scenarioRunName(graphRunName, sanitizedNodeID string) string {
+	name := fmt.Sprintf("%s-%s", graphRunName, sanitizedNodeID)
+	if len(name) <= MaxLabelValueLength && len(validation.IsDNS1123Subdomain(name)) == 0 {
+		return name
+	}
+
+	suffix := fmt.Sprintf("-%x", sha256.Sum256([]byte(name)))[:scenarioRunNameHashLength+1]
+	name = strings.NewReplacer("_", "-", ".", "-").Replace(name)
+	if maxLength := MaxLabelValueLength - len(suffix); len(name) > maxLength {
+		name = name[:maxLength]
+	}
+	return strings.TrimRight(name, "-") + suffix
 }
 
 // +kubebuilder:rbac:groups=krkn.krkn-chaos.dev,resources=krkngraphruns,verbs=get;list;watch;create;update;patch;delete
@@ -809,7 +839,7 @@ func (r *KrknGraphRunReconciler) createScenarioRun(
 	// Create scenario run
 	scenarioRun := &krknv1alpha1.KrknScenarioRun{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      fmt.Sprintf("%s-%s", graphRun.Name, sanitizedNodeID),
+			Name:      scenarioRunName(graphRun.Name, sanitizedNodeID),
 			Namespace: graphRun.Namespace,
 			Labels: map[string]string{
 				GraphRunLabelKey:  graphRun.Name,
